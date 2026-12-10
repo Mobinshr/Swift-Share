@@ -36,7 +36,7 @@
                     </Border>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom">
-                    <TextBlock Text="Swift Share · v0.1.0" Foreground="#71839D" FontSize="11"/>
+                    <TextBlock Text="Swift Share · v0.2.0" Foreground="#71839D" FontSize="11"/>
                     <TextBlock Text="Android 10+  ·  Windows 10+" Foreground="#71839D" FontSize="10" Margin="0,5,0,0"/>
                 </StackPanel>
             </DockPanel>

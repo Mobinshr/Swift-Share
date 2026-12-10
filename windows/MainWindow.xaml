@@ -252,7 +252,7 @@
                             <ProgressBar x:Name="TransferProgress" Height="9" Minimum="0"
                                          Maximum="100" Value="0" Background="#2B3E56"
                                          Foreground="#72B6FF" BorderThickness="0"/>
-                            <TextBlock Text="فایل‌های دریافتی در پوشه DownloadsSwift Share ذخیره می‌شوند."
+                            <TextBlock Text="فایل‌های دریافتی در پوشه Downloads\Swift Share ذخیره می‌شوند."
                                        Foreground="#8296AF" FontSize="11" Margin="0,13,0,0"
                                        TextWrapping="Wrap"/>
                         </StackPanel>

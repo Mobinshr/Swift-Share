@@ -24,6 +24,7 @@ public partial class MainWindow : Window
         DevicesList.ItemsSource = _devices;
         Loaded += async (_, _) =>
         {
+            AppVersionText.Text = "Swift Share · v" + UpdateManager.CurrentVersion;
             UpdateStatusText.Text = "نسخه فعلی: " + UpdateManager.CurrentVersion;
             await RefreshDevicesAsync();
         };

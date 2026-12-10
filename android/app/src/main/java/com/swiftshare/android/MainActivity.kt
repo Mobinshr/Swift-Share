@@ -7,7 +7,9 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
+import android.content.BroadcastReceiver
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -22,6 +24,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +39,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -47,6 +53,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -76,6 +83,28 @@ private const val MINIMUM_FREE_SPACE = 16L * 1024L * 1024L
 private data class PairedDevice(val device: BluetoothDevice, val name: String, val address: String)
 private data class PreparedTransferFile(val file: File, val name: String, val size: Long, val sha256: ByteArray)
 
+
+private const val UPDATE_PREFS = "swift_share_update"
+private const val PENDING_UPDATE_VERSION = "pending_update_version"
+private const val UPDATE_APK_FILE = "swift-share-update.apk"
+
+private fun cleanupInstalledUpdate(context: Context) {
+    val preferences = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+    val pendingVersion = preferences.getString(PENDING_UPDATE_VERSION, null)
+    if (pendingVersion == BuildConfig.VERSION_NAME) {
+        File(context.cacheDir, UPDATE_APK_FILE).delete()
+        preferences.edit().remove(PENDING_UPDATE_VERSION).apply()
+    }
+}
+
+class UpdateCleanupReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            cleanupInstalledUpdate(context)
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private val pairedDevices = mutableStateListOf<PairedDevice>()
     private var selectedAddress by mutableStateOf("")
@@ -85,7 +114,7 @@ class MainActivity : ComponentActivity() {
     private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
     private var incomingDeviceName by mutableStateOf<String?>(null)
     private var incomingApproval: CompletableDeferred<Boolean>? = null
-    private var updateStatus by mutableStateOf("نسخه فعلی: \${BuildConfig.VERSION_NAME}")
+    private var updateStatus by mutableStateOf("نسخه فعلی: ${BuildConfig.VERSION_NAME}")
     private var updateBusy by mutableStateOf(false)
     private var updateProgress by mutableFloatStateOf(0f)
     private var downloadedApk by mutableStateOf<File?>(null)
@@ -110,6 +139,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cleanupInstalledUpdate(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF63A7FF),
@@ -452,10 +482,10 @@ class MainActivity : ComponentActivity() {
                     UpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
                 }
                 if (update == null) {
-                    updateStatus = "برنامه به‌روز است · نسخه \${BuildConfig.VERSION_NAME}"
+                    updateStatus = "برنامه به‌روز است · نسخه ${BuildConfig.VERSION_NAME}"
                     downloadedApk = null
                 } else {
-                    updateStatus = "نسخه \${update.version} موجود است؛ در حال دریافت و بررسی فایل…"
+                    updateStatus = "نسخه ${update.version} موجود است؛ در حال دریافت و بررسی فایل…"
                     val apk = withContext(Dispatchers.IO) {
                         UpdateManager.downloadVerified(
                             update,
@@ -465,7 +495,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     downloadedApk = apk
-                    updateStatus = "نسخه \${update.version} آماده نصب است. \${update.notes.take(140)}"
+                    getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE).edit()
+                        .putString(PENDING_UPDATE_VERSION, update.version)
+                        .apply()
+                    updateStatus = "نسخه ${update.version} آماده نصب است. ${update.notes.take(140)}"
                 }
             } catch (error: Exception) {
                 updateStatus = "بررسی یا دریافت به‌روزرسانی ناموفق بود: " +
@@ -530,85 +563,241 @@ private fun MainScreen(
     onCheckUpdates: () -> Unit,
     onInstallUpdate: () -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    val panel = Color(0xFF17263D)
+    val panelSoft = Color(0xFF1B304B)
+    val muted = Color(0xFFA9B9CE)
+    val blue = Color(0xFF69B4FF)
+    val mint = Color(0xFF79DFC5)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
+        contentPadding = PaddingValues(top = 22.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Swift Share", style = MaterialTheme.typography.headlineLarge, color = Color.White)
-        Text("انتقال سریع فایل با Bluetooth Classic", color = Color(0xFFA8B7CC))
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF172235)),
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("وضعیت اتصال", color = Color(0xFF8DD9C5), style = MaterialTheme.typography.titleMedium)
-                Text(status, color = Color.White)
-                LinearProgressIndicator(
-                    progress = progress,
-                    modifier = Modifier.fillMaxWidth(),
-                    color = Color(0xFF63A7FF),
-                    trackColor = Color(0xFF314158)
-                )
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Card(
+                    modifier = Modifier.size(54.dp),
+                    shape = RoundedCornerShape(17.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF24518A))
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("S", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                    }
+                }
+                Column(Modifier.weight(1f).padding(start = 13.dp)) {
+                    Text("Swift Share", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                    Text("انتقال مستقیم و امن فایل با بلوتوث", color = muted, style = MaterialTheme.typography.bodySmall)
+                }
+                Card(
+                    shape = RoundedCornerShape(50),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF183C43))
+                ) {
+                    Text(
+                        "BLUETOOTH",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        color = mint,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = onRefresh, modifier = Modifier.weight(1f)) { Text("به‌روزرسانی دستگاه‌ها") }
-            Button(onClick = onReceive, modifier = Modifier.weight(1f)) {
-                Text(if (receiving) "توقف دریافت" else "آماده دریافت")
-            }
-        }
-        Text("دستگاه‌های جفت‌شده", style = MaterialTheme.typography.titleLarge, color = Color.White)
-        if (devices.isEmpty()) {
-            Text("ابتدا گوشی و رایانه را از تنظیمات بلوتوث Pair کنید.", color = Color(0xFFA8B7CC))
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = panel)
             ) {
-                items(devices, key = { it.address }) { item ->
-                    Card(
+                Column(
+                    Modifier.padding(17.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("وضعیت ارتباط", color = mint, style = MaterialTheme.typography.titleMedium)
+                            Text(status, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = panelSoft)
+                        ) {
+                            Text(
+                                if (receiving) "در حال دریافت" else "Swift Share",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                color = if (receiving) mint else blue,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = progress,
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { onSelect(item.address) },
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (selectedAddress == item.address) Color(0xFF24446B) else Color(0xFF172235)
-                        )
-                    ) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text(item.name, color = Color.White, style = MaterialTheme.typography.titleMedium)
-                            Text(item.address, color = Color(0xFFA8B7CC), style = MaterialTheme.typography.bodySmall)
+                        color = blue,
+                        trackColor = Color(0xFF30445F)
+                    )
+                }
+            }
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Card(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(19.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF172D48))
+                ) {
+                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("ارسال فایل", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text("یک دستگاه جفت‌شده را انتخاب کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
+                        Button(
+                            onClick = onSend,
+                            enabled = selectedAddress.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = blue,
+                                contentColor = Color(0xFF071629)
+                            )
+                        ) {
+                            Text("انتخاب و ارسال")
+                        }
+                    }
+                }
+                Card(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(19.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF17343A))
+                ) {
+                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("دریافت فایل", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text("دریافت را روشن یا متوقف کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
+                        Button(
+                            onClick = onReceive,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = mint,
+                                contentColor = Color(0xFF09201D)
+                            )
+                        ) {
+                            Text(if (receiving) "توقف دریافت" else "شروع دریافت")
                         }
                     }
                 }
             }
         }
-        Button(
-            onClick = onSend,
-            enabled = selectedAddress.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text("انتخاب فایل و ارسال") }
-        Spacer(Modifier.height(2.dp))
-        Text("آخرین فعالیت: " + history, color = Color(0xFFA8B7CC), style = MaterialTheme.typography.bodySmall)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF172235)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("به‌روزرسانی برنامه", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                Text(updateStatus, color = Color(0xFFA8B7CC), style = MaterialTheme.typography.bodySmall)
-                if (updateBusy) {
-                    LinearProgressIndicator(
-                        progress = updateProgress,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("دستگاه‌های جفت‌شده", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                    Text("گوشی و رایانه را از تنظیمات بلوتوث Pair کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onCheckUpdates, enabled = !updateBusy, modifier = Modifier.weight(1f)) {
-                        Text(if (updateBusy) "در حال بررسی…" else "بررسی به‌روزرسانی")
+                TextButton(onClick = onRefresh) {
+                    Text("تازه‌سازی", color = blue)
+                }
+            }
+        }
+
+        if (devices.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(17.dp),
+                    colors = CardDefaults.cardColors(containerColor = panel)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text("هنوز دستگاهی متصل نشده", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text("پس از Pair کردن دستگاه‌ها، اینجا نمایش داده می‌شوند.", color = muted, style = MaterialTheme.typography.bodySmall)
                     }
-                    if (hasDownloadedUpdate) {
-                        Button(onClick = onInstallUpdate, modifier = Modifier.weight(1f)) {
-                            Text("نصب نسخه جدید")
+                }
+            }
+        } else {
+            items(devices, key = { it.address }) { item ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onSelect(item.address) },
+                    shape = RoundedCornerShape(15.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (selectedAddress == item.address) Color(0xFF244A72) else panel
+                    )
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.name, color = Color.White, style = MaterialTheme.typography.titleSmall)
+                            Text(item.address, color = muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text(
+                            if (selectedAddress == item.address) "انتخاب‌شده" else "انتخاب",
+                            color = if (selectedAddress == item.address) mint else blue,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = panel)
+            ) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("آخرین فعالیت", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                    Text(history, color = muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = panel)
+            ) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("به‌روزرسانی برنامه", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.weight(1f))
+                        Text("UPDATE", color = blue, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Text(updateStatus, color = muted, style = MaterialTheme.typography.bodySmall)
+                    if (updateBusy) {
+                        LinearProgressIndicator(
+                            progress = updateProgress,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = blue,
+                            trackColor = Color(0xFF30445F)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onCheckUpdates,
+                            enabled = !updateBusy,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = panelSoft, contentColor = Color.White)
+                        ) {
+                            Text(if (updateBusy) "در حال بررسی…" else "بررسی نسخه")
+                        }
+                        if (hasDownloadedUpdate) {
+                            Button(
+                                onClick = onInstallUpdate,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = mint, contentColor = Color(0xFF09201D))
+                            ) {
+                                Text("نصب نسخه جدید")
+                            }
                         }
                     }
                 }

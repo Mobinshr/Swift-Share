@@ -1,141 +1,277 @@
 <Window x:Class="SwiftShare.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Swift Share" Width="1120" Height="760" MinWidth="900" MinHeight="640"
-        WindowStartupLocation="CenterScreen" Background="{StaticResource AppBackground}"
-        Foreground="{StaticResource PrimaryTextBrush}">
+        Title="Swift Share" Width="1180" Height="790" MinWidth="980" MinHeight="700"
+        WindowStartupLocation="CenterScreen" Background="#0B1220"
+        Foreground="#F4F7FC">
+    <Window.Resources>
+        <SolidColorBrush x:Key="PanelBrush" Color="#15243A"/>
+        <SolidColorBrush x:Key="PanelBorderBrush" Color="#263B57"/>
+        <SolidColorBrush x:Key="MutedTextBrush" Color="#A8B8CD"/>
+        <SolidColorBrush x:Key="BlueBrush" Color="#72B6FF"/>
+        <SolidColorBrush x:Key="MintBrush" Color="#7ADFC5"/>
+
+        <Style x:Key="PrimaryActionButton" TargetType="{x:Type Button}">
+            <Setter Property="Height" Value="43"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="Background" Value="#72B6FF"/>
+            <Setter Property="Foreground" Value="#071629"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style x:Key="SecondaryActionButton" TargetType="{x:Type Button}">
+            <Setter Property="Height" Value="43"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="Background" Value="#204B49"/>
+            <Setter Property="Foreground" Value="#B9F1E1"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style x:Key="QuietButton" TargetType="{x:Type Button}">
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Padding" Value="13,5"/>
+            <Setter Property="Background" Value="#263D59"/>
+            <Setter Property="Foreground" Value="#EAF2FC"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+    </Window.Resources>
+
     <Grid>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="250"/>
+            <ColumnDefinition Width="236"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
-        <Border Grid.Column="0" Background="#101B2D" BorderBrush="#22344D" BorderThickness="0,0,1,0">
-            <DockPanel Margin="22">
+
+        <Border Grid.Column="0" Background="#101B2D" BorderBrush="#22354F" BorderThickness="0,0,1,0">
+            <DockPanel Margin="20,24" LastChildFill="False">
                 <StackPanel DockPanel.Dock="Top">
-                    <StackPanel Orientation="Horizontal" Margin="0,8,0,34">
-                        <Border Width="42" Height="42" CornerRadius="13" Background="#244D7A" VerticalAlignment="Center">
-                            <TextBlock Text="S" FontSize="25" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,34">
+                        <Border Width="46" Height="46" CornerRadius="15" Background="#24518A">
+                            <TextBlock Text="S" FontSize="27" FontWeight="Bold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <StackPanel Margin="12,1,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="Swift Share" FontSize="20" FontWeight="SemiBold"/>
-                            <TextBlock Text="BLUETOOTH TRANSFER" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0"/>
+                        <StackPanel Margin="12,2,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="Swift Share" FontSize="19" FontWeight="SemiBold"/>
+                            <TextBlock Text="FILE TRANSFER" FontSize="9" Foreground="#7890AE" Margin="0,3,0,0"/>
                         </StackPanel>
                     </StackPanel>
-                    <TextBlock Text="WORKSPACE" FontSize="10" FontWeight="SemiBold" Foreground="#71839D" Margin="4,0,0,12"/>
-                    <Border Background="#1B3452" CornerRadius="9" Padding="12" Margin="0,0,0,7">
-                        <TextBlock Text="◈    داشبورد" FontSize="14" FontWeight="SemiBold"/>
+
+                    <TextBlock Text="فضای کاری" FontSize="11" FontWeight="SemiBold"
+                               Foreground="#7F91AA" Margin="5,0,0,12"/>
+                    <Border Background="#1C3553" CornerRadius="10" Padding="12" Margin="0,0,0,8">
+                        <TextBlock Text="◈   داشبورد" FontSize="13" FontWeight="SemiBold"/>
                     </Border>
-                    <TextBlock Text="⇧    ارسال فایل" FontSize="14" Foreground="{StaticResource MutedBrush}" Margin="12,12,0,12"/>
-                    <TextBlock Text="⇩    دریافت فایل" FontSize="14" Foreground="{StaticResource MutedBrush}" Margin="12,8,0,18"/>
-                    <TextBlock Text="CONNECTION" FontSize="10" FontWeight="SemiBold" Foreground="#71839D" Margin="4,0,0,12"/>
-                    <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="10" Padding="12">
+                    <Border CornerRadius="10" Padding="12" Margin="0,0,0,8">
+                        <TextBlock Text="⇧   ارسال فایل" FontSize="13" Foreground="#A8B8CD"/>
+                    </Border>
+                    <Border CornerRadius="10" Padding="12" Margin="0,0,0,24">
+                        <TextBlock Text="⇩   دریافت فایل" FontSize="13" Foreground="#A8B8CD"/>
+                    </Border>
+
+                    <TextBlock Text="اتصال" FontSize="11" FontWeight="SemiBold"
+                               Foreground="#7F91AA" Margin="5,0,0,12"/>
+                    <Border Background="#15243A" BorderBrush="#263B57" BorderThickness="1"
+                            CornerRadius="13" Padding="13">
                         <StackPanel>
-                            <TextBlock Text="Bluetooth Classic" FontSize="13" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="BluetoothStatus" Text="در حال بررسی…" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                            <TextBlock Text="Bluetooth Classic" FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="BluetoothStatus" Text="در حال بررسی…"
+                                       Foreground="#A8B8CD" FontSize="11" Margin="0,7,0,0"
+                                       TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
+
                 <StackPanel DockPanel.Dock="Bottom">
-                    <TextBlock Text="Swift Share · v0.2.0" Foreground="#71839D" FontSize="11"/>
-                    <TextBlock Text="Android 10+  ·  Windows 10+" Foreground="#71839D" FontSize="10" Margin="0,5,0,0"/>
+                    <Border Height="1" Background="#26364D" Margin="0,0,0,13"/>
+                    <TextBlock x:Name="AppVersionText" Text="Swift Share" Foreground="#8799B1" FontSize="11"/>
+                    <TextBlock Text="Android 10+  ·  Windows 10+"
+                               Foreground="#657A96" FontSize="10" Margin="0,5,0,0"/>
                 </StackPanel>
             </DockPanel>
         </Border>
-        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="34,30,34,28">
-                <TextBlock Text="انتقال فایل بین دستگاه‌ها" FontSize="29" FontWeight="SemiBold"/>
-                <TextBlock Text="دستگاه‌های جفت‌شده را انتخاب کنید و فایل را مستقیم از طریق بلوتوث بفرستید."
-                           Foreground="{StaticResource MutedBrush}" FontSize="13" Margin="0,8,0,24"/>
+
+        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="34,30,34,30">
                 <Grid Margin="0,0,0,22">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="16" Padding="20">
+                    <StackPanel>
+                        <TextBlock Text="مرکز انتقال فایل" FontSize="29" FontWeight="SemiBold"/>
+                        <TextBlock Text="ارسال و دریافت مستقیم فایل بین گوشی و رایانه، بدون کابل."
+                                   Foreground="#A8B8CD" FontSize="13" Margin="0,7,0,0"/>
+                    </StackPanel>
+                    <Border Grid.Column="1" Background="#173B3D" CornerRadius="20"
+                            Padding="13,8" VerticalAlignment="Center">
+                        <TextBlock Text="●   اتصال بلوتوث" Foreground="#8DE4CB" FontSize="11"
+                                   FontWeight="SemiBold"/>
+                    </Border>
+                </Grid>
+
+                <Border CornerRadius="22" Padding="23" Margin="0,0,0,17"
+                        BorderBrush="#31547A" BorderThickness="1">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#1B3B60" Offset="0"/>
+                            <GradientStop Color="#17263D" Offset="0.62"/>
+                            <GradientStop Color="#17333A" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="انتقال هوشمند و مطمئن" FontSize="21" FontWeight="SemiBold"/>
+                            <TextBlock Text="فایل‌ها پیش از نهایی‌شدن در مقصد، از نظر سلامت بررسی می‌شوند."
+                                       Foreground="#C3D2E5" FontSize="12" Margin="0,8,0,0"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <Border Grid.Column="1" Width="66" Height="66" CornerRadius="20"
+                                Background="#315B83" Margin="20,0,0,0">
+                            <TextBlock Text="⇄" FontSize="36" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <Grid Margin="0,0,0,17">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Background="#15243A" BorderBrush="#263B57"
+                            BorderThickness="1" CornerRadius="18" Padding="19">
                         <StackPanel>
-                            <TextBlock Text="ارسال فایل" FontSize="19" FontWeight="SemiBold"/>
-                            <TextBlock Text="یک دستگاه جفت‌شده را انتخاب کنید و فایل را ارسال کنید."
-                                       Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,8,0,18" TextWrapping="Wrap"/>
-                            <Button x:Name="SendButton" Content="انتخاب فایل و ارسال" Click="Send_Click"
-                                    Height="42" Background="{StaticResource AccentBrush}" Foreground="#081322"
-                                    BorderThickness="0" FontWeight="SemiBold" Cursor="Hand"/>
+                            <TextBlock Text="ارسال فایل" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="یک دستگاه جفت‌شده را انتخاب کنید و فایل موردنظر را بفرستید."
+                                       Foreground="#A8B8CD" FontSize="12" Margin="0,7,0,16"
+                                       TextWrapping="Wrap"/>
+                            <Button x:Name="SendButton" Content="انتخاب فایل و ارسال"
+                                    Click="Send_Click" Style="{StaticResource PrimaryActionButton}"/>
                         </StackPanel>
                     </Border>
-                    <Border Grid.Column="2" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="16" Padding="20">
+                    <Border Grid.Column="2" Background="#142B31" BorderBrush="#28514F"
+                            BorderThickness="1" CornerRadius="18" Padding="19">
                         <StackPanel>
-                            <TextBlock Text="دریافت فایل" FontSize="19" FontWeight="SemiBold"/>
-                            <TextBlock Text="منتظر اتصال دستگاه مقابل بمانید و فایل را در Downloads ذخیره کنید."
-                                       Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,8,0,18" TextWrapping="Wrap"/>
-                            <Button x:Name="ReceiveButton" Content="شروع دریافت" Click="Receive_Click"
-                                    Height="42" Background="#244B47" Foreground="#B8F2DF"
-                                    BorderThickness="0" FontWeight="SemiBold" Cursor="Hand"/>
+                            <TextBlock Text="دریافت فایل" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="حالت دریافت را فعال کنید و درخواست دستگاه مقابل را تأیید کنید."
+                                       Foreground="#A8B8CD" FontSize="12" Margin="0,7,0,16"
+                                       TextWrapping="Wrap"/>
+                            <Button x:Name="ReceiveButton" Content="شروع دریافت"
+                                    Click="Receive_Click" Style="{StaticResource SecondaryActionButton}"/>
                         </StackPanel>
                     </Border>
                 </Grid>
-                <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="16" Padding="20" Margin="0,0,0,18">
+
+                <Border Background="#15243A" BorderBrush="#263B57" BorderThickness="1"
+                        CornerRadius="18" Padding="19" Margin="0,0,0,17">
                     <StackPanel>
                         <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="دستگاه‌های جفت‌شده" FontSize="18" FontWeight="SemiBold"/>
-                                <TextBlock Text="ابتدا در تنظیمات بلوتوث ویندوز و اندروید Pair کنید."
-                                           Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,6,0,0"/>
+                                <TextBlock Text="گوشی و رایانه باید از قبل در تنظیمات بلوتوث Pair شده باشند."
+                                           Foreground="#A8B8CD" FontSize="12" Margin="0,5,0,0"/>
                             </StackPanel>
-                            <Button Grid.Column="1" Content="به‌روزرسانی" Click="RefreshDevices_Click"
-                                    Padding="16,8" Background="#263D59" Foreground="White" BorderThickness="0" Cursor="Hand"/>
+                            <Button Grid.Column="1" Content="تازه‌سازی دستگاه‌ها"
+                                    Click="RefreshDevices_Click" Style="{StaticResource QuietButton}"
+                                    VerticalAlignment="Center"/>
                         </Grid>
+
                         <ListBox x:Name="DevicesList" Background="Transparent" BorderThickness="0"
-                                 Foreground="{StaticResource PrimaryTextBrush}" Margin="0,14,0,0"
-                                 MaxHeight="190" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                 Foreground="#F4F7FC" Margin="0,15,0,0" MaxHeight="190"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem">
+                                <Style TargetType="{x:Type ListBoxItem}">
                                     <Setter Property="Padding" Value="0"/>
                                     <Setter Property="Margin" Value="0,0,0,7"/>
                                     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                     <Setter Property="Background" Value="Transparent"/>
                                     <Setter Property="BorderThickness" Value="0"/>
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                                     <Style.Triggers>
                                         <Trigger Property="IsSelected" Value="True">
-                                            <Setter Property="Background" Value="#24446B"/>
+                                            <Setter Property="Background" Value="#24466B"/>
                                         </Trigger>
                                     </Style.Triggers>
                                 </Style>
                             </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="#1B2A40" CornerRadius="9" Padding="12">
+                                    <Border Background="#1B2D45" CornerRadius="10" Padding="13">
                                         <Grid>
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding AddressText}" Foreground="{StaticResource MutedBrush}" FontSize="11" VerticalAlignment="Center"/>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding AddressText}"
+                                                       Foreground="#9BAEC5" FontSize="11"
+                                                       VerticalAlignment="Center" Margin="12,0,0,0"/>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                        <TextBlock x:Name="EmptyDevicesText" Text="هنوز دستگاه جفت‌شده‌ای پیدا نشده است."
-                                   Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,8,0,0"/>
+                        <TextBlock x:Name="EmptyDevicesText"
+                                   Text="هنوز دستگاه جفت‌شده‌ای پیدا نشده است."
+                                   Foreground="#A8B8CD" FontSize="12" Margin="0,8,0,0"/>
                     </StackPanel>
                 </Border>
-                <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="16" Padding="20">
-                    <StackPanel>
-                        <TextBlock Text="وضعیت انتقال" FontSize="18" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="StatusText" Text="برای شروع، دستگاه‌های جفت‌شده را به‌روزرسانی کنید."
-                                   Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,8,0,12"/>
-                        <ProgressBar x:Name="TransferProgress" Height="8" Minimum="0" Maximum="100" Value="0"
-                                     Background="#26364D" Foreground="{StaticResource AccentBrush}" BorderThickness="0"/>
-                        <TextBlock Text="فایل‌های دریافتی در پوشه Downloads\Swift Share ذخیره می‌شوند."
-                                   Foreground="#71839D" FontSize="11" Margin="0,14,0,0"/>
-                        <Separator Margin="0,14,0,10" Background="#263A55"/>
-                        <TextBlock Text="به‌روزرسانی برنامه" FontSize="15" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="UpdateStatusText" Text="برای بررسی نسخه جدید، دکمه زیر را بزنید."
-                                   Foreground="{StaticResource MutedBrush}" FontSize="11"
-                                   Margin="0,6,0,10" TextWrapping="Wrap"/>
-                        <Button x:Name="UpdateButton" Content="بررسی به‌روزرسانی" Click="CheckUpdates_Click"
-                                Height="36" HorizontalAlignment="Left" Padding="18,5"
-                                Background="#263D59" Foreground="White" BorderThickness="0"
-                                FontWeight="SemiBold" Cursor="Hand"/>
-                    </StackPanel>
-                </Border>
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.15*"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="0.85*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Background="#15243A" BorderBrush="#263B57"
+                            BorderThickness="1" CornerRadius="18" Padding="19">
+                        <StackPanel>
+                            <TextBlock Text="وضعیت انتقال" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="StatusText"
+                                       Text="برای شروع، یک دستگاه جفت‌شده را انتخاب کنید."
+                                       Foreground="#A8B8CD" FontSize="12" Margin="0,8,0,13"
+                                       TextWrapping="Wrap"/>
+                            <ProgressBar x:Name="TransferProgress" Height="9" Minimum="0"
+                                         Maximum="100" Value="0" Background="#2B3E56"
+                                         Foreground="#72B6FF" BorderThickness="0"/>
+                            <TextBlock Text="فایل‌های دریافتی در پوشه Downloads\Swift Share ذخیره می‌شوند."
+                                       Foreground="#8296AF" FontSize="11" Margin="0,13,0,0"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="2" Background="#15243A" BorderBrush="#263B57"
+                            BorderThickness="1" CornerRadius="18" Padding="19">
+                        <StackPanel>
+                            <TextBlock Text="به‌روزرسانی برنامه" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="UpdateStatusText"
+                                       Text="برای بررسی و نصب نسخه جدید، دکمه زیر را انتخاب کنید."
+                                       Foreground="#A8B8CD" FontSize="11" Margin="0,8,0,13"
+                                       TextWrapping="Wrap"/>
+                            <Button x:Name="UpdateButton" Content="بررسی به‌روزرسانی"
+                                    Click="CheckUpdates_Click" Style="{StaticResource QuietButton}"
+                                    HorizontalAlignment="Left"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </StackPanel>
         </ScrollViewer>
     </Grid>

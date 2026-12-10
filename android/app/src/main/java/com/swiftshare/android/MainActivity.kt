@@ -8,13 +8,16 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.ContentValues
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.StatFs
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,6 +40,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -45,28 +50,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.InputStream
+import java.security.MessageDigest
 import java.util.UUID
 
 private val SERVICE_UUID: UUID = UUID.fromString("A2B4C6D8-E0F1-4A23-9B5C-7D8E9F001122")
-private const val PROTOCOL_VERSION = 1
-private const val ACK_OK = 0x06
-private const val MAX_FILE_SIZE = 107374182400L
+private const val MINIMUM_FREE_SPACE = 16L * 1024L * 1024L
 
 private data class PairedDevice(val device: BluetoothDevice, val name: String, val address: String)
+private data class PreparedTransferFile(val file: File, val name: String, val size: Long, val sha256: ByteArray)
 
 class MainActivity : ComponentActivity() {
     private val pairedDevices = mutableStateListOf<PairedDevice>()
@@ -75,7 +83,15 @@ class MainActivity : ComponentActivity() {
     private var progress by mutableFloatStateOf(0f)
     private var receiving by mutableStateOf(false)
     private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
+    private var incomingDeviceName by mutableStateOf<String?>(null)
+    private var incomingApproval: CompletableDeferred<Boolean>? = null
+    private var updateStatus by mutableStateOf("نسخه فعلی: \${BuildConfig.VERSION_NAME}")
+    private var updateBusy by mutableStateOf(false)
+    private var updateProgress by mutableFloatStateOf(0f)
+    private var downloadedApk by mutableStateOf<File?>(null)
     private var serverSocket: BluetoothServerSocket? = null
+    private var activeReceiveSocket: BluetoothSocket? = null
+    private var activeSendSocket: BluetoothSocket? = null
     private var receiveJob: Job? = null
 
     private val permissionRequest =
@@ -109,10 +125,19 @@ class MainActivity : ComponentActivity() {
                         progress = progress,
                         receiving = receiving,
                         history = history,
+                        incomingDeviceName = incomingDeviceName,
+                        updateStatus = updateStatus,
+                        updateBusy = updateBusy,
+                        updateProgress = updateProgress,
+                        hasDownloadedUpdate = downloadedApk?.exists() == true,
                         onRefresh = { refreshPairedDevices() },
                         onSelect = { selectedAddress = it },
                         onSend = { chooseFile() },
-                        onReceive = { toggleReceiving() }
+                        onReceive = { toggleReceiving() },
+                        onAcceptIncoming = { answerIncoming(true) },
+                        onRejectIncoming = { answerIncoming(false) },
+                        onCheckUpdates = { checkForUpdates() },
+                        onInstallUpdate = { installDownloadedUpdate() }
                     )
                 }
             }
@@ -175,84 +200,100 @@ class MainActivity : ComponentActivity() {
         val target = pairedDevices.firstOrNull { it.address == selectedAddress } ?: return
         lifecycleScope.launch {
             progress = 0f
-            status = "در حال اتصال به " + target.name + "…"
+            status = "آماده‌سازی امن فایل برای ارسال…"
+            var prepared: PreparedTransferFile? = null
+            var socket: BluetoothSocket? = null
             try {
+                prepared = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
+                status = "در حال اتصال امن به " + target.name + "…"
+                socket = target.device.createRfcommSocketToServiceRecord(SERVICE_UUID)
+                activeSendSocket = socket
                 withContext(Dispatchers.IO) {
-                    val details = readFileDetails(uri)
-                    val socket = target.device.createRfcommSocketToServiceRecord(SERVICE_UUID)
-                    try {
-                        socket.connect()
-                        val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
-                        val nameBytes = details.first.toByteArray(Charsets.UTF_8)
-                        require(nameBytes.isNotEmpty() && nameBytes.size <= 255) {
-                            "نام فایل بیش از حد طولانی است."
-                        }
-                        require(details.second in 0..MAX_FILE_SIZE) { "اندازه فایل پشتیبانی نمی‌شود." }
-                        output.write(byteArrayOf(83, 87, 70, 84))
-                        output.writeInt(PROTOCOL_VERSION)
-                        output.writeLong(details.second)
-                        output.writeInt(nameBytes.size)
-                        output.write(nameBytes)
+                    socket.connect()
+                    val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
+                    TransferProtocol.writeHeader(output, prepared.name, prepared.size, prepared.sha256)
 
-                        contentResolver.openInputStream(uri).use { input ->
-                            requireNotNull(input) { "فایل قابل خواندن نیست." }
-                            copyWithProgress(input, output, details.second)
+                    val secondDigest = MessageDigest.getInstance("SHA-256")
+                    FileInputStream(prepared.file).use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        var sent = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            secondDigest.update(buffer, 0, count)
+                            sent += count
+                            val value = if (prepared.size == 0L) 1f
+                                else (sent.toDouble() / prepared.size).toFloat().coerceIn(0f, 1f)
+                            withContext(Dispatchers.Main) { progress = value }
                         }
-                        output.flush()
-                        val acknowledgement = DataInputStream(socket.inputStream).readUnsignedByte()
-                        check(acknowledgement == ACK_OK) { "دستگاه مقصد انتقال را تأیید نکرد." }
-                    } finally {
-                        socket.close()
+                        check(sent == prepared.size) { "اندازه فایل در زمان ارسال تغییر کرد." }
+                    }
+                    check(MessageDigest.isEqual(prepared.sha256, secondDigest.digest())) {
+                        "فایل موقت هنگام ارسال تغییر کرده است."
+                    }
+                    output.flush()
+                    val acknowledgement = DataInputStream(BufferedInputStream(socket.inputStream)).readUnsignedByte()
+                    check(acknowledgement == TransferProtocol.ACK_OK) {
+                        "دستگاه مقصد صحت فایل را تأیید نکرد."
                     }
                 }
                 progress = 1f
-                status = "انتقال با موفقیت تأیید شد."
-                history = "ارسال فایل به " + target.name
+                status = "انتقال کامل شد و صحت فایل در مقصد تأیید شد."
+                history = "ارسال " + prepared.name + " به " + target.name
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 status = "ارسال ناموفق بود: " + (error.message ?: "خطای بلوتوث")
+            } finally {
+                try { socket?.close() } catch (_: Exception) { }
+                activeSendSocket = null
+                prepared?.file?.delete()
             }
         }
     }
 
-    private fun readFileDetails(uri: Uri): Pair<String, Long> {
+    private fun prepareTransferFile(uri: Uri): PreparedTransferFile {
         var name = "shared-file"
-        var size = -1L
         contentResolver.query(
             uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+            arrayOf(OpenableColumns.DISPLAY_NAME),
             null, null, null
         )?.use { cursor ->
             if (cursor.moveToFirst()) {
                 val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
                 if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: name
-                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
             }
         }
-        if (size < 0) {
-            val temp = File.createTempFile("swift-share-", ".tmp", cacheDir)
+
+        val temp = File.createTempFile("swift-share-send-", ".tmp", cacheDir)
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            var total = 0L
             contentResolver.openInputStream(uri).use { input ->
                 requireNotNull(input) { "فایل قابل خواندن نیست." }
-                FileOutputStream(temp).use { output -> input.copyTo(output) }
+                FileOutputStream(temp).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= TransferProtocol.MAX_FILE_SIZE) { "اندازه فایل پشتیبانی نمی‌شود." }
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
             }
-            size = temp.length()
+            return PreparedTransferFile(
+                temp,
+                TransferProtocol.sanitizeFileName(name),
+                total,
+                digest.digest()
+            )
+        } catch (error: Exception) {
             temp.delete()
+            throw error
         }
-        return sanitizeName(name) to size
-    }
-
-    private fun copyWithProgress(input: InputStream, output: DataOutputStream, total: Long) {
-        val buffer = ByteArray(64 * 1024)
-        var copied = 0L
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            output.write(buffer, 0, count)
-            copied += count
-            val value = if (total == 0L) 1f else (copied.toDouble() / total).toFloat().coerceIn(0f, 1f)
-            runOnUiThread { progress = value }
-        }
-        check(copied == total) { "اندازه فایل در زمان ارسال تغییر کرد." }
     }
 
     @SuppressLint("MissingPermission")
@@ -271,15 +312,43 @@ class MainActivity : ComponentActivity() {
         progress = 0f
         status = "در انتظار اتصال دستگاه جفت‌شده…"
         receiveJob = lifecycleScope.launch {
+            var server: BluetoothServerSocket? = null
             try {
-                val server = withContext(Dispatchers.IO) {
+                server = withContext(Dispatchers.IO) {
                     adapter.listenUsingRfcommWithServiceRecord("Swift Share", SERVICE_UUID)
                 }
                 serverSocket = server
                 while (isActive) {
                     val socket = withContext(Dispatchers.IO) { server.accept() }
-                    withContext(Dispatchers.IO) {
-                        socket.use { receiveOneFile(it) }
+                    activeReceiveSocket = socket
+                    try {
+                        val remote = socket.remoteDevice
+                        if (remote.bondState != BluetoothDevice.BOND_BONDED) {
+                            status = "اتصال دستگاه جفت‌نشده رد شد."
+                            continue
+                        }
+
+                        incomingDeviceName = remote.name?.takeIf { it.isNotBlank() } ?: "دستگاه جفت‌شده"
+                        val approval = CompletableDeferred<Boolean>()
+                        incomingApproval = approval
+                        val approved = try {
+                            withTimeout(60_000L) { approval.await() }
+                        } catch (_: Exception) {
+                            false
+                        } finally {
+                            incomingApproval = null
+                            incomingDeviceName = null
+                        }
+
+                        if (!approved) {
+                            status = "درخواست دریافت رد شد."
+                            continue
+                        }
+                        status = "در حال دریافت و بررسی صحت فایل…"
+                        withContext(Dispatchers.IO) { receiveOneFile(socket) }
+                    } finally {
+                        activeReceiveSocket = null
+                        try { socket.close() } catch (_: Exception) { }
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -287,8 +356,11 @@ class MainActivity : ComponentActivity() {
             } catch (error: Exception) {
                 if (receiving) status = "دریافت متوقف شد: " + (error.message ?: "خطای بلوتوث")
             } finally {
-                serverSocket?.close()
+                try { server?.close() } catch (_: Exception) { }
                 serverSocket = null
+                activeReceiveSocket = null
+                incomingApproval = null
+                incomingDeviceName = null
                 receiving = false
             }
         }
@@ -296,20 +368,14 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun receiveOneFile(socket: BluetoothSocket) {
         val input = DataInputStream(BufferedInputStream(socket.inputStream))
-        val magic = ByteArray(4)
-        input.readFully(magic)
-        require(magic.contentEquals(byteArrayOf(83, 87, 70, 84))) { "شناسه پروتکل نامعتبر است." }
-        require(input.readInt() == PROTOCOL_VERSION) { "نسخه پروتکل پشتیبانی نمی‌شود." }
-        val size = input.readLong()
-        require(size in 0..MAX_FILE_SIZE) { "اندازه فایل نامعتبر است." }
-        val nameLength = input.readInt()
-        require(nameLength in 1..255) { "نام فایل نامعتبر است." }
-        val nameBytes = ByteArray(nameLength)
-        input.readFully(nameBytes)
-        val fileName = sanitizeName(String(nameBytes, Charsets.UTF_8))
+        val header = TransferProtocol.readHeader(input)
+        val availableBytes = StatFs(Environment.getExternalStorageDirectory().absolutePath).availableBytes
+        require(availableBytes >= header.fileSize + MINIMUM_FREE_SPACE) {
+            "فضای خالی کافی برای دریافت فایل وجود ندارد."
+        }
 
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.DISPLAY_NAME, header.fileName)
             put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Swift Share")
             put(MediaStore.Downloads.IS_PENDING, 1)
@@ -317,31 +383,39 @@ class MainActivity : ComponentActivity() {
         val destination = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IllegalStateException("ساخت فایل مقصد ناموفق بود.")
         try {
+            val digest = MessageDigest.getInstance("SHA-256")
             contentResolver.openOutputStream(destination).use { output ->
                 requireNotNull(output) { "مسیر ذخیره‌سازی در دسترس نیست." }
                 val buffer = ByteArray(64 * 1024)
                 var received = 0L
-                while (received < size) {
-                    val wanted = minOf(buffer.size.toLong(), size - received).toInt()
+                while (received < header.fileSize) {
+                    val wanted = minOf(buffer.size.toLong(), header.fileSize - received).toInt()
                     val count = input.read(buffer, 0, wanted)
                     if (count < 0) throw IllegalStateException("ارتباط پیش از پایان فایل قطع شد.")
                     output.write(buffer, 0, count)
+                    digest.update(buffer, 0, count)
                     received += count
-                    val value = if (size == 0L) 1f else (received.toDouble() / size).toFloat()
+                    val value = if (header.fileSize == 0L) 1f
+                        else (received.toDouble() / header.fileSize).toFloat()
                     withContext(Dispatchers.Main) { progress = value }
                 }
                 output.flush()
             }
-            val completed = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
-            contentResolver.update(destination, completed, null, null)
-            DataOutputStream(BufferedOutputStream(socket.outputStream)).use { ack ->
-                ack.writeByte(ACK_OK)
-                ack.flush()
+
+            check(MessageDigest.isEqual(header.sha256, digest.digest())) {
+                "هش فایل با مقدار اعلام‌شده مطابقت ندارد؛ فایل حذف شد."
             }
+            val completed = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+            check(contentResolver.update(destination, completed, null, null) == 1) {
+                "نهایی‌سازی فایل دریافتی ناموفق بود."
+            }
+            val acknowledgement = DataOutputStream(BufferedOutputStream(socket.outputStream))
+            acknowledgement.writeByte(TransferProtocol.ACK_OK)
+            acknowledgement.flush()
             withContext(Dispatchers.Main) {
                 progress = 1f
-                history = "دریافت فایل: " + fileName
-                status = "فایل در Downloads/Swift Share ذخیره شد."
+                history = "دریافت فایل: " + header.fileName
+                status = "فایل در Downloads/Swift Share ذخیره و صحت آن تأیید شد."
             }
         } catch (error: Exception) {
             contentResolver.delete(destination, null, null)
@@ -349,27 +423,88 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun answerIncoming(accept: Boolean) {
+        incomingApproval?.complete(accept)
+    }
+
     private fun stopReceiving() {
         receiving = false
-        receiveJob?.cancel()
-        receiveJob = null
+        incomingApproval?.complete(false)
+        try { activeReceiveSocket?.close() } catch (_: Exception) { }
+        activeReceiveSocket = null
         try { serverSocket?.close() } catch (_: Exception) { }
         serverSocket = null
+        receiveJob?.cancel()
+        receiveJob = null
+        incomingDeviceName = null
         status = "دریافت متوقف شد."
     }
 
+    private fun checkForUpdates() {
+        if (updateBusy) return
+        lifecycleScope.launch {
+            updateBusy = true
+            updateProgress = 0f
+            updateStatus = "در حال بررسی نسخه جدید در گیت‌هاب…"
+            try {
+                val update = withContext(Dispatchers.IO) {
+                    UpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
+                }
+                if (update == null) {
+                    updateStatus = "برنامه به‌روز است · نسخه \${BuildConfig.VERSION_NAME}"
+                    downloadedApk = null
+                } else {
+                    updateStatus = "نسخه \${update.version} موجود است؛ در حال دریافت و بررسی فایل…"
+                    val apk = withContext(Dispatchers.IO) {
+                        UpdateManager.downloadVerified(
+                            update,
+                            File(cacheDir, "swift-share-update.apk")
+                        ) { value ->
+                            runOnUiThread { updateProgress = value }
+                        }
+                    }
+                    downloadedApk = apk
+                    updateStatus = "نسخه \${update.version} آماده نصب است. \${update.notes.take(140)}"
+                }
+            } catch (error: Exception) {
+                updateStatus = "بررسی یا دریافت به‌روزرسانی ناموفق بود: " +
+                    (error.message ?: "خطای شبکه")
+            } finally {
+                updateBusy = false
+            }
+        }
+    }
+
+    private fun installDownloadedUpdate() {
+        val apk = downloadedApk
+        if (apk == null || !apk.exists()) {
+            updateStatus = "ابتدا به‌روزرسانی را بررسی و دریافت کنید."
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            updateStatus = "اجازه نصب از این منبع را فعال کنید، سپس دوباره نصب را بزنید."
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            )
+            return
+        }
+        try {
+            val apkUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(installIntent)
+        } catch (error: Exception) {
+            updateStatus = "باز کردن نصب‌کننده ناموفق بود: " + (error.message ?: "خطا")
+        }
+    }
+
     override fun onDestroy() {
+        try { activeSendSocket?.close() } catch (_: Exception) { }
         stopReceiving()
         super.onDestroy()
     }
-}
-
-private fun sanitizeName(value: String): String {
-    val cleaned = value.substringAfterLast('/').substringAfterLast('\\')
-        .filter { it.code >= 32 && it !in "<>:\u0022/\\|?*" }
-        .trim()
-        .take(180)
-    return cleaned.ifBlank { "received-file" }
 }
 
 @androidx.compose.runtime.Composable
@@ -380,14 +515,23 @@ private fun MainScreen(
     progress: Float,
     receiving: Boolean,
     history: String,
+    incomingDeviceName: String?,
+    updateStatus: String,
+    updateBusy: Boolean,
+    updateProgress: Float,
+    hasDownloadedUpdate: Boolean,
     onRefresh: () -> Unit,
     onSelect: (String) -> Unit,
     onSend: () -> Unit,
-    onReceive: () -> Unit
+    onReceive: () -> Unit,
+    onAcceptIncoming: () -> Unit,
+    onRejectIncoming: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onInstallUpdate: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Swift Share", style = MaterialTheme.typography.headlineLarge, color = Color.White)
         Text("انتقال سریع فایل با Bluetooth Classic", color = Color(0xFFA8B7CC))
@@ -400,7 +544,7 @@ private fun MainScreen(
                 Text("وضعیت اتصال", color = Color(0xFF8DD9C5), style = MaterialTheme.typography.titleMedium)
                 Text(status, color = Color.White)
                 LinearProgressIndicator(
-                    progress = progress,
+                    progress = { progress },
                     modifier = Modifier.fillMaxWidth(),
                     color = Color(0xFF63A7FF),
                     trackColor = Color(0xFF314158)
@@ -444,5 +588,48 @@ private fun MainScreen(
         ) { Text("انتخاب فایل و ارسال") }
         Spacer(Modifier.height(2.dp))
         Text("آخرین فعالیت: " + history, color = Color(0xFFA8B7CC), style = MaterialTheme.typography.bodySmall)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF172235)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("به‌روزرسانی برنامه", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                Text(updateStatus, color = Color(0xFFA8B7CC), style = MaterialTheme.typography.bodySmall)
+                if (updateBusy) {
+                    LinearProgressIndicator(
+                        progress = { updateProgress },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onCheckUpdates, enabled = !updateBusy, modifier = Modifier.weight(1f)) {
+                        Text(if (updateBusy) "در حال بررسی…" else "بررسی به‌روزرسانی")
+                    }
+                    if (hasDownloadedUpdate) {
+                        Button(onClick = onInstallUpdate, modifier = Modifier.weight(1f)) {
+                            Text("نصب نسخه جدید")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (incomingDeviceName != null) {
+        AlertDialog(
+            onDismissRequest = onRejectIncoming,
+            title = { Text("درخواست دریافت فایل") },
+            text = {
+                Text(
+                    "$incomingDeviceName می‌خواهد برای شما فایل بفرستد. فقط درصورتی دریافت را تأیید کنید که به این دستگاه اعتماد دارید."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = onAcceptIncoming) { Text("تأیید دریافت") }
+            },
+            dismissButton = {
+                TextButton(onClick = onRejectIncoming) { Text("رد درخواست") }
+            }
+        )
     }
 }

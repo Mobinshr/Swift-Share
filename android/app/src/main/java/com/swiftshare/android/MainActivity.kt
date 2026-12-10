@@ -216,7 +216,7 @@ class MainActivity : ComponentActivity() {
                     TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
 
                     val secondDigest = MessageDigest.getInstance("SHA-256")
-                    FileInputStream(prepared.file).use { input ->
+                    FileInputStream(preparedFile.file).use { input ->
                         val buffer = ByteArray(64 * 1024)
                         var sent = 0L
                         while (true) {

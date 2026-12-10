@@ -278,7 +278,9 @@ class MainActivity : ComponentActivity() {
                 serverSocket = server
                 while (isActive) {
                     val socket = withContext(Dispatchers.IO) { server.accept() }
-                    socket.use { receiveOneFile(it) }
+                    withContext(Dispatchers.IO) {
+                        socket.use { receiveOneFile(it) }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

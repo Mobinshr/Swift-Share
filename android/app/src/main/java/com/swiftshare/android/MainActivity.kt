@@ -485,7 +485,7 @@ class MainActivity : ComponentActivity() {
                     updateStatus = "برنامه به‌روز است · نسخه ${BuildConfig.VERSION_NAME}"
                     downloadedApk = null
                 } else {
-                    updateStatus = "نسخه \${update.version} موجود است؛ در حال دریافت و بررسی فایل…"
+                    updateStatus = "نسخه ${update.version} موجود است؛ در حال دریافت و بررسی فایل…"
                     val apk = withContext(Dispatchers.IO) {
                         UpdateManager.downloadVerified(
                             update,

@@ -54,3 +54,68 @@ jobs:
           path: artifacts/windows/SwiftShare.exe
           if-no-files-found: error
           retention-days: 14
+
+
+  release:
+    name: Publish v0.1.0 prerelease
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v0.1.0]')
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: swift-share-android-debug
+          path: artifacts/android
+
+      - name: Download Windows executable
+        uses: actions/download-artifact@v4
+        with:
+          name: swift-share-windows-x64
+          path: artifacts/windows
+
+      - name: Prepare release files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          APK_PATH="$(find artifacts/android -maxdepth 2 -type f -name '*.apk' -print -quit)"
+          test -n "$APK_PATH"
+          cp "$APK_PATH" release-assets/Swift-Share-v0.1.0.apk
+          cp artifacts/windows/SwiftShare.exe release-assets/Swift-Share-v0.1.0-win-x64.exe
+          test -s release-assets/Swift-Share-v0.1.0.apk
+          test -s release-assets/Swift-Share-v0.1.0-win-x64.exe
+
+      - name: Create GitHub prerelease and upload installers
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0
+          name: Swift Share v0.1.0
+          draft: false
+          prerelease: true
+          fail_on_unmatched_files: true
+          body: |
+            ## Swift Share v0.1.0 — First public preview
+
+            ### Included
+            - Android APK for Android 10 and newer.
+            - Self-contained Windows x64 executable for Windows 10 and newer.
+            - Bluetooth Classic RFCOMM file transfer in both directions.
+            - Shared transfer protocol between Android and Windows.
+
+            ### Before testing
+            - Pair the phone and PC in their operating-system Bluetooth settings first.
+            - Open Swift Share on the receiving device and enable **Ready to receive** / **Start receiving**.
+            - Select the paired device on the sending device, then choose a file.
+            - Received files are saved in **Downloads/Swift Share**.
+
+            ### Preview limitations
+            - This is a **pre-release** intended for compatibility testing. Wi-Fi transfer is not included.
+            - The Android APK is built with the temporary Android debug signing key. It is not the final update-compatible production signature. Installing a future production-signed build may require uninstalling this preview first.
+            - The Windows executable is not digitally signed by a commercial publisher certificate, so Windows SmartScreen may show a warning.
+            - Actual transfer compatibility and performance still need real-device testing across Bluetooth adapters and drivers.
+          files: |
+            release-assets/Swift-Share-v0.1.0.apk
+            release-assets/Swift-Share-v0.1.0-win-x64.exe

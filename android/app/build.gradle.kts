@@ -3,26 +3,65 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val appVersion = providers.gradleProperty("appVersion").orElse("0.2.0").get()
+val versionParts = appVersion.split(".").map { it.toIntOrNull() ?: 0 }
+val appVersionCode = (versionParts.getOrElse(0) { 0 } * 1_000_000) +
+    (versionParts.getOrElse(1) { 0 } * 10_000) +
+    (versionParts.getOrElse(2) { 0 } * 100) + 1
+
 android {
     namespace = "com.swiftshare.android"
     compileSdk = 35
+
     defaultConfig {
         applicationId = "com.swiftshare.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersion
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
+    signingConfigs {
+        create("release") {
+            val encodedKeyStore = System.getenv("ANDROID_KEYSTORE_BASE64")
+            val keyStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            val keyAliasName = System.getenv("ANDROID_KEY_ALIAS")
+            val keyPasswordValue = System.getenv("ANDROID_KEY_PASSWORD")
+            if (!encodedKeyStore.isNullOrBlank()) {
+                val keyStoreFile = layout.buildDirectory.file("secure-signing/release.jks").get().asFile
+                keyStoreFile.parentFile.mkdirs()
+                keyStoreFile.writeBytes(java.util.Base64.getDecoder().decode(encodedKeyStore))
+                storeFile = keyStoreFile
+            }
+            storePassword = keyStorePassword.orEmpty()
+            keyAlias = keyAliasName.orEmpty()
+            keyPassword = keyPasswordValue.orEmpty()
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     packaging {
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     }
 }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
@@ -32,4 +71,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation("junit:junit:4.13.2")
 }

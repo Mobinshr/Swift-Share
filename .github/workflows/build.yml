@@ -1,8 +1,9 @@
-name: Build Swift Share
+name: Build, test and release Swift Share
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -11,7 +12,7 @@ permissions:
 
 jobs:
   android:
-    name: Android APK
+    name: Android tests and debug APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -25,9 +26,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
-        run: gradle -p android :app:assembleDebug --no-daemon
-      - name: Upload Android APK
+      - name: Run Android unit tests and build debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_VERSION="$(printf '%s' "$GITHUB_REF_NAME" | sed 's/^v//')"
+          if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then APP_VERSION="0.2.0"; fi
+          gradle -p android -PappVersion="$APP_VERSION" :app:testDebugUnitTest :app:assembleDebug --no-daemon
+      - name: Upload Android debug APK
         uses: actions/upload-artifact@v4
         with:
           name: swift-share-android-debug
@@ -36,7 +42,7 @@ jobs:
           retention-days: 14
 
   windows:
-    name: Windows x64 EXE
+    name: Windows protocol tests and x64 build
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -45,8 +51,15 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
+      - name: Run Windows protocol unit tests
+        run: dotnet test tests/SwiftShare.Tests/SwiftShare.Tests.csproj -c Release
       - name: Publish self-contained Windows executable
-        run: dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/windows
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { $version = '0.2.0' }
+          dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o artifacts/windows
+          if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "SwiftShare.exe was not produced." }
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
@@ -55,67 +68,119 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android-release:
+    name: Signed Android release APK
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android]
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Require permanent Android signing secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 is missing"; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::ANDROID_KEYSTORE_PASSWORD is missing"; exit 1; }
+          test -n "$ANDROID_KEY_ALIAS" || { echo "::error::ANDROID_KEY_ALIAS is missing"; exit 1; }
+          test -n "$ANDROID_KEY_PASSWORD" || { echo "::error::ANDROID_KEY_PASSWORD is missing"; exit 1; }
+      - name: Build permanent-signed Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(printf '%s' "$GITHUB_REF_NAME" | sed 's/^v//')"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gradle -p android -PappVersion="$VERSION" :app:assembleRelease --no-daemon
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+      - name: Upload signed Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: swift-share-android-release
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
 
   release:
-    name: Publish v0.1.0 prerelease
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-v0.1.0]')
-    needs: [android, windows]
+    name: Publish versioned preview and update manifest
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android-release, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download Android APK
+      - name: Download signed Android APK
         uses: actions/download-artifact@v4
         with:
-          name: swift-share-android-debug
+          name: swift-share-android-release
           path: artifacts/android
-
       - name: Download Windows executable
         uses: actions/download-artifact@v4
         with:
           name: swift-share-windows-x64
           path: artifacts/windows
-
-      - name: Prepare release files
+      - name: Prepare versioned release assets and SHA-256 manifest
         shell: bash
         run: |
           set -euo pipefail
+          VERSION="$(printf '%s' "$GITHUB_REF_NAME" | sed 's/^v//')"
+          TAG="$GITHUB_REF_NAME"
+          APK_NAME="Swift-Share-v$VERSION.apk"
+          EXE_NAME="Swift-Share-v$VERSION-win-x64.exe"
           mkdir -p release-assets
-          APK_PATH="$(find artifacts/android -maxdepth 2 -type f -name '*.apk' -print -quit)"
-          test -n "$APK_PATH"
-          cp "$APK_PATH" release-assets/Swift-Share-v0.1.0.apk
-          cp artifacts/windows/SwiftShare.exe release-assets/Swift-Share-v0.1.0-win-x64.exe
-          test -s release-assets/Swift-Share-v0.1.0.apk
-          test -s release-assets/Swift-Share-v0.1.0-win-x64.exe
-
-      - name: Create GitHub prerelease and upload installers
+          cp artifacts/android/app-release.apk "release-assets/$APK_NAME"
+          cp artifacts/windows/SwiftShare.exe "release-assets/$EXE_NAME"
+          APK_SHA="$(sha256sum "release-assets/$APK_NAME" | cut -d ' ' -f 1)"
+          EXE_SHA="$(sha256sum "release-assets/$EXE_NAME" | cut -d ' ' -f 1)"
+          APK_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK_NAME"
+          EXE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$EXE_NAME"
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "Bluetooth transfer with SHA-256 integrity checks, receive confirmation, reliability fixes and in-app updates." \
+            --arg apkName "$APK_NAME" --arg apkUrl "$APK_URL" --arg apkSha "$APK_SHA" \
+            --arg exeName "$EXE_NAME" --arg exeUrl "$EXE_URL" --arg exeSha "$EXE_SHA" \
+            '{
+              version: $version,
+              notes: $notes,
+              android: {assetName: $apkName, url: $apkUrl, sha256: $apkSha},
+              windows: {assetName: $exeName, url: $exeUrl, sha256: $exeSha}
+            }' > release-assets/swift-share-update.json
+          test -s release-assets/swift-share-update.json
+      - name: Publish GitHub preview release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0
-          name: Swift Share v0.1.0
+          tag_name: ${{ github.ref_name }}
+          name: Swift Share v0.2.x Preview
           draft: false
           prerelease: true
           fail_on_unmatched_files: true
           body: |
-            ## Swift Share v0.1.0 — First public preview
+            ## Swift Share v0.2.0 — Preview
 
             ### Included
-            - Android APK for Android 10 and newer.
-            - Self-contained Windows x64 executable for Windows 10 and newer.
-            - Bluetooth Classic RFCOMM file transfer in both directions.
-            - Shared transfer protocol between Android and Windows.
+            - Android 10+ APK and self-contained Windows x64 executable.
+            - Bluetooth Classic RFCOMM transfer protocol v2.
+            - SHA-256 verification before received files are finalized.
+            - Incoming connection approval and active-socket cancellation.
+            - In-app update checks and verified installer downloads on both platforms.
 
-            ### Before testing
-            - Pair the phone and PC in their operating-system Bluetooth settings first.
-            - Open Swift Share on the receiving device and enable **Ready to receive** / **Start receiving**.
-            - Select the paired device on the sending device, then choose a file.
-            - Received files are saved in **Downloads/Swift Share**.
-
-            ### Preview limitations
-            - This is a **pre-release** intended for compatibility testing. Wi-Fi transfer is not included.
-            - The Android APK is built with the temporary Android debug signing key. It is not the final update-compatible production signature. Installing a future production-signed build may require uninstalling this preview first.
-            - The Windows executable is not digitally signed by a commercial publisher certificate, so Windows SmartScreen may show a warning.
-            - Actual transfer compatibility and performance still need real-device testing across Bluetooth adapters and drivers.
+            Both devices must run v0.2.0 or newer to transfer files. Android upgrades from v0.1.0 require a one-time uninstall because the first preview used a temporary debug signing key.
           files: |
-            release-assets/Swift-Share-v0.1.0.apk
-            release-assets/Swift-Share-v0.1.0-win-x64.exe
+            release-assets/*

@@ -139,8 +139,10 @@ internal static class UpdateManager
     internal static void LaunchWindowsUpdater(string downloadedExecutable)
     {
         var currentExecutable = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(currentExecutable) || !File.Exists(currentExecutable))
-            throw new InvalidOperationException("Could not determine the running Swift Share executable.");
+        if (string.IsNullOrWhiteSpace(currentExecutable) ||
+            !File.Exists(currentExecutable) ||
+            !string.Equals(Path.GetFileName(currentExecutable), "SwiftShare.exe", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The updater can only replace a deployed SwiftShare.exe, not a development host process.");
 
         var updaterPath = Path.Combine(
             Path.GetTempPath(), "SwiftShare-Updater-" + Guid.NewGuid().ToString("N") + ".ps1");

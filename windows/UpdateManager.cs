@@ -179,7 +179,13 @@ internal static class UpdateManager
             while ((Get-Process -Id $processId -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
                 Start-Sleep -Milliseconds 300
             }
-            if (Get-Process -Id $processId -ErrorAction SilentlyContinue) { exit 2 }
+            if (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
+                if (Test-Path -LiteralPath $source) {
+                    Remove-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue
+                }
+                Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+                exit 2
+            }
 
             try {
                 if (Test-Path -LiteralPath $target) {
@@ -199,6 +205,7 @@ internal static class UpdateManager
                 if (Test-Path -LiteralPath $backup) {
                     Copy-Item -LiteralPath $backup -Destination $target -Force
                     Start-Process -FilePath $target
+                    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
                 }
                 if (Test-Path -LiteralPath $source) {
                     Remove-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue

@@ -18,7 +18,7 @@ Swift Share is a two-platform file transfer project:
 3. Approve the incoming connection on the receiving device.
 4. Select the paired device on the sender and choose a file.
 
-Received files are saved in \`Downloads/Swift Share\`. Keep the receiving app open while waiting for a file. Each transfer uses one RFCOMM connection.
+Received files are saved in `Downloads/Swift Share`. Keep the receiving app open while waiting for a file. Each transfer uses one RFCOMM connection.
 
 ## Security and reliability
 
@@ -35,7 +35,7 @@ Bluetooth pairing is the device trust boundary. Only pair devices you trust; unp
 
 ## In-app updates
 
-Both apps check GitHub Releases for \`swift-share-update.json\`, download the platform installer, and verify the published SHA-256 digest before installation.
+Both apps check GitHub Releases for `swift-share-update.json`, download the platform installer, and verify the published SHA-256 digest before installation.
 
 - **Android:** The user confirms the package installation through Android's system installer. Android may require enabling "Install unknown apps" for Swift Share.
 - **Windows:** The downloaded EXE is verified first. A helper process waits for Swift Share to close, replaces the running executable, keeps a rollback copy during startup, and launches the updated app.
@@ -44,7 +44,7 @@ Updates are available only for releases that include the update manifest asset.
 
 ## Android signing setup
 
-The release workflow uses one repository Actions secret named \`MOBIN_APPS_SIGNING_BUNDLE\`, matching the shared signing-bundle setup used by the other Mobin Apps projects. Put the complete private signing-bundle text in that one secret; do not create four separate secrets.
+The release workflow uses one repository Actions secret named `MOBIN_APPS_SIGNING_BUNDLE`, matching the shared signing-bundle setup used by the other Mobin Apps projects. Put the complete private signing-bundle text in that one secret; do not create four separate secrets.
 
 Never commit the keystore or its passwords to this public repository, put them in release assets, or print them in workflow logs. Keep a secure offline backup of the signing bundle.
 
@@ -53,11 +53,11 @@ Never commit the keystore or its passwords to this public repository, put them i
 ## Builds, tests, and automatic releases
 
 - Pull requests run Android unit tests/build and Windows protocol tests/build. Pull requests never publish releases.
-- Every push to \`main\` runs both platforms' tests and build jobs.
-- After both platform jobs pass, the workflow reads the version from the root \`VERSION\` file, creates the matching \`vX.Y.Z\` tag automatically, builds and verifies the permanently signed Android APK, and publishes the Windows x64 executable plus the Android APK and \`swift-share-update.json\` manifest.
+- Every push to `main` runs both platforms' tests and build jobs.
+- After both platform jobs pass, the workflow reads the version from the root `VERSION` file, creates the matching `vX.Y.Z` tag automatically, builds and verifies the permanently signed Android APK, and publishes the Windows x64 executable plus the Android APK and `swift-share-update.json` manifest.
 - If that version has already been released with all required assets, the workflow skips publishing instead of creating a duplicate release.
 - If a tag was created but publishing did not finish, rerunning the same successful main workflow can reuse that tag and complete the missing release assets.
-- To prepare the next release, update only the root \`VERSION\` file to the next semantic version (for example, \`0.2.1\`) and merge the change to \`main\`. Do not create tags manually.
+- To prepare the next release, update only the root `VERSION` file to the next semantic version (for example, `0.2.1`) and merge the change to `main`. Do not create tags manually.
 
 Releases are published as GitHub prereleases until the app has completed real-device compatibility testing.
 
@@ -70,4 +70,4 @@ Releases are published as GitHub prereleases until the app has completed real-de
 
 ## License
 
-See the repository's MIT \`LICENSE\` file.
+See the repository's MIT `LICENSE` file.

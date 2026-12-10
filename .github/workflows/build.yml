@@ -298,6 +298,6 @@ jobs:
             - Incoming connection approval and active-socket cancellation.
             - In-app update checks and verified installer downloads on both platforms.
 
-            Both devices must run v0.2.0 or newer to transfer files. Android upgrades from v0.1.0 require a one-time uninstall because the first preview used a temporary debug signing key.
+            Both devices must run v${{ needs.prepare-release.outputs.app_version }} or newer to transfer files. Android upgrades from v0.1.0 require a one-time uninstall because the first preview used a temporary debug signing key.
           files: |
             release-assets/*

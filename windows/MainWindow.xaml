@@ -50,7 +50,7 @@
         </Grid.ColumnDefinitions>
 
         <Border Grid.Column="0" Background="#101B2D" BorderBrush="#22354F" BorderThickness="0,0,1,0">
-            <DockPanel Margin="20,24">
+            <DockPanel Margin="20,24" LastChildFill="False">
                 <StackPanel DockPanel.Dock="Top">
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,34">
                         <Border Width="46" Height="46" CornerRadius="15" Background="#24518A">
@@ -90,7 +90,7 @@
 
                 <StackPanel DockPanel.Dock="Bottom">
                     <Border Height="1" Background="#26364D" Margin="0,0,0,13"/>
-                    <TextBlock Text="Swift Share · v0.2.1" Foreground="#8799B1" FontSize="11"/>
+                    <TextBlock x:Name="AppVersionText" Text="Swift Share" Foreground="#8799B1" FontSize="11"/>
                     <TextBlock Text="Android 10+  ·  Windows 10+"
                                Foreground="#657A96" FontSize="10" Margin="0,5,0,0"/>
                 </StackPanel>

@@ -125,6 +125,15 @@
                                      Background="#26364D" Foreground="{StaticResource AccentBrush}" BorderThickness="0"/>
                         <TextBlock Text="فایل‌های دریافتی در پوشه Downloads\Swift Share ذخیره می‌شوند."
                                    Foreground="#71839D" FontSize="11" Margin="0,14,0,0"/>
+                        <Separator Margin="0,14,0,10" Background="#263A55"/>
+                        <TextBlock Text="به‌روزرسانی برنامه" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="UpdateStatusText" Text="برای بررسی نسخه جدید، دکمه زیر را بزنید."
+                                   Foreground="{StaticResource MutedBrush}" FontSize="11"
+                                   Margin="0,6,0,10" TextWrapping="Wrap"/>
+                        <Button x:Name="UpdateButton" Content="بررسی به‌روزرسانی" Click="CheckUpdates_Click"
+                                Height="36" HorizontalAlignment="Left" Padding="18,5"
+                                Background="#263D59" Foreground="White" BorderThickness="0"
+                                FontWeight="SemiBold" Cursor="Hand"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

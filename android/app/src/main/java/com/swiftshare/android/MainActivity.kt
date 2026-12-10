@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
     private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
     private var incomingDeviceName by mutableStateOf<String?>(null)
     private var incomingApproval: CompletableDeferred<Boolean>? = null
-    private var updateStatus by mutableStateOf("نسخه فعلی: \${BuildConfig.VERSION_NAME}")
+    private var updateStatus by mutableStateOf("نسخه فعلی: ${BuildConfig.VERSION_NAME}")
     private var updateBusy by mutableStateOf(false)
     private var updateProgress by mutableFloatStateOf(0f)
     private var downloadedApk by mutableStateOf<File?>(null)
@@ -482,7 +482,7 @@ class MainActivity : ComponentActivity() {
                     UpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
                 }
                 if (update == null) {
-                    updateStatus = "برنامه به‌روز است · نسخه \${BuildConfig.VERSION_NAME}"
+                    updateStatus = "برنامه به‌روز است · نسخه ${BuildConfig.VERSION_NAME}"
                     downloadedApk = null
                 } else {
                     updateStatus = "نسخه \${update.version} موجود است؛ در حال دریافت و بررسی فایل…"

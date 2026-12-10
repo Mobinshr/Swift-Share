@@ -3,7 +3,6 @@ name: Build, test and release Swift Share
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -30,8 +29,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP_VERSION="$(printf '%s' "$GITHUB_REF_NAME" | sed 's/^v//')"
-          if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then APP_VERSION="0.2.0"; fi
+          APP_VERSION="$(tr -d '[:space:]' < VERSION)"
+          [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           gradle -p android -PappVersion="$APP_VERSION" :app:testDebugUnitTest :app:assembleDebug --no-daemon
       - name: Upload Android debug APK
         uses: actions/upload-artifact@v4
@@ -56,8 +55,8 @@ jobs:
       - name: Publish self-contained Windows executable
         shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME -replace '^v', ''
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { $version = '0.2.0' }
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain a semantic version such as 0.2.0." }
           dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o artifacts/windows
           if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "SwiftShare.exe was not produced." }
       - name: Upload Windows executable
@@ -68,10 +67,70 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  prepare-release:
+    name: Automatically tag a tested main build
+    if: github.ref == 'refs/heads/main'
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      should_release: ${{ steps.release.outputs.should_release }}
+      app_version: ${{ steps.release.outputs.app_version }}
+      release_tag: ${{ steps.release.outputs.release_tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Create or reuse release tag
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION must contain a semantic version such as 0.2.0."; exit 1; }
+          TAG="v$VERSION"
+          APK_NAME="Swift-Share-v$VERSION.apk"
+          EXE_NAME="Swift-Share-v$VERSION-win-x64.exe"
+
+          echo "app_version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          # If the release already has every expected asset, this commit has nothing to publish.
+          EXISTING_ASSETS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null || true)"
+          if printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$APK_NAME" \
+             && printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$EXE_NAME" \
+             && printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "swift-share-update.json"; then
+            echo "Release $TAG already contains all required assets."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Never move an existing version tag to another commit.
+          REMOTE_TAG_SHA="$(git ls-remote --refs origin "refs/tags/$TAG" | awk 'NR == 1 { print $1 }')"
+          if [[ -n "$REMOTE_TAG_SHA" ]]; then
+            git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
+            TAG_COMMIT="$(git rev-parse "$TAG^{commit}")"
+            if [[ "$TAG_COMMIT" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $TAG already points to a different commit. Bump VERSION before publishing another release."
+              exit 1
+            fi
+            echo "Reusing existing tag $TAG for this exact commit."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" "$GITHUB_SHA" -m "Swift Share $TAG"
+            git push origin "refs/tags/$TAG"
+            echo "Created release tag $TAG."
+          fi
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+
   android-release:
     name: Signed Android release APK
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android]
+    if: needs.prepare-release.outputs.should_release == 'true'
+    needs: [android, prepare-release]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -154,11 +213,12 @@ jobs:
           PY
       - name: Build permanent-signed Android APK
         shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
         run: |
           set -euo pipefail
-          VERSION="$(printf '%s' "$GITHUB_REF_NAME" | sed 's/^v//')"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gradle -p android -PappVersion="$VERSION" :app:assembleRelease --no-daemon
+          [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gradle -p android -PappVersion="$APP_VERSION" :app:assembleRelease --no-daemon
           APK="android/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort | tail -n 1)"
@@ -174,8 +234,8 @@ jobs:
 
   release:
     name: Publish versioned preview and update manifest
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android-release, windows]
+    if: needs.prepare-release.outputs.should_release == 'true'
+    needs: [android-release, windows, prepare-release]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -192,10 +252,13 @@ jobs:
           path: artifacts/windows
       - name: Prepare versioned release assets and SHA-256 manifest
         shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
         run: |
           set -euo pipefail
-          VERSION="$(printf '%s' "$GITHUB_REF_NAME" | sed 's/^v//')"
-          TAG="$GITHUB_REF_NAME"
+          VERSION="$APP_VERSION"
+          TAG="$RELEASE_TAG"
           APK_NAME="Swift-Share-v$VERSION.apk"
           EXE_NAME="Swift-Share-v$VERSION-win-x64.exe"
           mkdir -p release-assets
@@ -220,13 +283,13 @@ jobs:
       - name: Publish GitHub preview release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Swift Share v0.2.x Preview
+          tag_name: ${{ needs.prepare-release.outputs.release_tag }}
+          name: Swift Share v${{ needs.prepare-release.outputs.app_version }} Preview
           draft: false
           prerelease: true
           fail_on_unmatched_files: true
           body: |
-            ## Swift Share v0.2.0 — Preview
+            ## Swift Share v${{ needs.prepare-release.outputs.app_version }} — Preview
 
             ### Included
             - Android 10+ APK and self-contained Windows x64 executable.
@@ -235,6 +298,6 @@ jobs:
             - Incoming connection approval and active-socket cancellation.
             - In-app update checks and verified installer downloads on both platforms.
 
-            Both devices must run v0.2.0 or newer to transfer files. Android upgrades from v0.1.0 require a one-time uninstall because the first preview used a temporary debug signing key.
+            Both devices must run v${{ needs.prepare-release.outputs.app_version }} or newer to transfer files. Android upgrades from v0.1.0 require a one-time uninstall because the first preview used a temporary debug signing key.
           files: |
             release-assets/*

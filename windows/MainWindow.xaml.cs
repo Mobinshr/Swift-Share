@@ -3,6 +3,8 @@ using InTheHand.Net.Bluetooth;
 using InTheHand.Net.Sockets;
 using Microsoft.Win32;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 
 namespace SwiftShare;
@@ -11,13 +13,20 @@ public partial class MainWindow : Window
 {
     private readonly ObservableCollection<DeviceItem> _devices = new();
     private BluetoothListener? _listener;
+    private BluetoothClient? _activeClient;
     private CancellationTokenSource? _receiveCancellation;
+    private AppUpdate? _availableUpdate;
+    private bool _updateBusy;
 
     public MainWindow()
     {
         InitializeComponent();
         DevicesList.ItemsSource = _devices;
-        Loaded += async (_, _) => await RefreshDevicesAsync();
+        Loaded += async (_, _) =>
+        {
+            UpdateStatusText.Text = "نسخه فعلی: " + UpdateManager.CurrentVersion;
+            await RefreshDevicesAsync();
+        };
         Closed += (_, _) => StopReceiving();
     }
 
@@ -64,19 +73,22 @@ public partial class MainWindow : Window
 
         SendButton.IsEnabled = false;
         TransferProgress.Value = 0;
-        StatusText.Text = "در حال اتصال به " + target.Name + "…";
+        StatusText.Text = "در حال اتصال امن به " + target.Name + "…";
         var progress = new Progress<double>(value => TransferProgress.Value = value * 100);
         try
         {
             await Task.Run(async () =>
             {
-                using var client = new BluetoothClient();
-                client.Authenticate = true;
+                using var client = new BluetoothClient
+                {
+                    Authenticate = true,
+                    Encrypt = true
+                };
                 client.Connect(target.Address, TransferProtocol.ServiceUuid);
                 using var stream = client.GetStream();
                 await TransferProtocol.SendFileAsync(stream, dialog.FileName, progress, CancellationToken.None);
             });
-            StatusText.Text = "فایل با موفقیت به " + target.Name + " ارسال و تأیید شد.";
+            StatusText.Text = "فایل با موفقیت ارسال شد و صحت آن در مقصد تأیید شد.";
         }
         catch (Exception error)
         {
@@ -101,18 +113,31 @@ public partial class MainWindow : Window
             _listener = listener;
             _receiveCancellation = new CancellationTokenSource();
             ReceiveButton.Content = "توقف دریافت";
-            StatusText.Text = "در انتظار اتصال دستگاه جفت‌شده…";
+            StatusText.Text = "در انتظار اتصال امن دستگاه جفت‌شده…";
             BluetoothStatus.Text = "آماده دریافت";
             TransferProgress.Value = 0;
             await ReceiveLoopAsync(listener, _receiveCancellation.Token);
         }
-        catch (OperationCanceledException) { StatusText.Text = "دریافت متوقف شد."; }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "دریافت متوقف شد.";
+        }
         catch (Exception error)
         {
-            StatusText.Text = "شروع دریافت ناموفق بود: " + error.Message;
-            MessageBox.Show(this, error.Message, "Swift Share", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (_receiveCancellation?.IsCancellationRequested == true)
+                StatusText.Text = "دریافت متوقف شد.";
+            else
+            {
+                StatusText.Text = "شروع دریافت ناموفق بود: " + error.Message;
+                MessageBox.Show(this, error.Message, "Swift Share", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
-        finally { StopReceiving(); }
+        finally
+        {
+            StopReceiving();
+            _receiveCancellation?.Dispose();
+            _receiveCancellation = null;
+        }
     }
 
     private async Task ReceiveLoopAsync(BluetoothListener listener, CancellationToken token)
@@ -120,17 +145,53 @@ public partial class MainWindow : Window
         var progress = new Progress<double>(value => TransferProgress.Value = value * 100);
         while (!token.IsCancellationRequested)
         {
-            using var client = await listener.AcceptBluetoothClientAsync();
-            using var stream = client.GetStream();
-            StatusText.Text = "در حال دریافت فایل…";
+            BluetoothClient client;
             try
             {
-                var path = await TransferProtocol.ReceiveFileAsync(stream, progress, token);
-                StatusText.Text = "فایل ذخیره شد: " + path;
+                client = await listener.AcceptBluetoothClientAsync().WaitAsync(token);
             }
-            catch (Exception error) when (!token.IsCancellationRequested)
+            catch (Exception) when (token.IsCancellationRequested)
             {
-                StatusText.Text = "دریافت این فایل ناموفق بود: " + error.Message;
+                break;
+            }
+
+            _activeClient = client;
+            using (client)
+            {
+                try
+                {
+                    var remoteName = string.IsNullOrWhiteSpace(client.RemoteMachineName)
+                        ? "دستگاه بلوتوث ناشناس"
+                        : client.RemoteMachineName;
+                    var approval = MessageBox.Show(
+                        this,
+                        remoteName + " درخواست ارسال فایل دارد. فقط درصورت اعتماد به این دستگاه دریافت را تأیید کنید.",
+                        "Swift Share · درخواست دریافت",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Question);
+                    if (approval != MessageBoxResult.Yes)
+                    {
+                        StatusText.Text = "درخواست دریافت از " + remoteName + " رد شد.";
+                        continue;
+                    }
+
+                    StatusText.Text = "در حال دریافت و بررسی صحت فایل از " + remoteName + "…";
+                    using var stream = client.GetStream();
+                    var path = await TransferProtocol.ReceiveFileAsync(stream, progress, token);
+                    StatusText.Text = "فایل ذخیره و صحت آن تأیید شد: " + path;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception error) when (!token.IsCancellationRequested)
+                {
+                    StatusText.Text = "دریافت این فایل ناموفق بود: " + error.Message;
+                }
+                finally
+                {
+                    _activeClient = null;
+                }
             }
         }
     }
@@ -138,12 +199,62 @@ public partial class MainWindow : Window
     private void StopReceiving()
     {
         _receiveCancellation?.Cancel();
-        _receiveCancellation?.Dispose();
-        _receiveCancellation = null;
+        try { _activeClient?.Close(); } catch { }
+        _activeClient = null;
         try { _listener?.Stop(); _listener?.Dispose(); } catch { }
         _listener = null;
         ReceiveButton.Content = "شروع دریافت";
         if (IsLoaded) BluetoothStatus.Text = "آماده";
+    }
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updateBusy) return;
+        _updateBusy = true;
+        UpdateButton.IsEnabled = false;
+        try
+        {
+            if (_availableUpdate is null)
+            {
+                UpdateStatusText.Text = "در حال بررسی نسخه جدید در گیت‌هاب…";
+                var update = await UpdateManager.CheckForUpdateAsync(UpdateManager.CurrentVersion);
+                if (update is null)
+                {
+                    UpdateStatusText.Text = "برنامه به‌روز است · نسخه " + UpdateManager.CurrentVersion;
+                    UpdateButton.Content = "بررسی به‌روزرسانی";
+                    return;
+                }
+
+                _availableUpdate = update;
+                UpdateStatusText.Text = "نسخه " + update.Version + " موجود است. " + update.Notes;
+                UpdateButton.Content = "دانلود و نصب نسخه " + update.Version;
+                return;
+            }
+
+            UpdateStatusText.Text = "در حال دانلود و بررسی صحت فایل نسخه " + _availableUpdate.Version + "…";
+            var progress = new Progress<double>(value =>
+                UpdateStatusText.Text = "دریافت به‌روزرسانی: " + (value * 100).ToString("0") + "%");
+            var folder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Swift Share", "Updates");
+            var installer = Path.Combine(folder, "SwiftShare-update.exe");
+            await UpdateManager.DownloadVerifiedAsync(_availableUpdate, installer, progress);
+
+            UpdateStatusText.Text = "فایل به‌روزرسانی تأیید شد؛ برنامه برای جایگزینی بسته می‌شود…";
+            UpdateManager.LaunchWindowsUpdater(installer);
+            Application.Current.Shutdown();
+        }
+        catch (Exception error)
+        {
+            UpdateStatusText.Text = "به‌روزرسانی ناموفق بود: " + error.Message;
+            _availableUpdate = null;
+            UpdateButton.Content = "تلاش دوباره برای به‌روزرسانی";
+        }
+        finally
+        {
+            _updateBusy = false;
+            UpdateButton.IsEnabled = true;
+        }
     }
 
     private sealed class DeviceItem

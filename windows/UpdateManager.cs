@@ -200,6 +200,9 @@ internal static class UpdateManager
                     Copy-Item -LiteralPath $backup -Destination $target -Force
                     Start-Process -FilePath $target
                 }
+                if (Test-Path -LiteralPath $source) {
+                    Remove-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue
+                }
                 exit 3
             }
             finally {

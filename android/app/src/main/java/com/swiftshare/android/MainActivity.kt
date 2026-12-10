@@ -59,7 +59,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -204,14 +204,16 @@ class MainActivity : ComponentActivity() {
             var prepared: PreparedTransferFile? = null
             var socket: BluetoothSocket? = null
             try {
-                prepared = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
+                val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
+                prepared = preparedFile
                 status = "در حال اتصال امن به " + target.name + "…"
-                socket = target.device.createRfcommSocketToServiceRecord(SERVICE_UUID)
-                activeSendSocket = socket
+                val connectedSocket = target.device.createRfcommSocketToServiceRecord(SERVICE_UUID)
+                socket = connectedSocket
+                activeSendSocket = connectedSocket
                 withContext(Dispatchers.IO) {
-                    socket.connect()
-                    val output = DataOutputStream(BufferedOutputStream(socket.outputStream))
-                    TransferProtocol.writeHeader(output, prepared.name, prepared.size, prepared.sha256)
+                    connectedSocket.connect()
+                    val output = DataOutputStream(BufferedOutputStream(connectedSocket.outputStream))
+                    TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
 
                     val secondDigest = MessageDigest.getInstance("SHA-256")
                     FileInputStream(prepared.file).use { input ->
@@ -223,24 +225,24 @@ class MainActivity : ComponentActivity() {
                             output.write(buffer, 0, count)
                             secondDigest.update(buffer, 0, count)
                             sent += count
-                            val value = if (prepared.size == 0L) 1f
-                                else (sent.toDouble() / prepared.size).toFloat().coerceIn(0f, 1f)
+                            val value = if (preparedFile.size == 0L) 1f
+                                else (sent.toDouble() / preparedFile.size).toFloat().coerceIn(0f, 1f)
                             withContext(Dispatchers.Main) { progress = value }
                         }
-                        check(sent == prepared.size) { "اندازه فایل در زمان ارسال تغییر کرد." }
+                        check(sent == preparedFile.size) { "اندازه فایل در زمان ارسال تغییر کرد." }
                     }
-                    check(MessageDigest.isEqual(prepared.sha256, secondDigest.digest())) {
+                    check(MessageDigest.isEqual(preparedFile.sha256, secondDigest.digest())) {
                         "فایل موقت هنگام ارسال تغییر کرده است."
                     }
                     output.flush()
-                    val acknowledgement = DataInputStream(BufferedInputStream(socket.inputStream)).readUnsignedByte()
+                    val acknowledgement = DataInputStream(BufferedInputStream(connectedSocket.inputStream)).readUnsignedByte()
                     check(acknowledgement == TransferProtocol.ACK_OK) {
                         "دستگاه مقصد صحت فایل را تأیید نکرد."
                     }
                 }
                 progress = 1f
                 status = "انتقال کامل شد و صحت فایل در مقصد تأیید شد."
-                history = "ارسال " + prepared.name + " به " + target.name
+                history = "ارسال " + (prepared?.name ?: "فایل") + " به " + target.name
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
                 status = "ارسال ناموفق بود: " + (error.message ?: "خطای بلوتوث")
@@ -314,12 +316,13 @@ class MainActivity : ComponentActivity() {
         receiveJob = lifecycleScope.launch {
             var server: BluetoothServerSocket? = null
             try {
-                server = withContext(Dispatchers.IO) {
+                val listeningServer = withContext(Dispatchers.IO) {
                     adapter.listenUsingRfcommWithServiceRecord("Swift Share", SERVICE_UUID)
                 }
-                serverSocket = server
+                server = listeningServer
+                serverSocket = listeningServer
                 while (isActive) {
-                    val socket = withContext(Dispatchers.IO) { server.accept() }
+                    val socket = withContext(Dispatchers.IO) { listeningServer.accept() }
                     activeReceiveSocket = socket
                     try {
                         val remote = socket.remoteDevice
@@ -332,9 +335,7 @@ class MainActivity : ComponentActivity() {
                         val approval = CompletableDeferred<Boolean>()
                         incomingApproval = approval
                         val approved = try {
-                            withTimeout(60_000L) { approval.await() }
-                        } catch (_: Exception) {
-                            false
+                            withTimeoutOrNull(60_000L) { approval.await() } ?: false
                         } finally {
                             incomingApproval = null
                             incomingDeviceName = null
@@ -544,7 +545,7 @@ private fun MainScreen(
                 Text("وضعیت اتصال", color = Color(0xFF8DD9C5), style = MaterialTheme.typography.titleMedium)
                 Text(status, color = Color.White)
                 LinearProgressIndicator(
-                    progress = { progress },
+                    progress = progress,
                     modifier = Modifier.fillMaxWidth(),
                     color = Color(0xFF63A7FF),
                     trackColor = Color(0xFF314158)
@@ -597,7 +598,7 @@ private fun MainScreen(
                 Text(updateStatus, color = Color(0xFFA8B7CC), style = MaterialTheme.typography.bodySmall)
                 if (updateBusy) {
                     LinearProgressIndicator(
-                        progress = { updateProgress },
+                        progress = updateProgress,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }

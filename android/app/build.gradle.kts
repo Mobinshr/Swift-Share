@@ -68,6 +68,24 @@ android {
     }
 }
 
+
+val generateLauncherIcon = tasks.register("generateLauncherIcon") {
+    val encodedIcon = rootProject.file("../assets/swift-share-wifi-icon.png.b64")
+    val outputIcon = layout.projectDirectory.file("src/main/res/drawable-nodpi/ic_launcher.png")
+    inputs.file(encodedIcon)
+    outputs.file(outputIcon)
+    doLast {
+        val imageBytes = Base64.getDecoder().decode(encodedIcon.readText().trim())
+        val outputFile = outputIcon.asFile
+        outputFile.parentFile.mkdirs()
+        outputFile.writeBytes(imageBytes)
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(generateLauncherIcon)
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")

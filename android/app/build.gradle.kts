@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -32,7 +34,7 @@ android {
             if (!encodedKeyStore.isNullOrBlank()) {
                 val keyStoreFile = layout.buildDirectory.file("secure-signing/release.jks").get().asFile
                 keyStoreFile.parentFile.mkdirs()
-                keyStoreFile.writeBytes(java.util.Base64.getDecoder().decode(encodedKeyStore))
+                keyStoreFile.writeBytes(Base64.getDecoder().decode(encodedKeyStore))
                 storeFile = keyStoreFile
             }
             storePassword = keyStorePassword.orEmpty()

@@ -143,8 +143,27 @@ internal static class UpdateManager
         var currentExecutable = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(currentExecutable) ||
             !File.Exists(currentExecutable) ||
-            !string.Equals(Path.GetFileName(currentExecutable), "SwiftShare.exe", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("The updater can only replace a deployed SwiftShare.exe, not a development host process.");
+            !string.Equals(Assembly.GetEntryAssembly()?.GetName().Name, "SwiftShare", StringComparison.Ordinal) ||
+            string.Equals(Path.GetFileNameWithoutExtension(currentExecutable), "dotnet", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Could not verify the running Swift Share executable.");
+
+        var targetDirectory = Path.GetDirectoryName(currentExecutable)
+            ?? throw new InvalidOperationException("Could not determine the app folder.");
+        var writeProbe = Path.Combine(targetDirectory, ".swift-share-update-" + Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            using (File.Create(writeProbe)) { }
+        }
+        catch (UnauthorizedAccessException error)
+        {
+            throw new InvalidOperationException(
+                "Swift Share is in a protected folder. Move it to a folder you can write to, such as Downloads or Local App Data, then retry.",
+                error);
+        }
+        finally
+        {
+            if (File.Exists(writeProbe)) File.Delete(writeProbe);
+        }
 
         var updaterPath = Path.Combine(
             Path.GetTempPath(), "SwiftShare-Updater-" + Guid.NewGuid().ToString("N") + ".ps1");

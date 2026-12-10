@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Reflection;
@@ -152,7 +153,7 @@ internal static class UpdateManager
             $ErrorActionPreference = 'Stop'
             $processId = {{processId}}
             $source = '{{EscapePowerShell(downloadedExecutable)}}'
-            $target = '{{EscapePowerShell(currentExecutable)}}'
+            $target = '{{EscapePowerShell(currentExecutable!)}}'
             $backup = $target + '.previous'
 
             $deadline = (Get-Date).AddSeconds(120)
@@ -201,8 +202,10 @@ internal static class UpdateManager
         startInfo.ArgumentList.Add("-File");
         startInfo.ArgumentList.Add(updaterPath);
 
-        Process.Start(startInfo)
-            ?? throw new InvalidOperationException("Could not start the Windows update helper.");
+        var updaterProcess = Process.Start(startInfo);
+        if (updaterProcess is null)
+            throw new InvalidOperationException("Could not start the Windows update helper.");
+        updaterProcess.Dispose();
     }
 
     internal static string CurrentVersion =>

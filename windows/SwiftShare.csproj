@@ -9,8 +9,10 @@
     <AssemblyName>SwiftShare</AssemblyName>
     <RootNamespace>SwiftShare</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\SwiftShare.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Assets\SwiftShare.ico" />
     <PackageReference Include="InTheHand.Net.Bluetooth" Version="4.2.5" />
   </ItemGroup>
 </Project>

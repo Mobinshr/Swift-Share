@@ -1,0 +1,26 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+
+# .NET
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+
+# Build outputs
+artifacts/
+*.apk
+*.aab
+*.exe
+*.msix
+
+# Never commit signing material
+*.jks
+*.keystore
+*.p12
+*.pfx

@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -251,6 +252,7 @@ class MainActivity : ComponentActivity() {
                     FileInputStream(preparedFile.file).use { input ->
                         val buffer = ByteArray(64 * 1024)
                         var sent = 0L
+                        val progressLimiter = ProgressUpdateLimiter()
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
@@ -259,7 +261,13 @@ class MainActivity : ComponentActivity() {
                             sent += count
                             val value = if (preparedFile.size == 0L) 1f
                                 else (sent.toDouble() / preparedFile.size).toFloat().coerceIn(0f, 1f)
-                            withContext(Dispatchers.Main) { progress = value }
+                            if (progressLimiter.shouldUpdate(
+                                    SystemClock.elapsedRealtime(),
+                                    force = sent == preparedFile.size
+                                )
+                            ) {
+                                withContext(Dispatchers.Main) { progress = value }
+                            }
                         }
                         check(sent == preparedFile.size) { "اندازه فایل در زمان ارسال تغییر کرد." }
                     }
@@ -421,6 +429,7 @@ class MainActivity : ComponentActivity() {
                 requireNotNull(output) { "مسیر ذخیره‌سازی در دسترس نیست." }
                 val buffer = ByteArray(64 * 1024)
                 var received = 0L
+                val progressLimiter = ProgressUpdateLimiter()
                 while (received < header.fileSize) {
                     val wanted = minOf(buffer.size.toLong(), header.fileSize - received).toInt()
                     val count = input.read(buffer, 0, wanted)
@@ -428,9 +437,14 @@ class MainActivity : ComponentActivity() {
                     output.write(buffer, 0, count)
                     digest.update(buffer, 0, count)
                     received += count
-                    val value = if (header.fileSize == 0L) 1f
-                        else (received.toDouble() / header.fileSize).toFloat()
-                    withContext(Dispatchers.Main) { progress = value }
+                    val value = (received.toDouble() / header.fileSize).toFloat().coerceIn(0f, 1f)
+                    if (progressLimiter.shouldUpdate(
+                            SystemClock.elapsedRealtime(),
+                            force = received == header.fileSize
+                        )
+                    ) {
+                        withContext(Dispatchers.Main) { progress = value }
+                    }
                 }
                 output.flush()
             }

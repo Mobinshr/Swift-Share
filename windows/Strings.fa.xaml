@@ -37,4 +37,9 @@
     <sys:String x:Key="BrowseButton">انتخاب پوشه</sys:String>
     <sys:String x:Key="SaveSettingsButton">ذخیرهٔ تنظیمات</sys:String>
     <sys:String x:Key="CancelButton">انصراف</sys:String>
+    <sys:String x:Key="WifiTitle">انتقال با Wi-Fi</sys:String>
+    <sys:String x:Key="WifiInstruction">گوشی و رایانه باید به یک شبکهٔ Wi-Fi متصل باشند. نشانی IP دستگاه مقصد را وارد کنید؛ اتصال به اینترنت نیاز ندارد.</sys:String>
+    <sys:String x:Key="WifiHostToolTip">نشانی IP دستگاه مقصد، مانند 192.168.1.25</sys:String>
+    <sys:String x:Key="WifiSendButton">ارسال با Wi-Fi</sys:String>
+    <sys:String x:Key="WifiReceiveStartButton">شروع دریافت Wi-Fi</sys:String>
 </ResourceDictionary>

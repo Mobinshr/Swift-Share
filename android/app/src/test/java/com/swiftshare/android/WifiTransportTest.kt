@@ -18,6 +18,12 @@ class WifiTransportTest {
     }
 
     @Test
+    fun discoveryResponseUsesSharedBase64UrlWireFormat() {
+        val response = WifiTransport.createDiscoveryResponse("PC")
+        assertEquals("SWIFT-SHARE-DEVICE/1|43821|UEM", String(response))
+    }
+
+    @Test
     fun discoveryRequestIsMatchedExactly() {
         val request = "SWIFT-SHARE-DISCOVER/1".toByteArray()
         assertTrue(WifiTransport.isDiscoveryRequest(request, request.size))

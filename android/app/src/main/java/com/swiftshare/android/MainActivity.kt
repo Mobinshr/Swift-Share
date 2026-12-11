@@ -356,6 +356,7 @@ class MainActivity : ComponentActivity() {
                         "فایل موقت هنگام ارسال تغییر کرده است."
                     }
                     output.flush()
+                    connected.soTimeout = 120_000
                     val acknowledgement = DataInputStream(BufferedInputStream(connected.getInputStream())).readUnsignedByte()
                     check(acknowledgement == TransferProtocol.ACK_OK) {
                         "دستگاه مقصد صحت فایل را تأیید نکرد."
@@ -624,6 +625,10 @@ class MainActivity : ComponentActivity() {
                             continue
                         }
 
+                        if (incomingApproval != null) {
+                            status = "یک درخواست دیگر در حال بررسی است؛ اتصال جدید رد شد."
+                            continue
+                        }
                         incomingDeviceName = remote.name?.takeIf { it.isNotBlank() } ?: "دستگاه جفت‌شده"
                         val approval = CompletableDeferred<Boolean>()
                         incomingApproval = approval

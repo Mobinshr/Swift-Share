@@ -281,7 +281,7 @@ public sealed class TransferProtocolTests
               "tag_name": "v1.0.3",
               "draft": {{draft.ToString().ToLowerInvariant()}},
               "prerelease": {{prerelease.ToString().ToLowerInvariant()}},
-              "body": "App version: 1.0.3\\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe",
+              "body": "App version: 1.0.3\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe",
               "assets": []
             }
             """);
@@ -322,7 +322,7 @@ public sealed class TransferProtocolTests
               "tag_name": "v1.0.3",
               "draft": false,
               "prerelease": false,
-              "body": "App version: 1.0.3\\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe",
+              "body": "App version: 1.0.3\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe",
               "assets": [
                 {
                   "name": "Swift-Share-v1.0.3-win-x64-Setup.exe",

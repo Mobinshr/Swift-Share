@@ -5,6 +5,8 @@ using Microsoft.Win32;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Windows;
 
 namespace SwiftShare;
@@ -12,6 +14,12 @@ namespace SwiftShare;
 public partial class MainWindow : Window
 {
     private readonly ObservableCollection<DeviceItem> _devices = new();
+    private readonly ObservableCollection<WifiPeer> _wifiDevices = new();
+    private readonly AppPreferences _preferences = AppPreferences.Load();
+    private TcpListener? _wifiListener;
+    private UdpClient? _wifiDiscoveryServer;
+    private TcpClient? _activeWifiClient;
+    private CancellationTokenSource? _wifiCancellation;
     private BluetoothListener? _listener;
     private BluetoothClient? _activeClient;
     private CancellationTokenSource? _receiveCancellation;
@@ -22,13 +30,14 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DevicesList.ItemsSource = _devices;
+        WifiDevicesList.ItemsSource = _wifiDevices;
         Loaded += async (_, _) =>
         {
-            AppVersionText.Text = "Swift Share · v" + UpdateManager.CurrentVersion;
+            AppVersionText.Text = "v" + UpdateManager.CurrentVersion;
             UpdateStatusText.Text = "نسخه فعلی: " + UpdateManager.CurrentVersion;
             await RefreshDevicesAsync();
         };
-        Closed += (_, _) => StopReceiving();
+        Closed += (_, _) => { StopReceiving(); StopWifiReceiving(); };
     }
 
     private async void RefreshDevices_Click(object sender, RoutedEventArgs e) => await RefreshDevicesAsync();
@@ -210,6 +219,215 @@ public partial class MainWindow : Window
         _listener = null;
         ReceiveButton.Content = "شروع دریافت";
         if (IsLoaded) BluetoothStatus.Text = "آماده";
+    }
+
+    private void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SettingsWindow(_preferences.PreferredTransport, UpdateManager.CurrentVersion)
+        {
+            Owner = this
+        };
+        if (dialog.ShowDialog() != true) return;
+        _preferences.PreferredTransport = dialog.SelectedTransport;
+        _preferences.Save();
+        StatusText.Text = "تنظیمات ذخیره شد.";
+    }
+
+    private async void WifiDiscover_Click(object sender, RoutedEventArgs e)
+    {
+        WifiDiscoverButton.IsEnabled = false;
+        WifiStatusText.Text = "در حال جست‌وجوی دستگاه‌های حاضر در شبکه…";
+        try
+        {
+            var found = await WifiTransport.DiscoverAsync(
+                TimeSpan.FromSeconds(3), CancellationToken.None);
+            _wifiDevices.Clear();
+            foreach (var peer in found) _wifiDevices.Add(peer);
+            EmptyWifiDevicesText.Visibility = found.Count == 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            WifiStatusText.Text = found.Count == 0
+                ? "دستگاهی پیدا نشد؛ دریافت Wi-Fi را در دستگاه مقصد روشن کنید و هر دو را به یک شبکه وصل کنید."
+                : found.Count + " دستگاه در شبکه پیدا شد.";
+        }
+        catch (Exception error)
+        {
+            WifiStatusText.Text = "جست‌وجوی Wi-Fi ناموفق بود: " + error.Message;
+        }
+        finally
+        {
+            WifiDiscoverButton.IsEnabled = true;
+        }
+    }
+
+    private async void WifiSend_Click(object sender, RoutedEventArgs e)
+    {
+        if (WifiDevicesList.SelectedItem is not WifiPeer target)
+        {
+            WifiStatusText.Text = "ابتدا یک دستگاه Wi-Fi را انتخاب کنید.";
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "انتخاب فایل برای ارسال از طریق Wi-Fi",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        WifiSendButton.IsEnabled = false;
+        TransferProgress.Value = 0;
+        WifiStatusText.Text = "در حال اتصال به " + target.Name + "…";
+        var progress = new ProgressUpdateThrottle(
+            new Progress<double>(value => TransferProgress.Value = value * 100));
+        try
+        {
+            await Task.Run(async () =>
+            {
+                using var client = new TcpClient();
+                await client.ConnectAsync(target.Address, target.Port);
+                using var stream = client.GetStream();
+                await TransferProtocol.SendFileAsync(
+                    stream, dialog.FileName, progress, CancellationToken.None);
+            });
+            WifiStatusText.Text = "فایل با Wi-Fi ارسال شد و مقصد صحت آن را تأیید کرد.";
+            StatusText.Text = "ارسال Wi-Fi کامل شد: " + Path.GetFileName(dialog.FileName);
+        }
+        catch (Exception error)
+        {
+            WifiStatusText.Text = "ارسال Wi-Fi ناموفق بود: " + error.Message;
+            MessageBox.Show(this, error.Message, "ارسال Wi-Fi",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            WifiSendButton.IsEnabled = true;
+        }
+    }
+
+    private async void WifiReceive_Click(object sender, RoutedEventArgs e)
+    {
+        if (_wifiListener is not null)
+        {
+            StopWifiReceiving();
+            WifiStatusText.Text = "دریافت Wi-Fi متوقف شد.";
+            return;
+        }
+
+        try
+        {
+            var listener = new TcpListener(IPAddress.Any, WifiTransport.TcpPort);
+            listener.Start();
+            _wifiListener = listener;
+            _wifiCancellation = new CancellationTokenSource();
+            _wifiDiscoveryServer = new UdpClient(
+                new IPEndPoint(IPAddress.Any, WifiTransport.DiscoveryPort));
+            var token = _wifiCancellation.Token;
+            var discoveryServer = _wifiDiscoveryServer;
+            _ = WifiTransport.RespondToDiscoveryAsync(
+                discoveryServer, Environment.MachineName, token);
+
+            WifiReceiveButton.Content = "توقف دریافت Wi-Fi";
+            WifiStatusText.Text = "دریافت Wi-Fi فعال است؛ اکنون از دستگاه مقابل جست‌وجو را بزنید.";
+            StatusText.Text = "در انتظار اتصال Wi-Fi…";
+            TransferProgress.Value = 0;
+            await ReceiveWifiLoopAsync(listener, token);
+        }
+        catch (OperationCanceledException) when (_wifiCancellation?.IsCancellationRequested == true)
+        {
+            WifiStatusText.Text = "دریافت Wi-Fi متوقف شد.";
+        }
+        catch (Exception error)
+        {
+            if (_wifiCancellation?.IsCancellationRequested == true)
+                WifiStatusText.Text = "دریافت Wi-Fi متوقف شد.";
+            else
+            {
+                WifiStatusText.Text = "شروع دریافت Wi-Fi ناموفق بود: " + error.Message;
+                MessageBox.Show(this, error.Message, "دریافت Wi-Fi",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+        finally
+        {
+            StopWifiReceiving();
+        }
+    }
+
+    private async Task ReceiveWifiLoopAsync(TcpListener listener, CancellationToken token)
+    {
+        var progress = new ProgressUpdateThrottle(
+            new Progress<double>(value => TransferProgress.Value = value * 100));
+        while (!token.IsCancellationRequested)
+        {
+            TcpClient client;
+            try
+            {
+                client = await listener.AcceptTcpClientAsync(token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (SocketException) when (token.IsCancellationRequested)
+            {
+                break;
+            }
+
+            _activeWifiClient = client;
+            using (client)
+            {
+                try
+                {
+                    var remote = client.Client.RemoteEndPoint?.ToString() ?? "دستگاه شبکه";
+                    var approval = MessageBox.Show(
+                        this,
+                        remote + " درخواست ارسال فایل دارد. فقط در صورت اعتماد به این دستگاه دریافت را تأیید کنید.",
+                        "درخواست دریافت Wi-Fi",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Question);
+                    if (approval != MessageBoxResult.Yes)
+                    {
+                        WifiStatusText.Text = "درخواست دریافت از " + remote + " رد شد.";
+                        continue;
+                    }
+
+                    WifiStatusText.Text = "در حال دریافت و بررسی فایل از طریق Wi-Fi…";
+                    using var stream = client.GetStream();
+                    var path = await Task.Run(
+                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token), token);
+                    WifiStatusText.Text = "فایل دریافت و صحت آن تأیید شد: " + Path.GetFileName(path);
+                    StatusText.Text = "دریافت Wi-Fi کامل شد.";
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception error) when (!token.IsCancellationRequested)
+                {
+                    WifiStatusText.Text = "دریافت فایل ناموفق بود: " + error.Message;
+                }
+                finally
+                {
+                    _activeWifiClient = null;
+                }
+            }
+        }
+    }
+
+    private void StopWifiReceiving()
+    {
+        _wifiCancellation?.Cancel();
+        try { _activeWifiClient?.Close(); } catch { }
+        _activeWifiClient = null;
+        try { _wifiListener?.Stop(); } catch { }
+        _wifiListener = null;
+        try { _wifiDiscoveryServer?.Dispose(); } catch { }
+        _wifiDiscoveryServer = null;
+        WifiReceiveButton.Content = "شروع دریافت Wi-Fi";
+        if (IsLoaded && WifiStatusText is not null)
+            WifiStatusText.Text = "دریافت Wi-Fi آماده شروع است.";
     }
 
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)

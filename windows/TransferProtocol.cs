@@ -144,12 +144,13 @@ internal static class TransferProtocol
     internal static async Task<string> ReceiveFileAsync(
         Stream stream,
         IProgress<double>? progress,
-        CancellationToken token)
+        CancellationToken token,
+        string? destinationFolder = null)
     {
         var header = ReadHeader(stream);
-        var folder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            "Downloads", "Swift Share");
+        var folder = string.IsNullOrWhiteSpace(destinationFolder)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Swift Share")
+            : Path.GetFullPath(destinationFolder);
         Directory.CreateDirectory(folder);
 
         var driveRoot = Path.GetPathRoot(folder);

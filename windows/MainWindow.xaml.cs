@@ -237,15 +237,21 @@ public partial class MainWindow : Window
             }
 
             UpdateStatusText.Text = "در حال دانلود و بررسی صحت فایل نسخه " + _availableUpdate.Version + "…";
+            var updateVersion = _availableUpdate.Version;
+            var isDownloading = true;
             var progress = new Progress<double>(value =>
-                UpdateStatusText.Text = "دریافت به‌روزرسانی: " + (value * 100).ToString("0") + "%");
+            {
+                if (isDownloading && _availableUpdate?.Version == updateVersion)
+                    UpdateStatusText.Text = "دانلود و بررسی صحت فایل: " + (value * 100).ToString("0") + "%";
+            });
             var folder = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Swift Share", "Updates");
             var installer = Path.Combine(folder, "SwiftShare-update.exe");
             await UpdateManager.DownloadVerifiedAsync(_availableUpdate, installer, progress);
+            isDownloading = false;
 
-            UpdateStatusText.Text = "فایل به‌روزرسانی تأیید شد؛ برنامه برای جایگزینی بسته می‌شود…";
+            UpdateStatusText.Text = "دانلود و بررسی صحت کامل شد؛ در حال آماده‌سازی نصب…";
             UpdateManager.LaunchWindowsUpdater(installer);
             Application.Current.Shutdown();
         }

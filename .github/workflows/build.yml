@@ -284,7 +284,7 @@ jobs:
           retention-days: 14
 
   release:
-    name: Publish versioned preview and update manifest
+    name: Publish stable release and compatibility manifest
     if: needs.prepare-release.outputs.should_release == 'true'
     needs: [android-release, windows, prepare-release]
     runs-on: ubuntu-latest

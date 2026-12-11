@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Icon="Assets/SwiftShare.ico"
-        Title="Swift Share" Width="1180" Height="790" MinWidth="980" MinHeight="700"
+        Title="Swift Share" Width="1180" Height="790" MinWidth="980" MinHeight="700" WindowStyle="SingleBorderWindow" ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen" Background="#0B1220"
         Foreground="#F4F7FC">
     <Window.Resources>
@@ -53,36 +53,28 @@
         <Border Grid.Column="0" Background="#101B2D" BorderBrush="#22354F" BorderThickness="0,0,1,0">
             <DockPanel Margin="20,24" LastChildFill="False">
                 <StackPanel DockPanel.Dock="Top">
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,34">
-                        <Border Width="46" Height="46" CornerRadius="15" Background="#24518A">
-                            <TextBlock Text="S" FontSize="27" FontWeight="Bold"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <StackPanel Margin="12,2,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="Swift Share" FontSize="19" FontWeight="SemiBold"/>
-                            <TextBlock Text="FILE TRANSFER" FontSize="9" Foreground="#7890AE" Margin="0,3,0,0"/>
-                        </StackPanel>
-                    </StackPanel>
-
-                    <TextBlock Text="فضای کاری" FontSize="11" FontWeight="SemiBold"
+                    <TextBlock Text="{DynamicResource WorkspaceLabel}" FontSize="11" FontWeight="SemiBold"
                                Foreground="#7F91AA" Margin="5,0,0,12"/>
                     <Border Background="#1C3553" CornerRadius="10" Padding="12" Margin="0,0,0,8">
-                        <TextBlock Text="◈   داشبورد" FontSize="13" FontWeight="SemiBold"/>
+                        <TextBlock Text="{DynamicResource DashboardLabel}" FontSize="13" FontWeight="SemiBold"/>
                     </Border>
                     <Border CornerRadius="10" Padding="12" Margin="0,0,0,8">
-                        <TextBlock Text="⇧   ارسال فایل" FontSize="13" Foreground="#A8B8CD"/>
+                        <TextBlock Text="{DynamicResource SendNavLabel}" FontSize="13" Foreground="#A8B8CD"/>
                     </Border>
                     <Border CornerRadius="10" Padding="12" Margin="0,0,0,24">
-                        <TextBlock Text="⇩   دریافت فایل" FontSize="13" Foreground="#A8B8CD"/>
+                        <TextBlock Text="{DynamicResource ReceiveNavLabel}" FontSize="13" Foreground="#A8B8CD"/>
                     </Border>
+                    <Button Content="{DynamicResource SettingsNavLabel}" Click="OpenSettings_Click"
+                            Style="{StaticResource QuietButton}" HorizontalAlignment="Stretch"
+                            Margin="0,0,0,18"/>
 
-                    <TextBlock Text="اتصال" FontSize="11" FontWeight="SemiBold"
+                    <TextBlock Text="{DynamicResource ConnectionLabel}" FontSize="11" FontWeight="SemiBold"
                                Foreground="#7F91AA" Margin="5,0,0,12"/>
                     <Border Background="#15243A" BorderBrush="#263B57" BorderThickness="1"
                             CornerRadius="13" Padding="13">
                         <StackPanel>
-                            <TextBlock Text="Bluetooth Classic" FontSize="12" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="BluetoothStatus" Text="در حال بررسی…"
+                            <TextBlock Text="{DynamicResource BluetoothLabel}" FontSize="12" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="BluetoothStatus" Text="{DynamicResource CheckingLabel}"
                                        Foreground="#A8B8CD" FontSize="11" Margin="0,7,0,0"
                                        TextWrapping="Wrap"/>
                         </StackPanel>
@@ -91,8 +83,8 @@
 
                 <StackPanel DockPanel.Dock="Bottom">
                     <Border Height="1" Background="#26364D" Margin="0,0,0,13"/>
-                    <TextBlock x:Name="AppVersionText" Text="Swift Share" Foreground="#8799B1" FontSize="11"/>
-                    <TextBlock Text="Android 10+  ·  Windows 10+"
+                    <TextBlock x:Name="AppVersionText" Text="{DynamicResource AppName}" Foreground="#8799B1" FontSize="11"/>
+                    <TextBlock Text="{DynamicResource PlatformsLabel}"
                                Foreground="#657A96" FontSize="10" Margin="0,5,0,0"/>
                 </StackPanel>
             </DockPanel>
@@ -106,42 +98,16 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel>
-                        <TextBlock Text="مرکز انتقال فایل" FontSize="29" FontWeight="SemiBold"/>
-                        <TextBlock Text="ارسال و دریافت مستقیم فایل بین گوشی و رایانه، بدون کابل."
-                                   Foreground="#A8B8CD" FontSize="13" Margin="0,7,0,0"/>
+                        <TextBlock Text="{DynamicResource MainHeading}" FontSize="29" FontWeight="SemiBold"/>
+
                     </StackPanel>
                     <Border Grid.Column="1" Background="#173B3D" CornerRadius="20"
                             Padding="13,8" VerticalAlignment="Center">
-                        <TextBlock Text="●   اتصال بلوتوث" Foreground="#8DE4CB" FontSize="11"
+                        <TextBlock Text="{DynamicResource BluetoothConnected}" Foreground="#8DE4CB" FontSize="11"
                                    FontWeight="SemiBold"/>
                     </Border>
                 </Grid>
 
-                <Border CornerRadius="22" Padding="23" Margin="0,0,0,17"
-                        BorderBrush="#31547A" BorderThickness="1">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                            <GradientStop Color="#1B3B60" Offset="0"/>
-                            <GradientStop Color="#17263D" Offset="0.62"/>
-                            <GradientStop Color="#17333A" Offset="1"/>
-                        </LinearGradientBrush>
-                    </Border.Background>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="انتقال هوشمند و مطمئن" FontSize="21" FontWeight="SemiBold"/>
-                            <TextBlock Text="فایل‌ها پیش از نهایی‌شدن در مقصد، از نظر سلامت بررسی می‌شوند."
-                                       Foreground="#C3D2E5" FontSize="12" Margin="0,8,0,0"
-                                       TextWrapping="Wrap"/>
-                        </StackPanel>
-                        <Border Grid.Column="1" Width="66" Height="66" CornerRadius="20"
-                                Background="#315B83" Margin="20,0,0,0">
-                            <TextBlock Text="⇄" FontSize="36" Foreground="White"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
                     </Grid>
                 </Border>
 
@@ -154,22 +120,22 @@
                     <Border Grid.Column="0" Background="#15243A" BorderBrush="#263B57"
                             BorderThickness="1" CornerRadius="18" Padding="19">
                         <StackPanel>
-                            <TextBlock Text="ارسال فایل" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="یک دستگاه جفت‌شده را انتخاب کنید و فایل موردنظر را بفرستید."
+                            <TextBlock Text="{DynamicResource SendTitle}" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="{DynamicResource SendDescription}"
                                        Foreground="#A8B8CD" FontSize="12" Margin="0,7,0,16"
                                        TextWrapping="Wrap"/>
-                            <Button x:Name="SendButton" Content="انتخاب فایل و ارسال"
+                            <Button x:Name="SendButton" Content="{DynamicResource SendButton}"
                                     Click="Send_Click" Style="{StaticResource PrimaryActionButton}"/>
                         </StackPanel>
                     </Border>
                     <Border Grid.Column="2" Background="#142B31" BorderBrush="#28514F"
                             BorderThickness="1" CornerRadius="18" Padding="19">
                         <StackPanel>
-                            <TextBlock Text="دریافت فایل" FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock Text="حالت دریافت را فعال کنید و درخواست دستگاه مقابل را تأیید کنید."
+                            <TextBlock Text="{DynamicResource ReceiveTitle}" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="{DynamicResource ReceiveDescription}"
                                        Foreground="#A8B8CD" FontSize="12" Margin="0,7,0,16"
                                        TextWrapping="Wrap"/>
-                            <Button x:Name="ReceiveButton" Content="شروع دریافت"
+                            <Button x:Name="ReceiveButton" Content="{DynamicResource ReceiveStartButton}"
                                     Click="Receive_Click" Style="{StaticResource SecondaryActionButton}"/>
                         </StackPanel>
                     </Border>
@@ -184,11 +150,11 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock Text="دستگاه‌های جفت‌شده" FontSize="18" FontWeight="SemiBold"/>
-                                <TextBlock Text="گوشی و رایانه باید از قبل در تنظیمات بلوتوث Pair شده باشند."
+                                <TextBlock Text="{DynamicResource PairedDevicesTitle}" FontSize="18" FontWeight="SemiBold"/>
+                                <TextBlock Text="{DynamicResource PairedDevicesDescription}"
                                            Foreground="#A8B8CD" FontSize="12" Margin="0,5,0,0"/>
                             </StackPanel>
-                            <Button Grid.Column="1" Content="تازه‌سازی دستگاه‌ها"
+                            <Button Grid.Column="1" Content="{DynamicResource RefreshDevicesButton}"
                                     Click="RefreshDevices_Click" Style="{StaticResource QuietButton}"
                                     VerticalAlignment="Center"/>
                         </Grid>
@@ -230,7 +196,7 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
                         <TextBlock x:Name="EmptyDevicesText"
-                                   Text="هنوز دستگاه جفت‌شده‌ای پیدا نشده است."
+                                   Text="{DynamicResource NoPairedDevices}"
                                    Foreground="#A8B8CD" FontSize="12" Margin="0,8,0,0"/>
                     </StackPanel>
                 </Border>
@@ -245,15 +211,15 @@
                     <Border Grid.Column="0" Background="#15243A" BorderBrush="#263B57"
                             BorderThickness="1" CornerRadius="18" Padding="19">
                         <StackPanel>
-                            <TextBlock Text="وضعیت انتقال" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Text="{DynamicResource TransferStatusTitle}" FontSize="17" FontWeight="SemiBold"/>
                             <TextBlock x:Name="StatusText"
-                                       Text="برای شروع، یک دستگاه جفت‌شده را انتخاب کنید."
+                                       Text="{DynamicResource InitialTransferStatus}"
                                        Foreground="#A8B8CD" FontSize="12" Margin="0,8,0,13"
                                        TextWrapping="Wrap"/>
                             <ProgressBar x:Name="TransferProgress" Height="9" Minimum="0"
                                          Maximum="100" Value="0" Background="#2B3E56"
                                          Foreground="#72B6FF" BorderThickness="0"/>
-                            <TextBlock Text="فایل‌های دریافتی در پوشه Downloads\Swift Share ذخیره می‌شوند."
+                            <TextBlock Text="{DynamicResource ReceiveFolderHint}"
                                        Foreground="#8296AF" FontSize="11" Margin="0,13,0,0"
                                        TextWrapping="Wrap"/>
                         </StackPanel>
@@ -262,12 +228,12 @@
                     <Border Grid.Column="2" Background="#15243A" BorderBrush="#263B57"
                             BorderThickness="1" CornerRadius="18" Padding="19">
                         <StackPanel>
-                            <TextBlock Text="به‌روزرسانی برنامه" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Text="{DynamicResource UpdateTitle}" FontSize="17" FontWeight="SemiBold"/>
                             <TextBlock x:Name="UpdateStatusText"
-                                       Text="برای بررسی و نصب نسخه جدید، دکمه زیر را انتخاب کنید."
+                                       Text="{DynamicResource UpdateDescription}"
                                        Foreground="#A8B8CD" FontSize="11" Margin="0,8,0,13"
                                        TextWrapping="Wrap"/>
-                            <Button x:Name="UpdateButton" Content="بررسی به‌روزرسانی"
+                            <Button x:Name="UpdateButton" Content="{DynamicResource UpdateButton}"
                                     Click="CheckUpdates_Click" Style="{StaticResource QuietButton}"
                                     HorizontalAlignment="Left"/>
                         </StackPanel>

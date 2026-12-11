@@ -208,8 +208,12 @@ class MainActivity : ComponentActivity() {
                             preferredTransport = preferredTransport,
                             onRefresh = { refreshPairedDevices() },
                             onSelect = { selectedAddress = it },
-                            onSend = { chooseFile() },
-                            onReceive = { toggleReceiving() },
+                            onSend = {
+                                if (preferredTransport == "wifi") chooseWifiFile() else chooseFile()
+                            },
+                            onReceive = {
+                                if (preferredTransport == "wifi") toggleWifiReceiving() else toggleReceiving()
+                            },
                             onDiscoverWifi = { discoverWifiPeers() },
                             onSelectWifi = { selectedWifiHost = it },
                             onSendWifi = { chooseWifiFile() },

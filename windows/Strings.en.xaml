@@ -37,4 +37,9 @@
     <sys:String x:Key="BrowseButton">Browse</sys:String>
     <sys:String x:Key="SaveSettingsButton">Save settings</sys:String>
     <sys:String x:Key="CancelButton">Cancel</sys:String>
+    <sys:String x:Key="WifiTitle">Wi-Fi transfer</sys:String>
+    <sys:String x:Key="WifiInstruction">Connect both devices to the same Wi-Fi network. Enter the destination device IP address. Internet access is not required.</sys:String>
+    <sys:String x:Key="WifiHostToolTip">Destination IP address, for example 192.168.1.25</sys:String>
+    <sys:String x:Key="WifiSendButton">Send over Wi-Fi</sys:String>
+    <sys:String x:Key="WifiReceiveStartButton">Start Wi-Fi receiving</sys:String>
 </ResourceDictionary>

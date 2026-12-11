@@ -322,7 +322,7 @@ public sealed class TransferProtocolTests
               "tag_name": "v1.0.3",
               "draft": false,
               "prerelease": false,
-              "body": "App version: 1.0.3",
+              "body": "App version: 1.0.3\\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe",
               "assets": [
                 {
                   "name": "Swift-Share-v1.0.3-win-x64-Setup.exe",
@@ -360,7 +360,7 @@ public sealed class TransferProtocolTests
             """;
 
         Assert.Equal(
-            "- Windows transfer dashboard updated.\\n- Android Persian and English language support.",
+            "- Windows transfer dashboard updated.\n- Android Persian and English language support.",
             UpdateManager.ExtractReleaseNotes(body));
     }
 

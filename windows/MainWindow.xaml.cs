@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AppLocalization.Apply(_preferences.Language);
         FlowDirection = _preferences.Language == "fa"
             ? FlowDirection.RightToLeft
             : FlowDirection.LeftToRight;

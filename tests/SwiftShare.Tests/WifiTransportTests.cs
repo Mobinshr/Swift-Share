@@ -1,0 +1,41 @@
+using System.Net;
+using System.Text;
+using SwiftShare;
+
+namespace SwiftShare.Tests;
+
+public sealed class WifiTransportTests
+{
+    [Fact]
+    public void DiscoveryResponsesRoundTripDeviceNameAndPort()
+    {
+        var response = WifiTransport.CreateDiscoveryResponse("My Android Phone");
+
+        var parsed = WifiTransport.TryParseResponse(
+            response, response.Length, IPAddress.Parse("192.168.1.25"), out var peer);
+
+        Assert.True(parsed);
+        Assert.NotNull(peer);
+        Assert.Equal("My Android Phone", peer!.Name);
+        Assert.Equal(IPAddress.Parse("192.168.1.25"), peer.Address);
+        Assert.Equal(WifiTransport.TcpPort, peer.Port);
+    }
+
+    [Fact]
+    public void DiscoveryRequestMustMatchExactly()
+    {
+        var request = Encoding.UTF8.GetBytes("SWIFT-SHARE-DISCOVER/1");
+        Assert.True(WifiTransport.IsDiscoveryRequest(request, request.Length));
+
+        var extended = Encoding.UTF8.GetBytes("SWIFT-SHARE-DISCOVER/1-extra");
+        Assert.False(WifiTransport.IsDiscoveryRequest(extended, extended.Length));
+    }
+
+    [Fact]
+    public void MalformedDiscoveryResponsesAreIgnored()
+    {
+        var malformed = Encoding.UTF8.GetBytes("SWIFT-SHARE-DEVICE/1|not-a-port|???");
+        Assert.False(WifiTransport.TryParseResponse(
+            malformed, malformed.Length, IPAddress.Loopback, out _));
+    }
+}

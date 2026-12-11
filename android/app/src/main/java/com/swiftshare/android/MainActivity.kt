@@ -46,9 +46,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -57,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
@@ -86,8 +90,14 @@ private data class PreparedTransferFile(val file: File, val name: String, val si
 
 
 private const val UPDATE_PREFS = "swift_share_update"
+private const val APP_PREFS = "swift_share_preferences"
+private const val LANGUAGE_KEY = "language"
+private const val AUTO_CHECK_UPDATES_KEY = "auto_check_updates"
 private const val PENDING_UPDATE_VERSION = "pending_update_version"
 private const val UPDATE_APK_FILE = "swift-share-update.apk"
+
+private fun uiText(language: String, fa: String, en: String): String =
+    if (language == "en") en else fa
 
 private fun cleanupInstalledUpdate(context: Context) {
     val preferences = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
@@ -111,6 +121,9 @@ class MainActivity : ComponentActivity() {
     private var selectedAddress by mutableStateOf("")
     private var status by mutableStateOf("در حال آماده‌سازی بلوتوث")
     private var progress by mutableFloatStateOf(0f)
+    private var language by mutableStateOf("fa")
+    private var autoCheckUpdates by mutableStateOf(false)
+    private var showSettings by mutableStateOf(false)
     private var receiving by mutableStateOf(false)
     private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
     private var incomingDeviceName by mutableStateOf<String?>(null)
@@ -142,6 +155,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cleanupInstalledUpdate(this)
+        val appPreferences = getSharedPreferences(APP_PREFS, MODE_PRIVATE)
+        language = appPreferences.getString(LANGUAGE_KEY, "fa")?.takeIf { it == "en" } ?: "fa"
+        autoCheckUpdates = appPreferences.getBoolean(AUTO_CHECK_UPDATES_KEY, false)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF63A7FF),
@@ -163,6 +179,9 @@ class MainActivity : ComponentActivity() {
                         retryAvailable = updateRetryAvailable,
                         updateProgress = updateProgress,
                         hasDownloadedUpdate = downloadedApk?.exists() == true,
+                        language = language,
+                        autoCheckUpdates = autoCheckUpdates,
+                        showSettings = showSettings,
                         onRefresh = { refreshPairedDevices() },
                         onSelect = { selectedAddress = it },
                         onSend = { chooseFile() },
@@ -170,12 +189,23 @@ class MainActivity : ComponentActivity() {
                         onAcceptIncoming = { answerIncoming(true) },
                         onRejectIncoming = { answerIncoming(false) },
                         onCheckUpdates = { checkForUpdates() },
-                        onInstallUpdate = { installDownloadedUpdate() }
+                        onInstallUpdate = { installDownloadedUpdate() },
+                        onOpenSettings = { showSettings = true },
+                        onCloseSettings = { showSettings = false },
+                        onLanguageChange = { selected ->
+                            language = if (selected == "en") "en" else "fa"
+                            appPreferences.edit().putString(LANGUAGE_KEY, language).apply()
+                        },
+                        onAutoCheckUpdatesChange = { enabled ->
+                            autoCheckUpdates = enabled
+                            appPreferences.edit().putBoolean(AUTO_CHECK_UPDATES_KEY, enabled).apply()
+                        }
                     )
                 }
             }
         }
         refreshPairedDevices()
+        if (autoCheckUpdates) checkForUpdates()
     }
 
     private fun withBluetoothPermission(action: () -> Unit) {
@@ -191,11 +221,11 @@ class MainActivity : ComponentActivity() {
         withBluetoothPermission {
             val adapter = bluetoothAdapter
             if (adapter == null) {
-                status = "این دستگاه از بلوتوث پشتیبانی نمی‌کند."
+                status = uiText(language, "این دستگاه از بلوتوث پشتیبانی نمی‌کند.", "This device does not support Bluetooth.")
                 return@withBluetoothPermission
             }
             if (!adapter.isEnabled) {
-                status = "بلوتوث خاموش است؛ آن را از تنظیمات روشن کنید."
+                status = uiText(language, "بلوتوث خاموش است؛ آن را از تنظیمات روشن کنید.", "Bluetooth is off. Turn it on in Settings.")
                 pairedDevices.clear()
                 return@withBluetoothPermission
             }
@@ -214,15 +244,15 @@ class MainActivity : ComponentActivity() {
                 if (found.none { it.address == selectedAddress })
                     selectedAddress = found.firstOrNull()?.address.orEmpty()
                 status = if (found.isEmpty())
-                    "دستگاه جفت‌شده‌ای پیدا نشد؛ ابتدا از تنظیمات بلوتوث Pair کنید."
-                else "بلوتوث آماده است · " + found.size + " دستگاه جفت‌شده"
+                    uiText(language, "دستگاه جفت‌شده‌ای پیدا نشد؛ ابتدا از تنظیمات بلوتوث Pair کنید.", "No paired devices found. Pair a device in Bluetooth settings first.")
+                else uiText(language, "بلوتوث آماده است · ", "Bluetooth ready · ") + found.size + uiText(language, " دستگاه جفت‌شده", " paired devices")
             }
         }
     }
 
     private fun chooseFile() {
         if (selectedAddress.isBlank()) {
-            status = "ابتدا یک دستگاه جفت‌شده را انتخاب کنید."
+            status = uiText(language, "ابتدا یک دستگاه جفت‌شده را انتخاب کنید.", "Select a paired device first.")
             return
         }
         filePicker.launch(arrayOf("*/*"))
@@ -233,13 +263,13 @@ class MainActivity : ComponentActivity() {
         val target = pairedDevices.firstOrNull { it.address == selectedAddress } ?: return
         lifecycleScope.launch {
             progress = 0f
-            status = "آماده‌سازی امن فایل برای ارسال…"
+            status = uiText(language, "آماده‌سازی امن فایل برای ارسال…", "Preparing file for secure transfer…")
             var prepared: PreparedTransferFile? = null
             var socket: BluetoothSocket? = null
             try {
                 val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
                 prepared = preparedFile
-                status = "در حال اتصال امن به " + target.name + "…"
+                status = uiText(language, "در حال اتصال امن به ", "Connecting securely to ") + target.name + "…"
                 val connectedSocket = target.device.createRfcommSocketToServiceRecord(SERVICE_UUID)
                 socket = connectedSocket
                 activeSendSocket = connectedSocket
@@ -281,7 +311,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 progress = 1f
-                status = "انتقال کامل شد و صحت فایل در مقصد تأیید شد."
+                status = uiText(language, "انتقال کامل شد و صحت فایل در مقصد تأیید شد.", "Transfer complete. The receiver verified the file.")
                 history = "ارسال " + (prepared?.name ?: "فایل") + " به " + target.name
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -352,12 +382,12 @@ class MainActivity : ComponentActivity() {
         }
         receiving = true
         progress = 0f
-        status = "در انتظار اتصال دستگاه جفت‌شده…"
+        status = uiText(language, "در انتظار اتصال دستگاه جفت‌شده…", "Waiting for a paired device…")
         receiveJob = lifecycleScope.launch {
             var server: BluetoothServerSocket? = null
             try {
                 val listeningServer = withContext(Dispatchers.IO) {
-                    adapter.listenUsingRfcommWithServiceRecord("Swift Share", SERVICE_UUID)
+                    adapter.listenUsingRfcommWithServiceRecord(uiText(language, "Swift Share", "Swift Share"), SERVICE_UUID)
                 }
                 server = listeningServer
                 serverSocket = listeningServer
@@ -367,7 +397,7 @@ class MainActivity : ComponentActivity() {
                     try {
                         val remote = socket.remoteDevice
                         if (remote.bondState != BluetoothDevice.BOND_BONDED) {
-                            status = "اتصال دستگاه جفت‌نشده رد شد."
+                            status = uiText(language, "اتصال دستگاه جفت‌نشده رد شد.", "Connection from an unpaired device was rejected.")
                             continue
                         }
 
@@ -385,7 +415,7 @@ class MainActivity : ComponentActivity() {
                             status = "درخواست دریافت رد شد."
                             continue
                         }
-                        status = "در حال دریافت و بررسی صحت فایل…"
+                        status = uiText(language, "در حال دریافت و بررسی صحت فایل…", "Receiving and verifying file…")
                         withContext(Dispatchers.IO) { receiveOneFile(socket) }
                     } finally {
                         activeReceiveSocket = null
@@ -484,7 +514,7 @@ class MainActivity : ComponentActivity() {
         receiveJob?.cancel()
         receiveJob = null
         incomingDeviceName = null
-        status = "دریافت متوقف شد."
+        status = uiText(language, "دریافت متوقف شد.", "Receiving stopped.")
     }
 
     private fun checkForUpdates() {
@@ -493,17 +523,17 @@ class MainActivity : ComponentActivity() {
             updateBusy = true
             updateRetryAvailable = false
             updateProgress = 0f
-            updateStatus = "در حال بررسی نسخه جدید در گیت‌هاب…"
+            updateStatus = uiText(language, "در حال بررسی نسخه جدید در گیت‌هاب…", "Checking GitHub for updates…")
             try {
                 val update = withContext(Dispatchers.IO) {
                     UpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
                 }
                 if (update == null) {
-                    updateStatus = "برنامه به‌روز است · نسخه ${BuildConfig.VERSION_NAME}"
+                    updateStatus = uiText(language, "برنامه به‌روز است · نسخه ${BuildConfig.VERSION_NAME}", "App is up to date · version ${BuildConfig.VERSION_NAME}")
                     downloadedApk = null
                     updateRetryAvailable = false
                 } else {
-                    updateStatus = "نسخه ${update.version} موجود است؛ در حال دریافت و بررسی فایل…"
+                    updateStatus = uiText(language, "نسخه ${update.version} موجود است؛ در حال دریافت و بررسی فایل…", "Version ${update.version} is available; downloading and verifying…")
                     val apk = withContext(Dispatchers.IO) {
                         UpdateManager.downloadVerified(
                             update,
@@ -517,7 +547,7 @@ class MainActivity : ComponentActivity() {
                     getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE).edit()
                         .putString(PENDING_UPDATE_VERSION, update.version)
                         .apply()
-                    updateStatus = "نسخه ${update.version} آماده نصب است. ${update.notes.take(140)}"
+                    updateStatus = uiText(language, "نسخه ${update.version} آماده نصب است. ${update.notes.take(140)}", "Version ${update.version} is ready to install. ${update.notes.take(140)}")
                 }
             } catch (error: Exception) {
                 updateRetryAvailable = true
@@ -532,11 +562,11 @@ class MainActivity : ComponentActivity() {
     private fun installDownloadedUpdate() {
         val apk = downloadedApk
         if (apk == null || !apk.exists()) {
-            updateStatus = "ابتدا به‌روزرسانی را بررسی و دریافت کنید."
+            updateStatus = uiText(language, "ابتدا به‌روزرسانی را بررسی و دریافت کنید.", "Check for and download an update first.")
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-            updateStatus = "اجازه نصب از این منبع را فعال کنید، سپس دوباره نصب را بزنید."
+            updateStatus = uiText(language, "اجازه نصب از این منبع را فعال کنید، سپس دوباره نصب را بزنید.", "Allow installs from this source, then try again.")
             startActivity(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
             )
@@ -575,6 +605,9 @@ private fun MainScreen(
     retryAvailable: Boolean,
     updateProgress: Float,
     hasDownloadedUpdate: Boolean,
+    language: String,
+    autoCheckUpdates: Boolean,
+    showSettings: Boolean,
     onRefresh: () -> Unit,
     onSelect: (String) -> Unit,
     onSend: () -> Unit,
@@ -582,7 +615,11 @@ private fun MainScreen(
     onAcceptIncoming: () -> Unit,
     onRejectIncoming: () -> Unit,
     onCheckUpdates: () -> Unit,
-    onInstallUpdate: () -> Unit
+    onInstallUpdate: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCloseSettings: () -> Unit,
+    onLanguageChange: (String) -> Unit,
+    onAutoCheckUpdatesChange: (Boolean) -> Unit
 ) {
     val panel = Color(0xFF17263D)
     val panelSoft = Color(0xFF1B304B)
@@ -607,8 +644,8 @@ private fun MainScreen(
                     }
                 }
                 Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                    Text("Swift Share", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                    Text("انتقال مستقیم و امن فایل با بلوتوث", color = muted, style = MaterialTheme.typography.bodySmall)
+                    Text(uiText(language, "Swift Share", "Swift Share"), color = Color.White, style = MaterialTheme.typography.headlineMedium)
+                    Text(uiText(language, "ارسال و دریافت مستقیم فایل", "Direct file transfer"), color = muted, style = MaterialTheme.typography.bodySmall)
                 }
                 Card(
                     shape = RoundedCornerShape(50),
@@ -636,7 +673,7 @@ private fun MainScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("وضعیت ارتباط", color = mint, style = MaterialTheme.typography.titleMedium)
+                            Text(uiText(language, "وضعیت ارتباط", "Connection status"), color = mint, style = MaterialTheme.typography.titleMedium)
                             Text(status, color = Color.White, style = MaterialTheme.typography.bodyMedium)
                         }
                         Card(
@@ -644,7 +681,7 @@ private fun MainScreen(
                             colors = CardDefaults.cardColors(containerColor = panelSoft)
                         ) {
                             Text(
-                                if (receiving) "در حال دریافت" else "Swift Share",
+                                if (receiving) uiText(language, "در حال دریافت", "Receiving") else uiText(language, "Swift Share", "Swift Share"),
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 color = if (receiving) mint else blue,
                                 style = MaterialTheme.typography.labelMedium
@@ -669,8 +706,8 @@ private fun MainScreen(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF172D48))
                 ) {
                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("ارسال فایل", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Text("یک دستگاه جفت‌شده را انتخاب کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
+                        Text(uiText(language, "ارسال فایل", "Send files"), color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text(uiText(language, "یک دستگاه جفت‌شده را انتخاب کنید.", "Select a paired device."), color = muted, style = MaterialTheme.typography.bodySmall)
                         Button(
                             onClick = onSend,
                             enabled = selectedAddress.isNotBlank(),
@@ -681,7 +718,7 @@ private fun MainScreen(
                                 contentColor = Color(0xFF071629)
                             )
                         ) {
-                            Text("انتخاب و ارسال")
+                            Text(uiText(language, "انتخاب و ارسال", "Choose and send"))
                         }
                     }
                 }
@@ -691,8 +728,8 @@ private fun MainScreen(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF17343A))
                 ) {
                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("دریافت فایل", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Text("دریافت را روشن یا متوقف کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
+                        Text(uiText(language, "دریافت فایل", "Receive files"), color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text(uiText(language, "دریافت را روشن یا متوقف کنید.", "Start or stop receiving."), color = muted, style = MaterialTheme.typography.bodySmall)
                         Button(
                             onClick = onReceive,
                             modifier = Modifier.fillMaxWidth(),
@@ -702,7 +739,7 @@ private fun MainScreen(
                                 contentColor = Color(0xFF09201D)
                             )
                         ) {
-                            Text(if (receiving) "توقف دریافت" else "شروع دریافت")
+                            Text(if (receiving) uiText(language, "توقف دریافت", "Stop receiving") else uiText(language, "شروع دریافت", "Start receiving"))
                         }
                     }
                 }
@@ -712,11 +749,11 @@ private fun MainScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("دستگاه‌های جفت‌شده", color = Color.White, style = MaterialTheme.typography.titleLarge)
-                    Text("گوشی و رایانه را از تنظیمات بلوتوث Pair کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
+                    Text(uiText(language, "دستگاه‌های جفت‌شده", "Paired devices"), color = Color.White, style = MaterialTheme.typography.titleLarge)
+                    Text(uiText(language, "گوشی و رایانه را از تنظیمات بلوتوث Pair کنید.", "Pair your phone and PC in Bluetooth settings."), color = muted, style = MaterialTheme.typography.bodySmall)
                 }
                 TextButton(onClick = onRefresh) {
-                    Text("تازه‌سازی", color = blue)
+                    Text(uiText(language, "تازه‌سازی", "Refresh"), color = blue)
                 }
             }
         }
@@ -733,8 +770,8 @@ private fun MainScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text("هنوز دستگاهی متصل نشده", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Text("پس از Pair کردن دستگاه‌ها، اینجا نمایش داده می‌شوند.", color = muted, style = MaterialTheme.typography.bodySmall)
+                        Text(uiText(language, "هنوز دستگاهی متصل نشده", "No paired devices yet"), color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text(uiText(language, "پس از Pair کردن دستگاه‌ها، اینجا نمایش داده می‌شوند.", "Paired devices will appear here."), color = muted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -757,7 +794,7 @@ private fun MainScreen(
                             Text(item.address, color = muted, style = MaterialTheme.typography.bodySmall)
                         }
                         Text(
-                            if (selectedAddress == item.address) "انتخاب‌شده" else "انتخاب",
+                            if (selectedAddress == item.address) uiText(language, "انتخاب‌شده", "Selected") else uiText(language, "انتخاب", "Select"),
                             color = if (selectedAddress == item.address) mint else blue,
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -773,7 +810,7 @@ private fun MainScreen(
                 colors = CardDefaults.cardColors(containerColor = panel)
             ) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("آخرین فعالیت", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                    Text(uiText(language, "آخرین فعالیت", "Recent activity"), color = Color.White, style = MaterialTheme.typography.titleSmall)
                     Text(history, color = muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -787,7 +824,7 @@ private fun MainScreen(
             ) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("به‌روزرسانی برنامه", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text(uiText(language, "به‌روزرسانی برنامه", "App updates"), color = Color.White, style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.weight(1f))
                         Text("UPDATE", color = blue, style = MaterialTheme.typography.labelSmall)
                     }
@@ -808,7 +845,7 @@ private fun MainScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = panelSoft, contentColor = Color.White)
                         ) {
-                            Text(if (updateBusy) "در حال بررسی…" else if (retryAvailable) "تلاش دوباره" else "بررسی نسخه")
+                            Text(if (updateBusy) uiText(language, "در حال بررسی…", "Checking…") else if (retryAvailable) uiText(language, "تلاش دوباره", "Retry") else uiText(language, "بررسی نسخه", "Check for updates"))
                         }
                         if (hasDownloadedUpdate) {
                             Button(
@@ -817,7 +854,7 @@ private fun MainScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = mint, contentColor = Color(0xFF09201D))
                             ) {
-                                Text("نصب نسخه جدید")
+                                Text(uiText(language, "نصب نسخه جدید", "Install update"))
                             }
                         }
                     }
@@ -829,17 +866,67 @@ private fun MainScreen(
     if (incomingDeviceName != null) {
         AlertDialog(
             onDismissRequest = onRejectIncoming,
-            title = { Text("درخواست دریافت فایل") },
+            title = { Text(uiText(language, "درخواست دریافت فایل", "Incoming transfer")) },
             text = {
                 Text(
-                    "$incomingDeviceName می‌خواهد برای شما فایل بفرستد. فقط درصورتی دریافت را تأیید کنید که به این دستگاه اعتماد دارید."
+                    if (language == "en")
+                        "$incomingDeviceName wants to send you a file. Accept only if you trust this device."
+                    else
+                        "$incomingDeviceName می‌خواهد برای شما فایل بفرستد. فقط درصورتی دریافت را تأیید کنید که به این دستگاه اعتماد دارید."
                 )
             },
             confirmButton = {
-                TextButton(onClick = onAcceptIncoming) { Text("تأیید دریافت") }
+                TextButton(onClick = onAcceptIncoming) { Text(uiText(language, "تأیید دریافت", "Accept")) }
             },
             dismissButton = {
-                TextButton(onClick = onRejectIncoming) { Text("رد درخواست") }
+                TextButton(onClick = onRejectIncoming) { Text(uiText(language, "رد درخواست", "Reject")) }
+            }
+        )
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = onCloseSettings,
+            title = { Text(uiText(language, "تنظیمات", "Settings")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(uiText(language, "زبان برنامه", "App language"), color = Color.White)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { onLanguageChange("fa") }) {
+                            Text(if (language == "fa") "✓ فارسی" else "فارسی")
+                        }
+                        TextButton(onClick = { onLanguageChange("en") }) {
+                            Text(if (language == "en") "✓ English" else "English")
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(uiText(language, "بررسی خودکار به‌روزرسانی", "Check for updates automatically"), color = Color.White)
+                            Text(
+                                uiText(language, "هنگام بازشدن برنامه نسخهٔ جدید بررسی می‌شود.", "Check for a new version when the app opens."),
+                                color = muted,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = autoCheckUpdates,
+                            onCheckedChange = onAutoCheckUpdatesChange
+                        )
+                    }
+                    Text(
+                        uiText(language, "محل دریافت فایل‌ها: Downloads/Swift Share", "Received files folder: Downloads/Swift Share"),
+                        color = muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        uiText(language, "تأیید دریافت از دستگاه مقابل همیشه فعال است.", "Incoming transfers always require your approval."),
+                        color = muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onCloseSettings) { Text(uiText(language, "بستن", "Done")) }
             }
         )
     }

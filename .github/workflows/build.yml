@@ -103,6 +103,7 @@ jobs:
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
           $sourceDir = (Resolve-Path 'artifacts/windows').Path
+          $iconFile = (Resolve-Path 'windows/Assets/SwiftShare.ico').Path
           $outputDir = Join-Path $PWD 'artifacts/installer'
           New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
@@ -110,7 +111,7 @@ jobs:
             choco install innosetup --yes --no-progress
           }
           if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not installed.' }
-          & $iscc "/DAppVersion=$version" "/DSourceDir=$sourceDir" "/DOutputDir=$outputDir" 'windows/installer/SwiftShare.iss'
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$sourceDir" "/DOutputDir=$outputDir" "/DIconFile=$iconFile" 'windows/installer/SwiftShare.iss'
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
           $setup = Join-Path $outputDir "Swift-Share-v$version-win-x64-Setup.exe"
           if (!(Test-Path $setup)) { throw 'The Windows setup installer was not produced.' }

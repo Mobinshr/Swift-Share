@@ -37,6 +37,10 @@ public partial class MainWindow : Window
             UpdateStatusText.Text = "نسخه فعلی: " + UpdateManager.CurrentVersion;
             UpdateDefaultSendButtonText();
             await RefreshDevicesAsync();
+            if (_preferences.AutoCheckUpdates)
+                CheckUpdates_Click(this, new RoutedEventArgs());
+            if (_preferences.AutoCheckUpdates)
+                CheckUpdates_Click(this, new RoutedEventArgs());
         };
         Closed += (_, _) => { StopReceiving(); StopWifiReceiving(); };
     }
@@ -191,7 +195,7 @@ public partial class MainWindow : Window
                     StatusText.Text = "در حال دریافت و بررسی صحت فایل از " + remoteName + "…";
                     using var stream = client.GetStream();
                     var path = await Task.Run(
-                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token),
+                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token, _preferences.SaveFolder),
                         token);
                     StatusText.Text = "فایل ذخیره و صحت آن تأیید شد: " + path;
                 }
@@ -225,8 +229,8 @@ public partial class MainWindow : Window
     private void UpdateDefaultSendButtonText()
     {
         DefaultSendButton.Content = _preferences.PreferredTransport == "wifi"
-            ? "ارسال با Wi-Fi"
-            : "ارسال با Bluetooth";
+            ? AppLocalization.T("ارسال با Wi-Fi", "Send over Wi-Fi")
+            : AppLocalization.T("ارسال با Bluetooth", "Send over Bluetooth");
     }
 
     private void DefaultSend_Click(object sender, RoutedEventArgs e)
@@ -239,15 +243,14 @@ public partial class MainWindow : Window
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new SettingsWindow(_preferences.PreferredTransport, UpdateManager.CurrentVersion)
+        var dialog = new SettingsWindow(_preferences, UpdateManager.CurrentVersion)
         {
             Owner = this
         };
         if (dialog.ShowDialog() != true) return;
-        _preferences.PreferredTransport = dialog.SelectedTransport;
-        _preferences.Save();
+        AppLocalization.Apply(_preferences.Language);
         UpdateDefaultSendButtonText();
-        StatusText.Text = "تنظیمات ذخیره شد.";
+        StatusText.Text = AppLocalization.T("تنظیمات ذخیره شد.", "Settings saved.");
     }
 
     private async void WifiDiscover_Click(object sender, RoutedEventArgs e)
@@ -413,7 +416,7 @@ public partial class MainWindow : Window
                     WifiStatusText.Text = "در حال دریافت و بررسی فایل از طریق Wi-Fi…";
                     using var stream = client.GetStream();
                     var path = await Task.Run(
-                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token), token);
+                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token, _preferences.SaveFolder), token);
                     WifiStatusText.Text = "فایل دریافت و صحت آن تأیید شد: " + Path.GetFileName(path);
                     StatusText.Text = "دریافت Wi-Fi کامل شد.";
                 }

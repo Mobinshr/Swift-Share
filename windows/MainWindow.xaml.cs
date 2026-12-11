@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         {
             AppVersionText.Text = T("Swift Share · نسخه ", "Swift Share · v") + UpdateManager.CurrentVersion;
             UpdateStatusText.Text = T("نسخه فعلی: ", "Current version: ") + UpdateManager.CurrentVersion;
+            ReceiveFolderHintText.Text = T("محل ذخیره: ", "Save location: ") + AppSettings.Current.SaveFolder;
             await RefreshDevicesAsync();
             if (AppSettings.Current.AutoCheckUpdates)
                 CheckUpdates_Click(this, new RoutedEventArgs());
@@ -132,7 +133,7 @@ public partial class MainWindow : Window
             listener.Start();
             _listener = listener;
             _receiveCancellation = new CancellationTokenSource();
-            ReceiveButton.Content = "توقف دریافت";
+            ReceiveButton.Content = T("توقف دریافت", "Stop receiving");
             StatusText.Text = "در انتظار اتصال امن دستگاه جفت‌شده…";
             BluetoothStatus.Text = T("آماده دریافت", "Ready to receive");
             TransferProgress.Value = 0;
@@ -226,8 +227,8 @@ public partial class MainWindow : Window
         _activeClient = null;
         try { _listener?.Stop(); _listener?.Dispose(); } catch { }
         _listener = null;
-        ReceiveButton.Content = "شروع دریافت";
-        if (IsLoaded) BluetoothStatus.Text = "آماده";
+        ReceiveButton.Content = T("شروع دریافت", "Start receiving");
+        if (IsLoaded) BluetoothStatus.Text = T("آماده", "Ready");
     }
 
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
@@ -244,17 +245,17 @@ public partial class MainWindow : Window
                 if (update is null)
                 {
                     UpdateStatusText.Text = T("برنامه به‌روز است · نسخه ", "App is up to date · version ") + UpdateManager.CurrentVersion;
-                    UpdateButton.Content = "بررسی به‌روزرسانی";
+                    UpdateButton.Content = T("بررسی به‌روزرسانی", "Check for updates");
                     return;
                 }
 
                 _availableUpdate = update;
-                UpdateStatusText.Text = "نسخه " + update.Version + " موجود است. " + update.Notes;
-                UpdateButton.Content = "دانلود و نصب نسخه " + update.Version;
+                UpdateStatusText.Text = T("نسخه ", "Version ") + update.Version + T(" موجود است. ", " is available. ") + update.Notes;
+                UpdateButton.Content = T("دانلود و نصب نسخه ", "Download and install v") + update.Version;
                 return;
             }
 
-            UpdateStatusText.Text = "در حال دانلود و بررسی صحت فایل نسخه " + _availableUpdate.Version + "…";
+            UpdateStatusText.Text = T("در حال دانلود و بررسی صحت فایل نسخه ", "Downloading and verifying v") + _availableUpdate.Version + "…";
             var updateVersion = _availableUpdate.Version;
             var isDownloading = true;
             var progress = new Progress<double>(value =>
@@ -277,7 +278,7 @@ public partial class MainWindow : Window
         {
             UpdateStatusText.Text = T("به‌روزرسانی ناموفق بود: ", "Update failed: ") + error.Message;
             _availableUpdate = null;
-            UpdateButton.Content = "تلاش دوباره برای به‌روزرسانی";
+            UpdateButton.Content = T("تلاش دوباره برای به‌روزرسانی", "Retry update");
         }
         finally
         {

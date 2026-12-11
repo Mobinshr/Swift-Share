@@ -45,6 +45,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,6 +76,14 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -108,6 +117,13 @@ class UpdateCleanupReceiver : BroadcastReceiver() {
 
 class MainActivity : ComponentActivity() {
     private val pairedDevices = mutableStateListOf<PairedDevice>()
+    private val wifiPeers = mutableStateListOf<WifiPeer>()
+    private var selectedWifiHost by mutableStateOf("")
+    private var wifiStatus by mutableStateOf("هم‌اکنون دستگاهی جست‌وجو نشده است.")
+    private var wifiReceiving by mutableStateOf(false)
+    private var pendingWifiSend = false
+    private var preferredTransport by mutableStateOf("wifi")
+    private var showSettings by mutableStateOf(false)
     private var selectedAddress by mutableStateOf("")
     private var status by mutableStateOf("در حال آماده‌سازی بلوتوث")
     private var progress by mutableFloatStateOf(0f)
@@ -124,6 +140,10 @@ class MainActivity : ComponentActivity() {
     private var activeReceiveSocket: BluetoothSocket? = null
     private var activeSendSocket: BluetoothSocket? = null
     private var receiveJob: Job? = null
+    private var wifiServerSocket: ServerSocket? = null
+    private var wifiDiscoverySocket: DatagramSocket? = null
+    private var activeWifiSocket: Socket? = null
+    private var wifiReceiveJob: Job? = null
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -132,7 +152,11 @@ class MainActivity : ComponentActivity() {
         }
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) sendFile(uri)
+            val useWifi = pendingWifiSend
+            pendingWifiSend = false
+            if (uri != null) {
+                if (useWifi) sendWifiFile(uri) else sendFile(uri)
+            }
         }
 
     private val bluetoothAdapter: BluetoothAdapter?
@@ -142,6 +166,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cleanupInstalledUpdate(this)
+        preferredTransport = getSharedPreferences("swift_share_settings", MODE_PRIVATE)
+            .getString("preferred_transport", "wifi") ?: "wifi"
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF63A7FF),
@@ -150,28 +176,55 @@ class MainActivity : ComponentActivity() {
                 surface = Color(0xFF172235)
             )) {
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF0B1220)) {
-                    MainScreen(
-                        devices = pairedDevices,
-                        selectedAddress = selectedAddress,
-                        status = status,
-                        progress = progress,
-                        receiving = receiving,
-                        history = history,
-                        incomingDeviceName = incomingDeviceName,
-                        updateStatus = updateStatus,
-                        updateBusy = updateBusy,
-                        retryAvailable = updateRetryAvailable,
-                        updateProgress = updateProgress,
-                        hasDownloadedUpdate = downloadedApk?.exists() == true,
-                        onRefresh = { refreshPairedDevices() },
-                        onSelect = { selectedAddress = it },
-                        onSend = { chooseFile() },
-                        onReceive = { toggleReceiving() },
-                        onAcceptIncoming = { answerIncoming(true) },
-                        onRejectIncoming = { answerIncoming(false) },
-                        onCheckUpdates = { checkForUpdates() },
-                        onInstallUpdate = { installDownloadedUpdate() }
-                    )
+                    if (showSettings) {
+                        SettingsScreen(
+                            preferredTransport = preferredTransport,
+                            version = BuildConfig.VERSION_NAME,
+                            onPreferredChange = { savePreferredTransport(it) },
+                            onBack = { showSettings = false },
+                            onCheckUpdates = {
+                                showSettings = false
+                                checkForUpdates()
+                            }
+                        )
+                    } else {
+                        MainScreen(
+                            devices = pairedDevices,
+                            selectedAddress = selectedAddress,
+                            status = status,
+                            progress = progress,
+                            receiving = receiving,
+                            history = history,
+                            incomingDeviceName = incomingDeviceName,
+                            updateStatus = updateStatus,
+                            updateBusy = updateBusy,
+                            retryAvailable = updateRetryAvailable,
+                            updateProgress = updateProgress,
+                            hasDownloadedUpdate = downloadedApk?.exists() == true,
+                            wifiDevices = wifiPeers,
+                            selectedWifiHost = selectedWifiHost,
+                            wifiStatus = wifiStatus,
+                            wifiReceiving = wifiReceiving,
+                            preferredTransport = preferredTransport,
+                            onRefresh = { refreshPairedDevices() },
+                            onSelect = { selectedAddress = it },
+                            onSend = {
+                                if (preferredTransport == "wifi") chooseWifiFile() else chooseFile()
+                            },
+                            onReceive = {
+                                if (preferredTransport == "wifi") toggleWifiReceiving() else toggleReceiving()
+                            },
+                            onDiscoverWifi = { discoverWifiPeers() },
+                            onSelectWifi = { selectedWifiHost = it },
+                            onSendWifi = { chooseWifiFile() },
+                            onWifiReceive = { toggleWifiReceiving() },
+                            onOpenSettings = { showSettings = true },
+                            onAcceptIncoming = { answerIncoming(true) },
+                            onRejectIncoming = { answerIncoming(false) },
+                            onCheckUpdates = { checkForUpdates() },
+                            onInstallUpdate = { installDownloadedUpdate() }
+                        )
+                    }
                 }
             }
         }
@@ -225,7 +278,212 @@ class MainActivity : ComponentActivity() {
             status = "ابتدا یک دستگاه جفت‌شده را انتخاب کنید."
             return
         }
+        pendingWifiSend = false
         filePicker.launch(arrayOf("*/*"))
+    }
+
+    private fun chooseWifiFile() {
+        if (selectedWifiHost.isBlank()) {
+            wifiStatus = "ابتدا یک دستگاه Wi-Fi را انتخاب کنید."
+            return
+        }
+        pendingWifiSend = true
+        filePicker.launch(arrayOf("*/*"))
+    }
+
+    private fun savePreferredTransport(value: String) {
+        preferredTransport = value
+        getSharedPreferences("swift_share_settings", MODE_PRIVATE)
+            .edit().putString("preferred_transport", value).apply()
+    }
+
+    private fun discoverWifiPeers() {
+        lifecycleScope.launch {
+            wifiStatus = "در حال جست‌وجوی دستگاه‌های موجود در همین شبکه…"
+            try {
+                val found = WifiTransport.discover()
+                wifiPeers.clear()
+                wifiPeers.addAll(found)
+                if (found.none { it.host == selectedWifiHost }) {
+                    selectedWifiHost = found.firstOrNull()?.host.orEmpty()
+                }
+                wifiStatus = if (found.isEmpty())
+                    "دستگاهی پیدا نشد؛ هر دو دستگاه باید روی یک شبکه Wi-Fi باشند و دریافت مقصد روشن باشد."
+                else "${found.size} دستگاه در شبکه پیدا شد."
+            } catch (error: Exception) {
+                wifiStatus = "جست‌وجوی Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
+            }
+        }
+    }
+
+    private fun sendWifiFile(uri: Uri) {
+        val target = wifiPeers.firstOrNull { it.host == selectedWifiHost } ?: run {
+            wifiStatus = "دستگاه انتخاب‌شده دیگر در دسترس نیست؛ دوباره جست‌وجو کنید."
+            return
+        }
+        lifecycleScope.launch {
+            progress = 0f
+            wifiStatus = "در حال آماده‌سازی فایل برای ارسال به ${target.name}…"
+            var prepared: PreparedTransferFile? = null
+            var socket: Socket? = null
+            try {
+                val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
+                prepared = preparedFile
+                wifiStatus = "در حال اتصال به ${target.host}…"
+                val connected = Socket()
+                socket = connected
+                activeWifiSocket = connected
+                withContext(Dispatchers.IO) {
+                    connected.connect(InetSocketAddress(target.host, target.port), 12_000)
+                    val output = DataOutputStream(BufferedOutputStream(connected.getOutputStream()))
+                    TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    FileInputStream(preparedFile.file).use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        var sent = 0L
+                        val limiter = ProgressUpdateLimiter()
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            digest.update(buffer, 0, count)
+                            sent += count
+                            val value = if (preparedFile.size == 0L) 1f
+                                else (sent.toDouble() / preparedFile.size).toFloat().coerceIn(0f, 1f)
+                            if (limiter.shouldUpdate(SystemClock.elapsedRealtime(), force = sent == preparedFile.size)) {
+                                withContext(Dispatchers.Main) { progress = value }
+                            }
+                        }
+                        check(sent == preparedFile.size) { "اندازه فایل در زمان ارسال تغییر کرد." }
+                    }
+                    check(MessageDigest.isEqual(preparedFile.sha256, digest.digest())) {
+                        "فایل موقت هنگام ارسال تغییر کرده است."
+                    }
+                    output.flush()
+                    connected.soTimeout = 120_000
+                    val acknowledgement = DataInputStream(BufferedInputStream(connected.getInputStream())).readUnsignedByte()
+                    check(acknowledgement == TransferProtocol.ACK_OK) {
+                        "دستگاه مقصد صحت فایل را تأیید نکرد."
+                    }
+                }
+                progress = 1f
+                wifiStatus = "فایل با موفقیت از طریق Wi-Fi ارسال و در مقصد تأیید شد."
+                history = "ارسال Wi-Fi به " + target.name + ": " + preparedFile.name
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                wifiStatus = "ارسال Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
+            } finally {
+                try { socket?.close() } catch (_: Exception) { }
+                activeWifiSocket = null
+                prepared?.file?.delete()
+            }
+        }
+    }
+
+    private fun toggleWifiReceiving() {
+        if (wifiReceiving) stopWifiReceiving() else startWifiReceiving()
+    }
+
+    private fun startWifiReceiving() {
+        wifiReceiving = true
+        wifiStatus = "در حال آماده‌سازی دریافت Wi-Fi…"
+        wifiReceiveJob = lifecycleScope.launch {
+            var tcp: ServerSocket? = null
+            var udp: DatagramSocket? = null
+            var discoveryJob: Job? = null
+            try {
+                tcp = withContext(Dispatchers.IO) {
+                    ServerSocket().apply {
+                        reuseAddress = true
+                        bind(InetSocketAddress(WifiTransport.TCP_PORT))
+                    }
+                }
+                udp = withContext(Dispatchers.IO) {
+                    DatagramSocket(null).apply {
+                        reuseAddress = true
+                        bind(InetSocketAddress(WifiTransport.DISCOVERY_PORT))
+                    }
+                }
+                wifiServerSocket = tcp
+                wifiDiscoverySocket = udp
+                wifiStatus = "دریافت Wi-Fi فعال است؛ جست‌وجوی دستگاه‌ها را در رایانه یا گوشی مقابل بزنید."
+                val discoverySocket = requireNotNull(udp)
+                discoveryJob = launch(Dispatchers.IO) {
+                    val buffer = ByteArray(1500)
+                    while (isActive) {
+                        try {
+                            val request = DatagramPacket(buffer, buffer.size)
+                            discoverySocket.receive(request)
+                            if (WifiTransport.isDiscoveryRequest(request.data, request.length)) {
+                                val name = android.os.Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                                val response = WifiTransport.createDiscoveryResponse(name)
+                                discoverySocket.send(DatagramPacket(
+                                    response, response.size, request.address, request.port
+                                ))
+                            }
+                        } catch (error: SocketException) {
+                            if (isActive) wifiStatus = "جست‌وجوی شبکه متوقف شد: ${error.message}"
+                            break
+                        }
+                    }
+                }
+
+                val server = requireNotNull(tcp)
+                while (isActive) {
+                    val client = withContext(Dispatchers.IO) { server.accept() }
+                    activeWifiSocket = client
+                    try {
+                        if (incomingApproval != null) {
+                            wifiStatus = "یک درخواست دیگر در حال بررسی است؛ اتصال جدید رد شد."
+                            continue
+                        }
+                        incomingDeviceName = "دستگاه Wi-Fi · ${client.inetAddress.hostAddress}"
+                        val approval = CompletableDeferred<Boolean>()
+                        incomingApproval = approval
+                        val approved = try {
+                            withTimeoutOrNull(60_000L) { approval.await() } ?: false
+                        } finally {
+                            incomingApproval = null
+                            incomingDeviceName = null
+                        }
+                        if (!approved) {
+                            wifiStatus = "درخواست دریافت Wi-Fi رد شد یا منقضی شد."
+                            continue
+                        }
+                        wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
+                        withContext(Dispatchers.IO) {
+                            receiveOneFile(client.getInputStream(), client.getOutputStream())
+                        }
+                        wifiStatus = "فایل از طریق Wi-Fi دریافت و صحت آن تأیید شد."
+                    } finally {
+                        activeWifiSocket = null
+                        try { client.close() } catch (_: Exception) { }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (wifiReceiving) wifiStatus = "شروع یا ادامه دریافت Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
+            } finally {
+                discoveryJob?.cancel()
+                try { udp?.close() } catch (_: Exception) { }
+                try { tcp?.close() } catch (_: Exception) { }
+                wifiDiscoverySocket = null
+                wifiServerSocket = null
+                activeWifiSocket = null
+                wifiReceiving = false
+            }
+        }
+    }
+
+    private fun stopWifiReceiving() {
+        wifiReceiving = false
+        try { activeWifiSocket?.close() } catch (_: Exception) { }
+        try { wifiDiscoverySocket?.close() } catch (_: Exception) { }
+        try { wifiServerSocket?.close() } catch (_: Exception) { }
+        wifiReceiveJob?.cancel()
+        wifiReceiveJob = null
+        wifiStatus = "دریافت Wi-Fi متوقف شد."
     }
 
     @SuppressLint("MissingPermission")
@@ -371,6 +629,10 @@ class MainActivity : ComponentActivity() {
                             continue
                         }
 
+                        if (incomingApproval != null) {
+                            status = "یک درخواست دیگر در حال بررسی است؛ اتصال جدید رد شد."
+                            continue
+                        }
                         incomingDeviceName = remote.name?.takeIf { it.isNotBlank() } ?: "دستگاه جفت‌شده"
                         val approval = CompletableDeferred<Boolean>()
                         incomingApproval = approval
@@ -386,7 +648,7 @@ class MainActivity : ComponentActivity() {
                             continue
                         }
                         status = "در حال دریافت و بررسی صحت فایل…"
-                        withContext(Dispatchers.IO) { receiveOneFile(socket) }
+                        withContext(Dispatchers.IO) { receiveOneFile(socket.inputStream, socket.outputStream) }
                     } finally {
                         activeReceiveSocket = null
                         try { socket.close() } catch (_: Exception) { }
@@ -407,8 +669,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun receiveOneFile(socket: BluetoothSocket) {
-        val input = DataInputStream(BufferedInputStream(socket.inputStream))
+    private suspend fun receiveOneFile(inputStream: InputStream, outputStream: OutputStream) {
+        val input = DataInputStream(BufferedInputStream(inputStream))
         val header = TransferProtocol.readHeader(input)
         val availableBytes = StatFs(Environment.getExternalStorageDirectory().absolutePath).availableBytes
         require(availableBytes >= header.fileSize + MINIMUM_FREE_SPACE) {
@@ -456,7 +718,7 @@ class MainActivity : ComponentActivity() {
             check(contentResolver.update(destination, completed, null, null) == 1) {
                 "نهایی‌سازی فایل دریافتی ناموفق بود."
             }
-            val acknowledgement = DataOutputStream(BufferedOutputStream(socket.outputStream))
+            val acknowledgement = DataOutputStream(BufferedOutputStream(outputStream))
             acknowledgement.writeByte(TransferProtocol.ACK_OK)
             acknowledgement.flush()
             withContext(Dispatchers.Main) {
@@ -557,6 +819,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         try { activeSendSocket?.close() } catch (_: Exception) { }
         stopReceiving()
+        stopWifiReceiving()
         super.onDestroy()
     }
 }
@@ -582,13 +845,25 @@ private fun MainScreen(
     onAcceptIncoming: () -> Unit,
     onRejectIncoming: () -> Unit,
     onCheckUpdates: () -> Unit,
-    onInstallUpdate: () -> Unit
+    onInstallUpdate: () -> Unit,
+    wifiDevices: List<WifiPeer>,
+    selectedWifiHost: String,
+    wifiStatus: String,
+    wifiReceiving: Boolean,
+    preferredTransport: String,
+    onDiscoverWifi: () -> Unit,
+    onSelectWifi: (String) -> Unit,
+    onSendWifi: () -> Unit,
+    onWifiReceive: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val panel = Color(0xFF17263D)
     val panelSoft = Color(0xFF1B304B)
     val muted = Color(0xFFA9B9CE)
     val blue = Color(0xFF69B4FF)
     val mint = Color(0xFF79DFC5)
+    val usesWifiByDefault = preferredTransport == "wifi"
+    val defaultReceiving = if (usesWifiByDefault) wifiReceiving else receiving
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
@@ -596,30 +871,9 @@ private fun MainScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Card(
-                    modifier = Modifier.size(54.dp),
-                    shape = RoundedCornerShape(17.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF24518A))
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("S", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                    }
-                }
-                Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                    Text("Swift Share", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                    Text("انتقال مستقیم و امن فایل با بلوتوث", color = muted, style = MaterialTheme.typography.bodySmall)
-                }
-                Card(
-                    shape = RoundedCornerShape(50),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF183C43))
-                ) {
-                    Text(
-                        "BLUETOOTH",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        color = mint,
-                        style = MaterialTheme.typography.labelSmall
-                    )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onOpenSettings) {
+                    Text("تنظیمات  ⚙", color = blue)
                 }
             }
         }
@@ -644,7 +898,11 @@ private fun MainScreen(
                             colors = CardDefaults.cardColors(containerColor = panelSoft)
                         ) {
                             Text(
-                                if (receiving) "در حال دریافت" else "Swift Share",
+                                when {
+                                    wifiReceiving -> "در حال دریافت با Wi-Fi"
+                                    receiving -> "در حال دریافت با Bluetooth"
+                                    else -> "آماده"
+                                },
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 color = if (receiving) mint else blue,
                                 style = MaterialTheme.typography.labelMedium
@@ -669,11 +927,11 @@ private fun MainScreen(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF172D48))
                 ) {
                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("ارسال فایل", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Text("یک دستگاه جفت‌شده را انتخاب کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
+                        Text(if (usesWifiByDefault) "ارسال با Wi-Fi" else "ارسال با Bluetooth", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text(if (usesWifiByDefault) "یک دستگاه در شبکه پیدا و انتخاب کنید." else "یک دستگاه جفت‌شده را انتخاب کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
                         Button(
                             onClick = onSend,
-                            enabled = selectedAddress.isNotBlank(),
+                            enabled = if (usesWifiByDefault) selectedWifiHost.isNotBlank() else selectedAddress.isNotBlank(),
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -681,7 +939,7 @@ private fun MainScreen(
                                 contentColor = Color(0xFF071629)
                             )
                         ) {
-                            Text("انتخاب و ارسال")
+                            Text(if (usesWifiByDefault) "انتخاب و ارسال با Wi-Fi" else "انتخاب و ارسال با Bluetooth")
                         }
                     }
                 }
@@ -691,7 +949,7 @@ private fun MainScreen(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF17343A))
                 ) {
                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("دریافت فایل", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text(if (usesWifiByDefault) "دریافت با Wi-Fi" else "دریافت با Bluetooth", color = Color.White, style = MaterialTheme.typography.titleMedium)
                         Text("دریافت را روشن یا متوقف کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
                         Button(
                             onClick = onReceive,
@@ -702,7 +960,7 @@ private fun MainScreen(
                                 contentColor = Color(0xFF09201D)
                             )
                         ) {
-                            Text(if (receiving) "توقف دریافت" else "شروع دریافت")
+                            Text(if (defaultReceiving) "توقف دریافت" else "شروع دریافت")
                         }
                     }
                 }
@@ -762,6 +1020,76 @@ private fun MainScreen(
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
+                }
+            }
+        }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = panel)
+            ) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("انتقال از طریق Wi-Fi", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                            Text("هر دو دستگاه باید به یک شبکه محلی متصل باشند.", color = muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("Wi-Fi", color = blue, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onDiscoverWifi,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = panelSoft, contentColor = Color.White)
+                        ) { Text("جست‌وجوی دستگاه‌ها") }
+                        Button(
+                            onClick = onWifiReceive,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = mint, contentColor = Color(0xFF09201D))
+                        ) { Text(if (wifiReceiving) "توقف دریافت Wi-Fi" else "آماده دریافت Wi-Fi") }
+                    }
+                    Text(wifiStatus, color = muted, style = MaterialTheme.typography.bodySmall)
+                    if (wifiDevices.isEmpty()) {
+                        Text("برای نمایش دستگاه‌ها، دریافت Wi-Fi را در دستگاه مقصد روشن کنید و جست‌وجو را بزنید.",
+                            color = muted, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        wifiDevices.forEach { peer ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { onSelectWifi(peer.host) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (selectedWifiHost == peer.host) Color(0xFF244A72) else panelSoft
+                                )
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(peer.name, color = Color.White, style = MaterialTheme.typography.titleSmall)
+                                        Text(peer.host, color = muted, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text(if (selectedWifiHost == peer.host) "انتخاب‌شده" else "انتخاب",
+                                        color = if (selectedWifiHost == peer.host) mint else blue,
+                                        style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = onSendWifi,
+                        enabled = selectedWifiHost.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color(0xFF071629))
+                    ) { Text("انتخاب فایل و ارسال با Wi-Fi") }
+                    Text("برای امنیت، فقط به دستگاه‌های آشنا اجازه دریافت بدهید و از شبکه مورد اعتماد استفاده کنید.",
+                        color = muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -842,5 +1170,81 @@ private fun MainScreen(
                 TextButton(onClick = onRejectIncoming) { Text("رد درخواست") }
             }
         )
+    }
+}
+
+
+@androidx.compose.runtime.Composable
+private fun SettingsScreen(
+    preferredTransport: String,
+    version: String,
+    onPreferredChange: (String) -> Unit,
+    onBack: () -> Unit,
+    onCheckUpdates: () -> Unit
+) {
+    val panel = Color(0xFF17263D)
+    val muted = Color(0xFFA9B9CE)
+    val blue = Color(0xFF69B4FF)
+    val mint = Color(0xFF79DFC5)
+
+    Column(
+        Modifier.fillMaxSize().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("بازگشت", color = blue) }
+            Spacer(Modifier.weight(1f))
+            Text("تنظیمات", color = Color.White, style = MaterialTheme.typography.titleLarge)
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = panel)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("روش اتصال پیش‌فرض", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = preferredTransport == "wifi", onClick = { onPreferredChange("wifi") })
+                    Text("Wi-Fi", color = Color.White)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = preferredTransport == "bluetooth", onClick = { onPreferredChange("bluetooth") })
+                    Text("Bluetooth", color = Color.White)
+                }
+                Text("این گزینه فقط روش پیشنهادی را تعیین می‌کند؛ هر دو روش انتقال در صفحه اصلی در دسترس هستند.",
+                    color = muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = panel)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("دریافت و امنیت", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text("هر درخواست ورودی پیش از ذخیره فایل نیاز به تأیید دارد.",
+                    color = mint, style = MaterialTheme.typography.bodyMedium)
+                Text("پورت شبکه محلی: 43820 برای شناسایی دستگاه‌ها و 43821 برای انتقال فایل.",
+                    color = muted, style = MaterialTheme.typography.bodySmall)
+                Text("فایل‌های دریافتی در Downloads/Swift Share ذخیره می‌شوند.",
+                    color = muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = panel)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("درباره و به‌روزرسانی", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text("نسخه $version", color = muted, style = MaterialTheme.typography.bodySmall)
+                Button(
+                    onClick = onCheckUpdates,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color(0xFF071629))
+                ) { Text("بررسی به‌روزرسانی") }
+            }
+        }
     }
 }

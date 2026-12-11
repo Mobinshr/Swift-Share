@@ -1,46 +1,66 @@
 # Swift Share
 
-Fast, verified Bluetooth Classic file transfer between Android and Windows.
+Direct file transfer between Android and Windows over Bluetooth or a shared local Wi-Fi network.
 
-> **Status:** Preview release — v0.2.0
+> **Status:** Preview release — v0.3.0
 
-Swift Share is a two-platform file transfer project:
+## Platforms
+
 - **Android:** Kotlin, Android 10 (API 29) and newer.
 - **Windows:** C# / WPF, x64.
-- **Transport:** Bluetooth Classic RFCOMM with a versioned transfer protocol.
-- **Integrity:** SHA-256 verification before a received file is committed.
-- **Updates:** In-app update check and verified installer download on both platforms.
+- **Transports:** Bluetooth Classic RFCOMM and local-network TCP with automatic UDP device discovery.
+- **Integrity:** SHA-256 is checked while receiving; a file is finalized only after its digest matches.
+- **Updates:** Both apps download versioned release assets and verify SHA-256 before installation.
 
-## Transfer workflow
+## Wi-Fi transfer
+
+Wi-Fi transfer works locally. Internet access is not required, but both devices must be connected to the same Wi-Fi/LAN and the receiving app must have Wi-Fi receiving enabled.
+
+1. Connect the phone and PC to the same private Wi-Fi network.
+2. On the receiving device, open Swift Share and select **Start Wi-Fi receiving**.
+3. On the sending device, select **Search for devices**.
+4. Select the destination device, choose a file, and send it.
+5. The receiving device asks for approval before it accepts the file.
+
+The apps discover receivers with UDP broadcast on port **43820** and transfer file data over TCP port **43821**. Received files are saved in `Downloads/Swift Share`.
+
+On Windows, allow Swift Share through Windows Defender Firewall on **Private networks** when prompted. Guest networks, client/AP isolation, VPN routing, or firewall rules may prevent discovery or connection. If automatic discovery does not work, first check that both devices are on the same local network and that ports 43820/UDP and 43821/TCP are not blocked.
+
+### Wi-Fi security note
+
+Wi-Fi transfer currently uses the local network's TCP connection; the file stream is **not end-to-end encrypted by Swift Share**. Incoming requests require user approval and file integrity is checked with SHA-256, but SHA-256 does not provide confidentiality or authenticate the sender. Use Wi-Fi transfer only on a trusted private network. Do not send sensitive files over public or untrusted Wi-Fi. Bluetooth Classic continues to use authenticated/encrypted Bluetooth connections.
+
+## Bluetooth transfer
 
 1. Pair the phone and PC in their operating-system Bluetooth settings.
-2. Open Swift Share on the receiving device and enable receiving.
-3. Approve the incoming connection on the receiving device.
-4. Select the paired device on the sender and choose a file.
+2. Enable Bluetooth receiving on the destination device.
+3. Approve the incoming request.
+4. Select the paired device on the sender, choose a file, and send it.
 
-Received files are saved in `Downloads/Swift Share`. Keep the receiving app open while waiting for a file. Each transfer uses one RFCOMM connection.
+Bluetooth uses Classic RFCOMM (not Bluetooth LE). Android only accepts paired Bluetooth devices. Windows outgoing connections request Bluetooth authentication and encryption.
 
-## Security and reliability
+## Transfer integrity and reliability
 
-- Android uses a secure RFCOMM socket and rejects connections from devices that are not paired.
-- The receiver asks the user to approve every incoming connection.
-- Windows outgoing connections require Bluetooth authentication and encryption.
-- The sender and receiver both calculate SHA-256. The receiver only finalizes the file if the digest matches.
+- The shared version-2 file frame includes the filename, file size, SHA-256 digest, and payload.
+- Sender and receiver validate the complete payload; the receiver only finalizes the file after the digest matches.
 - Partial files are removed after interruption or integrity failure.
-- The receiver checks available storage before writing.
-- Stopping receive mode closes the listening socket and any active connection.
-- The Android sender stages a selected URI into a temporary file once, so content providers that cannot be reopened are supported.
+- Filenames are sanitized; sender-provided paths are never used as destination paths.
+- The receiver checks available disk space before writing.
+- The sender waits for an acknowledgement after the destination has committed the verified file.
+- Each connection transfers one file. Multi-file queues and background receiving are not included.
 
-Bluetooth pairing is the device trust boundary. Only pair devices you trust; unpair a device to revoke access.
+## Settings and interface
+
+Both apps include a separate Settings screen/window and a saved preferred transport setting. The home screen focuses on Bluetooth/Wi-Fi send and receive actions, device discovery, and transfer status.
 
 ## In-app updates
 
-Both apps check GitHub Releases for `swift-share-update.json`, download the platform installer, and verify the published SHA-256 digest before installation.
+Both apps check GitHub Releases for `swift-share-update.json`, download the platform installer, and verify its published SHA-256 digest before installation.
 
-- **Android:** The user confirms the package installation through Android's system installer. Android may require enabling "Install unknown apps" for Swift Share.
-- **Windows:** The downloaded EXE is verified first. A helper process waits for Swift Share to close, replaces the running executable, keeps a rollback copy during startup, and launches the updated app.
-- **Performance:** Transfer progress is published to the interface at most about 8 times per second on both platforms, instead of dispatching a UI update for every 64 KB block. File transfer and SHA-256 verification continue for every block.
-- **Both platforms:** Installer downloads stop after 15 minutes total or 3 minutes without receiving data. Interrupted partial files are removed, and the in-app retry starts a fresh verified download.
+- **Android:** The user confirms package installation through Android's system installer. Android may require enabling "Install unknown apps" for Swift Share.
+- **Windows:** The downloaded EXE is verified before it is staged beside the application. The updater keeps a rollback copy during startup and writes diagnostic information to `%LOCALAPPDATA%\\Swift Share\\update.log`.
+- **Performance:** Transfer progress is throttled to reduce UI-thread overhead while hashing and file transfer continue for every block.
+- **Both platforms:** Installer downloads stop after 15 minutes total or 3 minutes without receiving data. Interrupted partial downloads are removed before retry.
 
 Updates are available only for releases that include the update manifest asset.
 
@@ -59,16 +79,18 @@ Never commit the keystore or its passwords to this public repository, put them i
 - After both platform jobs pass, the workflow reads the version from the root `VERSION` file, creates the matching `vX.Y.Z` tag automatically, builds and verifies the permanently signed Android APK, and publishes the Windows x64 executable plus the Android APK and `swift-share-update.json` manifest.
 - If that version has already been released with all required assets, the workflow skips publishing instead of creating a duplicate release.
 - If a tag was created but publishing did not finish, rerunning the same successful main workflow can reuse that tag and complete the missing release assets.
-- To prepare the next release, update only the root `VERSION` file to the next semantic version (for example, `0.2.1`) and merge the change to `main`. Do not create tags manually.
+- To prepare the next release, update only the root `VERSION` file to the next semantic version and merge the change to `main`. Do not create tags manually.
 
-Releases are published as GitHub prereleases until the app has completed real-device compatibility testing.
+Releases remain GitHub prereleases until real-device compatibility testing is complete.
 
-## Compatibility notes
+## Compatibility
 
 - Android minimum version: Android 10 (API 29).
-- Windows package: self-contained x64 executable. Windows Bluetooth adapter and driver support are required.
-- Both devices must run protocol v2 (Swift Share v0.2.0+) to transfer files.
-- Wi-Fi transfer, background receiving, and multi-file queues are not included.
+- Windows package: self-contained x64 executable.
+- Bluetooth requires a supported Bluetooth adapter and driver on Windows.
+- Wi-Fi requires both devices to be on the same reachable local network.
+- Wi-Fi discovery: UDP 43820. Wi-Fi file transfer: TCP 43821.
+- Bluetooth protocol v2 is compatible with v0.2.0 and newer. Wi-Fi transfer and discovery are included starting with v0.3.0.
 
 ## License
 

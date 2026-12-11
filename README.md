@@ -2,12 +2,12 @@
 
 Direct file transfer between Android and Windows over Bluetooth or a shared local Wi-Fi network.
 
-> **Status:** Preview release — v0.3.0
+> **Status:** Preview release — v0.3.4
 
 ## Platforms
 
 - **Android:** Kotlin, Android 10 (API 29) and newer.
-- **Windows:** C# / WPF, x64.
+- **Windows:** C# / WPF, x64. The recommended download is the per-user Setup installer; a self-contained portable executable remains available.
 - **Transports:** Bluetooth Classic RFCOMM and local-network TCP with automatic UDP device discovery.
 - **Integrity:** SHA-256 is checked while receiving; a file is finalized only after its digest matches.
 - **Updates:** Both apps download versioned release assets and verify SHA-256 before installation.
@@ -58,7 +58,9 @@ Both apps include a separate Settings screen/window and a saved preferred transp
 Both apps check GitHub Releases for `swift-share-update.json`, download the platform installer, and verify its published SHA-256 digest before installation.
 
 - **Android:** The user confirms package installation through Android's system installer. Android may require enabling "Install unknown apps" for Swift Share.
-- **Windows:** The downloaded EXE is verified before it is staged beside the application. The updater keeps a rollback copy during startup and writes diagnostic information to `%LOCALAPPDATA%\\Swift Share\\update.log`.
+- **Windows installed edition:** The downloaded Setup installer is SHA-256 verified, then a separate helper waits for the app to close and runs a silent per-user update. The installer updates `%LOCALAPPDATA%\\Programs\\Swift Share`; a previous executable is kept for rollback and diagnostics are written to `%LOCALAPPDATA%\\Swift Share\\update.log`.
+- **Windows portable edition:** The standalone EXE runs without installation. From Settings, it can migrate to the standard installed edition; the old portable download remains available as a separate choice.
+- The legacy `windows` manifest field remains a portable executable so versions before v0.3.4 can safely update to v0.3.4. Newer versions use `windowsInstaller` for setup-based updates.
 - **Performance:** Transfer progress is throttled to reduce UI-thread overhead while hashing and file transfer continue for every block.
 - **Both platforms:** Installer downloads stop after 15 minutes total or 3 minutes without receiving data. Interrupted partial downloads are removed before retry.
 
@@ -86,7 +88,8 @@ Releases remain GitHub prereleases until real-device compatibility testing is co
 ## Compatibility
 
 - Android minimum version: Android 10 (API 29).
-- Windows package: self-contained x64 executable.
+- Windows recommended package: per-user Setup installer (self-contained, no separate .NET runtime, no administrator rights required).
+- Windows portable package: self-contained x64 executable; no Start menu registration.
 - Bluetooth requires a supported Bluetooth adapter and driver on Windows.
 - Wi-Fi requires both devices to be on the same reachable local network.
 - Wi-Fi discovery: UDP 43820. Wi-Fi file transfer: TCP 43821.

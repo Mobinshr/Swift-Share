@@ -40,6 +40,24 @@ public sealed class TransferProtocolTests
     }
 
     [Fact]
+    public void WindowsInstallerUpdaterRunsSetupSilentlyAndChecksInstallMarker()
+    {
+        var script = UpdateManager.BuildWindowsInstallerUpdaterScript(
+            321,
+            @"C:\Users\O'Brien\AppData\Local\Swift Share\Updates\SwiftShare-Setup.exe",
+            @"C:\Users\O'Brien\AppData\Local\Programs\Swift Share\SwiftShare.exe",
+            @"D:\Portable\SwiftShare.exe",
+            @"C:\Users\O'Brien\AppData\Local\Swift Share\update.log");
+
+        Assert.Contains("/VERYSILENT", script);
+        Assert.Contains("/SUPPRESSMSGBOXES", script);
+        Assert.Contains(".swiftshare-installed", script);
+        Assert.Contains("Start-Sleep -Seconds 5", script);
+        Assert.Contains("Rollback or restart failed", script);
+        Assert.Contains("O''Brien", script);
+    }
+
+    [Fact]
     public void TransferProgressIsThrottledButAlwaysReportsCompletion()
     {
         var received = new List<double>();

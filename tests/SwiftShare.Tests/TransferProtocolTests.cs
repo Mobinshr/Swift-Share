@@ -228,7 +228,7 @@ public sealed class TransferProtocolTests
     [Fact]
     public void WindowsLatestStableReleaseSelectsOnlyVersionedSetupUsingGitHubDigest()
     {
-        using var release = JsonDocument.Parse($"""
+        using var release = JsonDocument.Parse($$"""
             {
               "tag_name": "v1.0.3",
               "draft": false,
@@ -276,7 +276,7 @@ public sealed class TransferProtocolTests
     [InlineData(false, true)]
     public void WindowsLatestUpdaterIgnoresDraftAndPrerelease(bool draft, bool prerelease)
     {
-        using var release = JsonDocument.Parse($"""
+        using var release = JsonDocument.Parse($$"""
             {
               "tag_name": "v1.0.3",
               "draft": {{draft.ToString().ToLowerInvariant()}},
@@ -317,7 +317,7 @@ public sealed class TransferProtocolTests
     [Fact]
     public void WindowsPortableVersionCanMigrateThroughLatestReleaseSetup()
     {
-        using var release = JsonDocument.Parse($"""
+        using var release = JsonDocument.Parse($$"""
             {
               "tag_name": "v1.0.3",
               "draft": false,

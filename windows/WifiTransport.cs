@@ -19,7 +19,8 @@ internal static class WifiTransport
 
     internal static byte[] CreateDiscoveryResponse(string deviceName)
     {
-        var safeName = Convert.ToBase64String(Encoding.UTF8.GetBytes(deviceName));
+        var safeName = Convert.ToBase64String(Encoding.UTF8.GetBytes(deviceName))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
         return Encoding.UTF8.GetBytes($"{ResponsePrefix}|{TcpPort}|{safeName}");
     }
 
@@ -37,7 +38,9 @@ internal static class WifiTransport
 
         try
         {
-            var name = Encoding.UTF8.GetString(Convert.FromBase64String(fields[2]));
+            var normalized = fields[2].Replace('-', '+').Replace('_', '/');
+            normalized += new string('=', (4 - normalized.Length % 4) % 4);
+            var name = Encoding.UTF8.GetString(Convert.FromBase64String(normalized));
             if (string.IsNullOrWhiteSpace(name)) name = "Swift Share";
             peer = new WifiPeer(name[..Math.Min(name.Length, 80)], address, port);
             return true;

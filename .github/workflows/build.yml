@@ -151,8 +151,7 @@ jobs:
           # If the release already has every expected asset, this commit has nothing to publish.
           EXISTING_ASSETS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null || true)"
           if printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$APK_NAME" \
-             && printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$SETUP_NAME" \
-             && printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "swift-share-update.json"; then
+             && printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$SETUP_NAME"; then
             echo "Release $TAG already contains all required assets."
             echo "should_release=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -284,7 +283,7 @@ jobs:
           retention-days: 14
 
   release:
-    name: Publish stable release and compatibility manifest
+    name: Publish stable release
     if: needs.prepare-release.outputs.should_release == 'true'
     needs: [android-release, windows, prepare-release]
     runs-on: ubuntu-latest
@@ -301,49 +300,23 @@ jobs:
         with:
           name: swift-share-windows-installer
           path: artifacts/installer
-      - name: Prepare unified release assets and legacy compatibility manifest
+      - name: Prepare versioned release assets (APK and Windows Setup only)
         shell: bash
         env:
           APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
-          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
         run: |
           set -euo pipefail
           VERSION="$APP_VERSION"
-          TAG="$RELEASE_TAG"
           APK_NAME="Swift-Share-v$VERSION.apk"
           SETUP_NAME="Swift-Share-v$VERSION-win-x64-Setup.exe"
           mkdir -p release-assets
           cp artifacts/android/app-release.apk "release-assets/$APK_NAME"
           cp "artifacts/installer/$SETUP_NAME" "release-assets/$SETUP_NAME"
-          APK_SHA="$(sha256sum "release-assets/$APK_NAME" | cut -d ' ' -f 1)"
-          SETUP_SHA="$(sha256sum "release-assets/$SETUP_NAME" | cut -d ' ' -f 1)"
-          APK_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK_NAME"
-          SETUP_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$SETUP_NAME"
-          jq -n \
-            --arg version "$VERSION" \
-            --arg notes "Unified stable-release updates for Android and Windows with SHA-256 verification; Windows is distributed only as the standard per-user Setup installer." \
-            --arg apkName "$APK_NAME" --arg apkUrl "$APK_URL" --arg apkSha "$APK_SHA" \
-            --arg setupName "$SETUP_NAME" --arg setupUrl "$SETUP_URL" --arg setupSha "$SETUP_SHA" \
-            '{
-              version: $version,
-              notes: $notes,
-              android: {assetName: $apkName, url: $apkUrl, sha256: $apkSha},
-              windowsInstaller: {assetName: $setupName, url: $setupUrl, sha256: $setupSha}
-            }' > release-assets/swift-share-update.json
-          test -s release-assets/swift-share-update.json
-          jq -e \
-            --arg version "$VERSION" \
-            --arg setupName "$SETUP_NAME" \
-            --arg setupUrl "$SETUP_URL" \
-            --arg setupSha "$SETUP_SHA" \
-            '(.version == $version)
-             and (.windowsInstaller.assetName == $setupName)
-             and (.windowsInstaller.url == $setupUrl)
-             and (.windowsInstaller.sha256 == $setupSha)
-             and (.windowsInstaller.sha256 | test("^[0-9a-f]{64}$"))
-             and (.android.sha256 | test("^[0-9a-f]{64}$"))
-             and ((keys | sort) == ["android","notes","version","windowsInstaller"])' \
-            release-assets/swift-share-update.json >/dev/null
+          test -s "release-assets/$APK_NAME"
+          test -s "release-assets/$SETUP_NAME"
+          [[ "$(find release-assets -maxdepth 1 -type f | wc -l)" -eq 2 ]]
+          sha256sum "release-assets/$APK_NAME" "release-assets/$SETUP_NAME"
+
       - name: Publish stable GitHub release
         uses: softprops/action-gh-release@v2
         with:
@@ -363,8 +336,9 @@ jobs:
 
             ## Changes
             - Unified Android and Windows in-app update checks around the latest stable GitHub Release.
-            - SHA-256 verification is required before either platform installs an update.
-            - Windows releases now contain only the standard per-user Setup installer.
+            - Both apps read update metadata directly from the latest stable GitHub Release and verify the GitHub-provided SHA-256 digest.
+            - No separate JSON update manifest is generated or published.
+            - Windows releases contain only the standard per-user Setup installer.
 
             ## Included
             - Android 10+ APK, signed with the shared permanent signing key.

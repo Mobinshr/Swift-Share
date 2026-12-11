@@ -35,4 +35,11 @@
     <sys:String x:Key="SelectDeviceHint">یک دستگاه را انتخاب کنید یا دریافت را فعال کنید.</sys:String>
     <sys:String x:Key="UpdateProgram">به‌روزرسانی برنامه</sys:String>
     <sys:String x:Key="CheckUpdates">بررسی به‌روزرسانی</sys:String>
+    <sys:String x:Key="UpdateProgram">به‌روزرسانی</sys:String>
+    <sys:String x:Key="NearbyDevicesTitle">دستگاه‌های حاضر در اطراف</sys:String>
+    <sys:String x:Key="PairFirstHint">برای ارسال، ابتدا Pair کنید</sys:String>
+    <sys:String x:Key="PreviouslyPairedTitle">دستگاه‌های قبلاً جفت‌شده</sys:String>
+    <sys:String x:Key="PairedLabel">جفت‌شده</sys:String>
+    <sys:String x:Key="NoNearbyDevices">دستگاه بلوتوثی تازه‌ای پیدا نشد. بلوتوث دستگاه مقابل را روشن و آن را قابل‌شناسایی کنید.</sys:String>
+    <sys:String x:Key="TransferSecurityFooter">درخواست‌های ورودی باید تأیید شوند؛ انتقال Wi-Fi را فقط در شبکه خصوصی و مورد اعتماد انجام دهید.</sys:String>
 </ResourceDictionary>

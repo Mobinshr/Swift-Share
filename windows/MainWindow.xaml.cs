@@ -266,7 +266,7 @@ public partial class MainWindow : Window
                 : Visibility.Collapsed;
             WifiStatusText.Text = found.Count == 0
                 ? AppLocalization.T("دستگاهی پیدا نشد؛ دریافت Wi-Fi را در دستگاه مقصد روشن کنید و هر دو را به یک شبکه وصل کنید.", "No device found. Enable Wi-Fi receiving on the destination and connect both devices to the same network.")
-                : found.Count + " دستگاه در شبکه پیدا شد.";
+                : found.Count + AppLocalization.T(" دستگاه در شبکه پیدا شد.", " device(s) found on the network.");
         }
         catch (Exception error)
         {

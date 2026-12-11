@@ -105,7 +105,7 @@ jobs:
           $sourceDir = (Resolve-Path 'artifacts/windows').Path
           $outputDir = Join-Path $PWD 'artifacts/installer'
           New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
-          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\\ISCC.exe'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path $iscc)) {
             choco install innosetup --yes --no-progress
           }

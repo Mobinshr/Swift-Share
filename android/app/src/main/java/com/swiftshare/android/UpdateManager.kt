@@ -4,6 +4,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import android.content.Context
+import android.os.Build
 import android.os.SystemClock
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -19,9 +22,119 @@ internal data class AppUpdate(
     val sha256: String
 )
 
+internal data class UpdateReleaseAsset(
+    val name: String,
+    val downloadUrl: String,
+    val digest: String
+)
+
+internal data class UpdateReleaseMetadata(
+    val version: String,
+    val tagName: String,
+    val packageName: String,
+    val versionCode: Long,
+    val body: String,
+    val draft: Boolean,
+    val prerelease: Boolean,
+    val assets: List<UpdateReleaseAsset>
+)
+
+internal fun selectAndroidUpdate(
+    release: UpdateReleaseMetadata,
+    currentVersion: String,
+    currentVersionCode: Long,
+    installedPackageName: String
+): AppUpdate? {
+    if (release.draft || release.prerelease) return null
+
+    if (release.packageName != installedPackageName) {
+        throw SecurityException("این به‌روزرسانی برای این برنامه ساخته نشده است.")
+    }
+
+    if (!release.version.matches(Regex("""\d+\.\d+\.\d+""")) ||
+        release.tagName != "v${release.version}") {
+        throw IOException("اطلاعات نسخهٔ انتشار معتبر نیست.")
+    }
+    if (release.versionCode <= 0) {
+        throw IOException("کد نسخهٔ انتشار معتبر نیست.")
+    }
+    if (!isNewerVersion(release.version, currentVersion) ||
+        release.versionCode <= currentVersionCode) {
+        return null
+    }
+
+    val expectedAssetName = "Swift-Share-v${release.version}.apk"
+    val asset = release.assets.firstOrNull { it.name == expectedAssetName }
+        ?: throw IOException("فایل APK نسخهٔ جدید در انتشار پیدا نشد.")
+
+    if (!asset.downloadUrl.startsWith(
+            "https://github.com/Mobinshr/Swift-Share/releases/download/",
+            ignoreCase = true
+        )) {
+        throw SecurityException("نشانی فایل به‌روزرسانی معتبر نیست.")
+    }
+
+    val sha256 = asset.digest.removePrefix("sha256:").lowercase()
+    if (!sha256.matches(Regex("[a-f0-9]{64}"))) {
+        throw IOException("شناسهٔ صحت فایل APK در اطلاعات انتشار معتبر نیست.")
+    }
+
+    return AppUpdate(
+        version = release.version,
+        notes = extractReleaseNotes(release.body),
+        downloadUrl = asset.downloadUrl,
+        sha256 = sha256
+    )
+}
+
+internal fun isNewerVersion(remote: String, local: String): Boolean {
+    fun parts(value: String): List<Int> =
+        Regex("""\d+""").findAll(value).mapNotNull { it.value.toIntOrNull() }.toList()
+    val left = parts(remote)
+    val right = parts(local)
+    if (left.isEmpty() || right.isEmpty()) return false
+    for (index in 0 until maxOf(left.size, right.size)) {
+        val a = left.getOrElse(index) { 0 }
+        val b = right.getOrElse(index) { 0 }
+        if (a != b) return a > b
+    }
+    return false
+}
+
+internal fun extractReleaseNotes(body: String): String {
+    val lines = body.lineSequence().toList()
+    val changesHeaderIndex = lines.indexOfFirst { line ->
+        line.trim().matches(
+            Regex("""#{1,6}\s*(?:تغییرات|changes|what's changed)\s*""", RegexOption.IGNORE_CASE)
+        )
+    }
+    if (changesHeaderIndex >= 0) {
+        val changes = lines.drop(changesHeaderIndex + 1)
+            .takeWhile { !it.trim().startsWith("#") }
+            .joinToString("\n")
+            .trim()
+        if (changes.isNotBlank()) return changes
+    }
+
+    return lines.map { it.trim() }
+        .filter { line ->
+            line.isNotBlank() &&
+                !line.startsWith("#") &&
+                !line.startsWith("App version:", ignoreCase = true) &&
+                !line.startsWith("Package:", ignoreCase = true) &&
+                !line.startsWith("Version code:", ignoreCase = true) &&
+                !line.startsWith("Minimum Android:", ignoreCase = true) &&
+                !line.startsWith("Release tag:", ignoreCase = true) &&
+                !line.startsWith("APK file:", ignoreCase = true) &&
+                !line.startsWith("Commit:", ignoreCase = true)
+        }
+        .joinToString("\n")
+        .ifBlank { "بهبود عملکرد و رفع اشکال‌های برنامه." }
+}
+
 internal object UpdateManager {
     private const val RELEASES_API =
-        "https://api.github.com/repos/Mobinshr/Swift-Share/releases?per_page=20"
+        "https://api.github.com/repos/Mobinshr/Swift-Share/releases/latest"
     private const val USER_AGENT = "Swift-Share-Android-Updater"
     private const val MAX_APK_BYTES = 300L * 1024L * 1024L
 
@@ -47,36 +160,66 @@ internal object UpdateManager {
         return SocketTimeoutException(message).apply { initCause(cause) }
     }
 
-    fun checkForUpdate(currentVersion: String): AppUpdate? {
-        val releases = JSONArray(readUrl(RELEASES_API))
-        for (index in 0 until releases.length()) {
-            val release = releases.getJSONObject(index)
-            if (release.optBoolean("draft", false)) continue
-            val assets = release.optJSONArray("assets") ?: continue
-            val manifestAsset = (0 until assets.length())
-                .map { assets.getJSONObject(it) }
-                .firstOrNull { it.optString("name") == "swift-share-update.json" } ?: continue
+    fun checkForUpdate(currentVersion: String, context: Context): AppUpdate? {
+        val release = JSONObject(readUrl(RELEASES_API))
+        val body = release.optString("body")
+        val version = capture(
+            body,
+            Regex("""(?m)^\s*(?:[-*]\s*)?(?:\*\*)?App version:(?:\*\*)?\s*(\S+)\s*$""")
+        ) ?: throw IOException("شمارهٔ نسخه در اطلاعات انتشار پیدا نشد")
+        val packageName = capture(
+            body,
+            Regex("""(?m)^\s*(?:[-*]\s*)?(?:\*\*)?Package:(?:\*\*)?\s*(\S+)\s*$""")
+        ) ?: throw IOException("شناسهٔ برنامه در اطلاعات انتشار پیدا نشد")
+        val versionCode = capture(
+            body,
+            Regex("""(?m)^\s*(?:[-*]\s*)?(?:\*\*)?Version code:(?:\*\*)?\s*(\d+)\s*$""")
+        )?.toLongOrNull() ?: throw IOException("کد نسخه در اطلاعات انتشار پیدا نشد")
 
-            val manifest = JSONObject(readUrl(manifestAsset.getString("browser_download_url")))
-            val version = manifest.optString("version")
-            if (!isNewerVersion(version, currentVersion)) return null
+        val tagName = release.optString("tag_name")
+        if (tagName != "v$version") {
+            throw IOException("برچسب انتشار با شماره نسخه هماهنگ نیست.")
+        }
 
-            val android = manifest.optJSONObject("android") ?: continue
-            val downloadUrl = android.optString("url")
-            val sha256 = android.optString("sha256").lowercase()
-            require(downloadUrl.startsWith("https://github.com/Mobinshr/Swift-Share/releases/download/")) {
-                "نشانی فایل به‌روزرسانی معتبر نیست."
-            }
-            require(sha256.matches(Regex("[a-f0-9]{64}"))) { "شناسه صحت فایل معتبر نیست." }
-            return AppUpdate(
-                version = version,
-                notes = manifest.optString("notes", "بهبودهای پایداری و انتقال فایل"),
-                downloadUrl = downloadUrl,
-                sha256 = sha256
+        val assets = release.optJSONArray("assets")
+            ?: throw IOException("فهرست فایل‌های انتشار موجود نیست.")
+        val releaseAssets = (0 until assets.length()).mapNotNull { index ->
+            val item = assets.optJSONObject(index) ?: return@mapNotNull null
+            UpdateReleaseAsset(
+                name = item.optString("name"),
+                downloadUrl = item.optString("browser_download_url"),
+                digest = item.optString("digest")
             )
         }
-        return null
+
+        @Suppress("DEPRECATION")
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+        val installedVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            installed.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            installed.versionCode.toLong()
+        }
+
+        return selectAndroidUpdate(
+            release = UpdateReleaseMetadata(
+                version = version,
+                tagName = tagName,
+                packageName = packageName,
+                versionCode = versionCode,
+                body = body,
+                draft = release.optBoolean("draft", false),
+                prerelease = release.optBoolean("prerelease", false),
+                assets = releaseAssets
+            ),
+            currentVersion = currentVersion,
+            currentVersionCode = installedVersionCode,
+            installedPackageName = context.packageName
+        )
     }
+
+    private fun capture(source: String, pattern: Regex): String? =
+        pattern.find(source)?.groupValues?.getOrNull(1)
 
     fun downloadVerified(update: AppUpdate, destination: File, onProgress: (Float) -> Unit): File {
         destination.parentFile?.mkdirs()
@@ -182,17 +325,4 @@ internal object UpdateManager {
         }
     }
 
-    private fun isNewerVersion(remote: String, local: String): Boolean {
-        fun parts(value: String): List<Int> =
-            Regex("\\d+").findAll(value).mapNotNull { it.value.toIntOrNull() }.toList()
-        val left = parts(remote)
-        val right = parts(local)
-        if (left.isEmpty() || right.isEmpty()) return false
-        for (index in 0 until maxOf(left.size, right.size)) {
-            val a = left.getOrElse(index) { 0 }
-            val b = right.getOrElse(index) { 0 }
-            if (a != b) return a > b
-        }
-        return false
-    }
 }

@@ -1,0 +1,38 @@
+ <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <sys:String x:Key="AppName" xmlns:sys="clr-namespace:System;assembly=mscorlib">Swift Share</sys:String>
+    <sys:String x:Key="WorkspaceLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">فضای کاری</sys:String>
+    <sys:String x:Key="DashboardLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">◈   داشبورد</sys:String>
+    <sys:String x:Key="SendNavLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">⇧   ارسال فایل</sys:String>
+    <sys:String x:Key="ReceiveNavLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">⇩   دریافت فایل</sys:String>
+    <sys:String x:Key="SettingsNavLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">⚙   تنظیمات</sys:String>
+    <sys:String x:Key="ConnectionLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">اتصال</sys:String>
+    <sys:String x:Key="BluetoothLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">Bluetooth Classic</sys:String>
+    <sys:String x:Key="CheckingLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">در حال بررسی…</sys:String>
+    <sys:String x:Key="PlatformsLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">Android 10+  ·  Windows 10+</sys:String>
+    <sys:String x:Key="MainHeading" xmlns:sys="clr-namespace:System;assembly=mscorlib">ارسال و دریافت فایل</sys:String>
+    <sys:String x:Key="BluetoothConnected" xmlns:sys="clr-namespace:System;assembly=mscorlib">●   اتصال بلوتوث</sys:String>
+    <sys:String x:Key="SendTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">ارسال فایل</sys:String>
+    <sys:String x:Key="SendDescription" xmlns:sys="clr-namespace:System;assembly=mscorlib">یک دستگاه جفت‌شده را انتخاب کنید و فایل موردنظر را بفرستید.</sys:String>
+    <sys:String x:Key="SendButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">انتخاب فایل و ارسال</sys:String>
+    <sys:String x:Key="ReceiveTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">دریافت فایل</sys:String>
+    <sys:String x:Key="ReceiveDescription" xmlns:sys="clr-namespace:System;assembly=mscorlib">حالت دریافت را فعال کنید و درخواست دستگاه مقابل را تأیید کنید.</sys:String>
+    <sys:String x:Key="ReceiveStartButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">شروع دریافت</sys:String>
+    <sys:String x:Key="PairedDevicesTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">دستگاه‌های جفت‌شده</sys:String>
+    <sys:String x:Key="PairedDevicesDescription" xmlns:sys="clr-namespace:System;assembly=mscorlib">گوشی و رایانه باید از قبل در تنظیمات بلوتوث Pair شده باشند.</sys:String>
+    <sys:String x:Key="RefreshDevicesButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">تازه‌سازی دستگاه‌ها</sys:String>
+    <sys:String x:Key="NoPairedDevices" xmlns:sys="clr-namespace:System;assembly=mscorlib">هنوز دستگاه جفت‌شده‌ای پیدا نشده است.</sys:String>
+    <sys:String x:Key="TransferStatusTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">وضعیت انتقال</sys:String>
+    <sys:String x:Key="InitialTransferStatus" xmlns:sys="clr-namespace:System;assembly=mscorlib">برای شروع، یک دستگاه جفت‌شده را انتخاب کنید.</sys:String>
+    <sys:String x:Key="ReceiveFolderHint" xmlns:sys="clr-namespace:System;assembly=mscorlib">فایل‌های دریافتی در پوشهٔ انتخاب‌شده ذخیره می‌شوند.</sys:String>
+    <sys:String x:Key="UpdateTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">به‌روزرسانی برنامه</sys:String>
+    <sys:String x:Key="UpdateDescription" xmlns:sys="clr-namespace:System;assembly=mscorlib">برای بررسی و نصب نسخهٔ جدید، دکمهٔ زیر را انتخاب کنید.</sys:String>
+    <sys:String x:Key="UpdateButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">بررسی به‌روزرسانی</sys:String>
+    <sys:String x:Key="SettingsTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">تنظیمات</sys:String>
+    <sys:String x:Key="LanguageLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">زبان برنامه</sys:String>
+    <sys:String x:Key="AutoUpdatesLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">بررسی خودکار به‌روزرسانی هنگام اجرا</sys:String>
+    <sys:String x:Key="SaveFolderLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">محل ذخیرهٔ فایل‌های دریافتی</sys:String>
+    <sys:String x:Key="BrowseButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">انتخاب پوشه</sys:String>
+    <sys:String x:Key="SaveSettingsButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">ذخیرهٔ تنظیمات</sys:String>
+    <sys:String x:Key="CancelButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">انصراف</sys:String>
+</ResourceDictionary>

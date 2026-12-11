@@ -2,7 +2,7 @@
 
 Direct file transfer between Android and Windows over Bluetooth or a shared local Wi-Fi network.
 
-> **Status:** Stable release — v1.0.0
+> **Status:** Stable release — v1.0.1
 
 ## Platforms
 

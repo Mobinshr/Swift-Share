@@ -64,7 +64,7 @@ internal fun selectAndroidUpdate(
     }
 
     val declaredApkName = Regex(
-        """(?m)^\s*(?:[-*]\s*)?(?:\\*\\*)?APK file:(?:\\*\\*)?\s*(\\S+\\.apk)\s*$""",
+        """(?m)^\s*(?:[-*]\s*)?(?:\*\*)?APK file:(?:\*\*)?\s*(\S+\.apk)\s*$""",
         RegexOption.IGNORE_CASE
     ).find(release.body)?.groupValues?.getOrNull(1)
         ?: throw IOException("نام فایل APK در اطلاعات انتشار مشخص نیست.")

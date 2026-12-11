@@ -64,7 +64,7 @@ internal fun selectAndroidUpdate(
     }
 
     val declaredApkName = Regex(
-        """(?m)^\\s*(?:[-*]\\s*)?(?:\\*\\*)?APK file:(?:\\*\\*)?\\s*(\\S+\\.apk)\\s*$""",
+        """(?m)^\s*(?:[-*]\s*)?(?:\\*\\*)?APK file:(?:\\*\\*)?\s*(\\S+\\.apk)\s*$""",
         RegexOption.IGNORE_CASE
     ).find(release.body)?.groupValues?.getOrNull(1)
         ?: throw IOException("نام فایل APK در اطلاعات انتشار مشخص نیست.")
@@ -114,13 +114,13 @@ internal fun extractReleaseNotes(body: String): String {
     val lines = body.lineSequence().toList()
     val changesHeaderIndex = lines.indexOfFirst { line ->
         line.trim().matches(
-            Regex("""#{1,6}\\s*(?:تغییرات|changes|what's changed)\\s*""", RegexOption.IGNORE_CASE)
+            Regex("""#{1,6}\s*(?:تغییرات|changes|what's changed)\s*""", RegexOption.IGNORE_CASE)
         )
     }
     if (changesHeaderIndex >= 0) {
         val changes = lines.drop(changesHeaderIndex + 1)
             .takeWhile { !it.trim().startsWith("#") }
-            .joinToString("\\n")
+            .joinToString("\n")
             .trim()
         if (changes.isNotBlank()) return changes
     }
@@ -138,7 +138,7 @@ internal fun extractReleaseNotes(body: String): String {
                 !line.removePrefix("- ").removePrefix("* ").startsWith("Windows Setup file:", ignoreCase = true) &&
                 !line.removePrefix("- ").removePrefix("* ").startsWith("Commit:", ignoreCase = true)
         }
-        .joinToString("\\n")
+        .joinToString("\n")
         .ifBlank { "بهبود عملکرد و رفع اشکال‌های برنامه." }
 }
 

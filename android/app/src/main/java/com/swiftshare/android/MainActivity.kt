@@ -180,12 +180,15 @@ class MainActivity : ComponentActivity() {
                         SettingsScreen(
                             preferredTransport = preferredTransport,
                             version = BuildConfig.VERSION_NAME,
+                            updateStatus = updateStatus,
+                            updateBusy = updateBusy,
+                            retryAvailable = updateRetryAvailable,
+                            updateProgress = updateProgress,
+                            hasDownloadedUpdate = downloadedApk?.exists() == true,
                             onPreferredChange = { savePreferredTransport(it) },
                             onBack = { showSettings = false },
-                            onCheckUpdates = {
-                                showSettings = false
-                                checkForUpdates()
-                            }
+                            onCheckUpdates = { checkForUpdates() },
+                            onInstallUpdate = { installDownloadedUpdate() }
                         )
                     } else {
                         MainScreen(
@@ -196,11 +199,6 @@ class MainActivity : ComponentActivity() {
                             receiving = receiving,
                             history = history,
                             incomingDeviceName = incomingDeviceName,
-                            updateStatus = updateStatus,
-                            updateBusy = updateBusy,
-                            retryAvailable = updateRetryAvailable,
-                            updateProgress = updateProgress,
-                            hasDownloadedUpdate = downloadedApk?.exists() == true,
                             wifiDevices = wifiPeers,
                             selectedWifiHost = selectedWifiHost,
                             wifiStatus = wifiStatus,
@@ -221,8 +219,6 @@ class MainActivity : ComponentActivity() {
                             onOpenSettings = { showSettings = true },
                             onAcceptIncoming = { answerIncoming(true) },
                             onRejectIncoming = { answerIncoming(false) },
-                            onCheckUpdates = { checkForUpdates() },
-                            onInstallUpdate = { installDownloadedUpdate() }
                         )
                     }
                 }
@@ -833,19 +829,12 @@ private fun MainScreen(
     receiving: Boolean,
     history: String,
     incomingDeviceName: String?,
-    updateStatus: String,
-    updateBusy: Boolean,
-    retryAvailable: Boolean,
-    updateProgress: Float,
-    hasDownloadedUpdate: Boolean,
     onRefresh: () -> Unit,
     onSelect: (String) -> Unit,
     onSend: () -> Unit,
     onReceive: () -> Unit,
     onAcceptIncoming: () -> Unit,
     onRejectIncoming: () -> Unit,
-    onCheckUpdates: () -> Unit,
-    onInstallUpdate: () -> Unit,
     wifiDevices: List<WifiPeer>,
     selectedWifiHost: String,
     wifiStatus: String,
@@ -1107,51 +1096,6 @@ private fun MainScreen(
             }
         }
 
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = panel)
-            ) {
-                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("به‌روزرسانی برنامه", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.weight(1f))
-                        Text("UPDATE", color = blue, style = MaterialTheme.typography.labelSmall)
-                    }
-                    Text(updateStatus, color = muted, style = MaterialTheme.typography.bodySmall)
-                    if (updateBusy) {
-                        LinearProgressIndicator(
-                            progress = updateProgress,
-                            modifier = Modifier.fillMaxWidth(),
-                            color = blue,
-                            trackColor = Color(0xFF30445F)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = onCheckUpdates,
-                            enabled = !updateBusy,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = panelSoft, contentColor = Color.White)
-                        ) {
-                            Text(if (updateBusy) "در حال بررسی…" else if (retryAvailable) "تلاش دوباره" else "بررسی نسخه")
-                        }
-                        if (hasDownloadedUpdate) {
-                            Button(
-                                onClick = onInstallUpdate,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = mint, contentColor = Color(0xFF09201D))
-                            ) {
-                                Text("نصب نسخه جدید")
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     if (incomingDeviceName != null) {
@@ -1178,9 +1122,15 @@ private fun MainScreen(
 private fun SettingsScreen(
     preferredTransport: String,
     version: String,
+    updateStatus: String,
+    updateBusy: Boolean,
+    retryAvailable: Boolean,
+    updateProgress: Float,
+    hasDownloadedUpdate: Boolean,
     onPreferredChange: (String) -> Unit,
     onBack: () -> Unit,
-    onCheckUpdates: () -> Unit
+    onCheckUpdates: () -> Unit,
+    onInstallUpdate: () -> Unit
 ) {
     val panel = Color(0xFF17263D)
     val muted = Color(0xFFA9B9CE)
@@ -1238,12 +1188,32 @@ private fun SettingsScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("درباره و به‌روزرسانی", color = Color.White, style = MaterialTheme.typography.titleMedium)
                 Text("نسخه $version", color = muted, style = MaterialTheme.typography.bodySmall)
+                Text(updateStatus, color = muted, style = MaterialTheme.typography.bodySmall)
+                if (updateBusy) {
+                    LinearProgressIndicator(
+                        progress = updateProgress,
+                        modifier = Modifier.fillMaxWidth(),
+                        color = blue,
+                        trackColor = Color(0xFF30445F)
+                    )
+                }
                 Button(
                     onClick = onCheckUpdates,
+                    enabled = !updateBusy,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color(0xFF071629))
-                ) { Text("بررسی به‌روزرسانی") }
+                ) {
+                    Text(if (updateBusy) "در حال بررسی…" else if (retryAvailable) "تلاش دوباره" else "بررسی به‌روزرسانی")
+                }
+                if (hasDownloadedUpdate) {
+                    Button(
+                        onClick = onInstallUpdate,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = mint, contentColor = Color(0xFF09201D))
+                    ) { Text("نصب نسخه جدید") }
+                }
             }
         }
     }

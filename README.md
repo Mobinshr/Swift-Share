@@ -2,7 +2,7 @@
 
 Direct file transfer between Android and Windows over Bluetooth or a shared local Wi-Fi network.
 
-> **Release version:** v2.7.0
+> **Next release:** v2.8.0
 
 ## Platforms
 
@@ -10,7 +10,8 @@ Direct file transfer between Android and Windows over Bluetooth or a shared loca
 - **Windows:** C# / WPF, x64. Distributed as a per-user Setup installer only; no separate .NET runtime or administrator rights are required.
 - **Transports:** Bluetooth Classic RFCOMM and local-network TCP with automatic UDP device discovery.
 - **Integrity:** SHA-256 is checked while receiving; a file is finalized only after its digest matches.
-- **Updates:** Both apps use the same latest-stable GitHub Release metadata contract, select the exact versioned platform package, and verify its SHA-256 digest before installation.
+- **Updates:** Both apps use the latest stable GitHub Release metadata, select the exact versioned platform package, and verify its SHA-256 digest before installation.
+- **Android interface:** Refreshed Material 3 dark interface with a clear Wi-Fi/Bluetooth selector, focused device lists, distinct send/receive actions, and reorganized settings.
 
 ## Wi-Fi transfer
 

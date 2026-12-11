@@ -320,15 +320,19 @@ internal static class UpdateManager
         {
             using (File.Create(writeProbe)) { }
         }
-        catch (UnauthorizedAccessException error)
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException)
         {
             throw new InvalidOperationException(
-                "Swift Share is in a protected folder. Move it to a folder you can write to, such as Downloads or Local App Data, then retry.",
+                "The Swift Share folder cannot be modified. Move SwiftShare.exe to a folder you can write to, such as Downloads or Local App Data, then retry.",
                 error);
         }
         finally
         {
-            if (File.Exists(writeProbe)) File.Delete(writeProbe);
+            try
+            {
+                if (File.Exists(writeProbe)) File.Delete(writeProbe);
+            }
+            catch { }
         }
 
         var stagedPath = Path.Combine(

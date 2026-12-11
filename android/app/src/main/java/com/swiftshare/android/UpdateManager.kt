@@ -143,6 +143,9 @@ internal object UpdateManager {
                     output.fd.sync()
                 }
             }
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                throw SocketTimeoutException("دانلود پس از رسیدن به محدودیت ۱۵ دقیقه متوقف شد.")
+            }
             val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
             check(actualHash == update.sha256) { "صحت APK تأیید نشد؛ فایل نصب نخواهد شد." }
             if (destination.exists()) destination.delete()

@@ -6,6 +6,13 @@ namespace SwiftShare;
 internal sealed class AppPreferences
 {
     internal string PreferredTransport { get; set; } = "wifi";
+    internal string Language { get; set; } = "fa";
+    internal bool AutoCheckUpdates { get; set; }
+    internal string SaveFolder { get; set; } = DefaultSaveFolder;
+
+    internal static string DefaultSaveFolder => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        "Downloads", "Swift Share");
 
     private static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -16,10 +23,13 @@ internal sealed class AppPreferences
         try
         {
             if (!File.Exists(FilePath)) return new AppPreferences();
-            var value = JsonSerializer.Deserialize<AppPreferences>(File.ReadAllText(FilePath));
-            if (value is null) return new AppPreferences();
+            var value = JsonSerializer.Deserialize<AppPreferences>(File.ReadAllText(FilePath))
+                        ?? new AppPreferences();
             if (value.PreferredTransport is not ("wifi" or "bluetooth"))
                 value.PreferredTransport = "wifi";
+            value.Language = value.Language == "en" ? "en" : "fa";
+            if (string.IsNullOrWhiteSpace(value.SaveFolder))
+                value.SaveFolder = DefaultSaveFolder;
             return value;
         }
         catch

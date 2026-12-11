@@ -389,16 +389,16 @@ jobs:
              and (.windowsInstaller.sha256 | test("^[0-9a-f]{64}$"))
              and (.windows.assetName != $setupName)' \
             release-assets/swift-share-update.json >/dev/null
-      - name: Publish GitHub preview release
+      - name: Publish stable GitHub release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare-release.outputs.release_tag }}
-          name: Swift Share v${{ needs.prepare-release.outputs.app_version }} Preview
+          name: Swift Share v${{ needs.prepare-release.outputs.app_version }}
           draft: false
-          prerelease: true
+          prerelease: false
           fail_on_unmatched_files: true
           body: |
-            ## Swift Share v${{ needs.prepare-release.outputs.app_version }} — Preview
+            ## Swift Share v${{ needs.prepare-release.outputs.app_version }}
 
             ### Included
             - Android 10+ APK.

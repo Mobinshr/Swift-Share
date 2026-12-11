@@ -2,7 +2,7 @@
 
 Direct file transfer between Android and Windows over Bluetooth or a shared local Wi-Fi network.
 
-> **Status:** Preview release — v0.3.5
+> **Status:** Stable release — v1.0.0
 
 ## Platforms
 
@@ -84,7 +84,7 @@ Never commit the keystore or its passwords to this public repository, put them i
 - If a tag was created but publishing did not finish, rerunning the same successful main workflow can reuse that tag and complete the missing release assets.
 - To prepare the next release, update only the root `VERSION` file to the next semantic version and merge the change to `main`. Do not create tags manually.
 
-Releases remain GitHub prereleases until real-device compatibility testing is complete.
+Starting with v1.0.0, releases are published as standard stable GitHub Releases after the automated Android and Windows test/build jobs pass.
 
 ## Compatibility
 

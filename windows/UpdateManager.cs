@@ -183,14 +183,8 @@ internal static class UpdateManager
                     await output.FlushAsync(totalTimeout.Token);
                 }
 
-                await using var verifyStream = File.OpenRead(partialPath);
-                var actualHash = await SHA256.HashDataAsync(verifyStream, totalTimeout.Token);
-                var expectedHash = Convert.FromHexString(update.Sha256);
-                if (!CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
-                    throw new InvalidDataException("SHA-256 verification failed. The update will not be installed.");
-
-                if (File.Exists(destinationPath)) File.Delete(destinationPath);
-                File.Move(partialPath, destinationPath);
+                await FinalizeVerifiedDownloadAsync(
+                    partialPath, destinationPath, update.Sha256, totalTimeout.Token);
                 progress?.Report(1);
                 return destinationPath;
             }
@@ -210,6 +204,47 @@ internal static class UpdateManager
 
     internal static double GetDownloadProgress(long received, long total) =>
         total <= 0 ? 0 : Math.Clamp((double)received / total, 0, 0.99);
+
+    internal static async Task FinalizeVerifiedDownloadAsync(
+        string partialPath,
+        string destinationPath,
+        string expectedSha256,
+        CancellationToken token = default)
+    {
+        byte[] actualHash;
+
+        // On Windows, a file cannot be renamed while its hash stream is still open.
+        // Dispose the handle before deleting/replacing the previous destination and moving the verified file.
+        await using (var verifyStream = new FileStream(
+            partialPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            64 * 1024,
+            FileOptions.Asynchronous | FileOptions.SequentialScan))
+        {
+            actualHash = await SHA256.HashDataAsync(verifyStream, token);
+        }
+
+        byte[] expectedHash;
+        try
+        {
+            expectedHash = Convert.FromHexString(expectedSha256);
+        }
+        catch (FormatException error)
+        {
+            throw new InvalidDataException("The expected SHA-256 value is invalid.", error);
+        }
+
+        if (expectedHash.Length != 32 ||
+            !CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
+            throw new InvalidDataException("SHA-256 verification failed. The update will not be installed.");
+
+        if (File.Exists(destinationPath))
+            File.Delete(destinationPath);
+
+        File.Move(partialPath, destinationPath);
+    }
 
     internal static string BuildWindowsUpdaterScript(
         int processId,

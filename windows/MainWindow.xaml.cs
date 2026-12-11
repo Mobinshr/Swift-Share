@@ -176,7 +176,7 @@ public partial class MainWindow : Window
                 try
                 {
                     var remoteName = string.IsNullOrWhiteSpace(client.RemoteMachineName)
-                        ? "دستگاه بلوتوث ناشناس"
+                        ? AppLocalization.T("دستگاه بلوتوث ناشناس", "Unknown Bluetooth device")
                         : client.RemoteMachineName;
                     var approval = MessageBox.Show(
                         this,
@@ -203,7 +203,7 @@ public partial class MainWindow : Window
                 }
                 catch (Exception error) when (!token.IsCancellationRequested)
                 {
-                    StatusText.Text = "دریافت این فایل ناموفق بود: " + error.Message;
+                    StatusText.Text = AppLocalization.T("دریافت این فایل ناموفق بود: ", "This file could not be received: ") + error.Message;
                 }
                 finally
                 {
@@ -270,7 +270,7 @@ public partial class MainWindow : Window
         }
         catch (Exception error)
         {
-            WifiStatusText.Text = "جست‌وجوی Wi-Fi ناموفق بود: " + error.Message;
+            WifiStatusText.Text = AppLocalization.T("جست‌وجوی Wi-Fi ناموفق بود: ", "Wi-Fi discovery failed: ") + error.Message;
         }
         finally
         {
@@ -315,7 +315,7 @@ public partial class MainWindow : Window
         catch (Exception error)
         {
             WifiStatusText.Text = AppLocalization.T("ارسال Wi-Fi ناموفق بود: ", "Wi-Fi send failed: ") + error.Message;
-            MessageBox.Show(this, error.Message, "ارسال Wi-Fi",
+            MessageBox.Show(this, error.Message, AppLocalization.T("ارسال Wi-Fi", "Wi-Fi send"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
@@ -362,8 +362,8 @@ public partial class MainWindow : Window
                 WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi متوقف شد.", "Wi-Fi receiving stopped.");
             else
             {
-                WifiStatusText.Text = "شروع دریافت Wi-Fi ناموفق بود: " + error.Message;
-                MessageBox.Show(this, error.Message, "دریافت Wi-Fi",
+                WifiStatusText.Text = AppLocalization.T("شروع دریافت Wi-Fi ناموفق بود: ", "Could not start Wi-Fi receiving: ") + error.Message;
+                MessageBox.Show(this, error.Message, AppLocalization.T("دریافت Wi-Fi", "Wi-Fi receiving"),
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
@@ -398,7 +398,7 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    var remote = client.Client.RemoteEndPoint?.ToString() ?? "دستگاه شبکه";
+                    var remote = client.Client.RemoteEndPoint?.ToString() ?? AppLocalization.T("دستگاه شبکه", "Network device");
                     var approval = MessageBox.Show(
                         this,
                         remote + AppLocalization.T(" درخواست ارسال فایل دارد. فقط در صورت اعتماد به این دستگاه دریافت را تأیید کنید.", " wants to send a file. Accept only if you trust this device."),

@@ -57,7 +57,7 @@ internal static class AppSettings
         application.Resources.MergedDictionaries.Clear();
         application.Resources.MergedDictionaries.Add(new ResourceDictionary
         {
-            Source = new Uri($"/SwiftShare;component/Strings.{language}.xaml", UriKind.Relative)
+            Source = new Uri($"pack://application:,,,/SwiftShare;component/Strings.{language}.xaml", UriKind.Absolute)
         });
 
         var direction = language == "fa" ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;

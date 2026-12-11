@@ -95,13 +95,19 @@ public partial class MainWindow : Window
 
                 var pairedAddresses = paired.Select(device => device.Address).ToHashSet();
                 var nearby = client.DiscoverDevices(255)
-                    .Where(device => !device.Authenticated && !device.Remembered)
-                    .Where(device => !pairedAddresses.Contains(device.DeviceAddress))
-                    .Select(device => new DeviceItem(device.DeviceName, device.DeviceAddress, isPaired: false))
+                    .Select(device => new DeviceItem(
+                        device.DeviceName,
+                        device.DeviceAddress,
+                        isPaired: pairedAddresses.Contains(device.DeviceAddress)))
                     .OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
                     .ToArray();
 
-                return (Nearby: nearby, Paired: paired);
+                var nearbyAddresses = nearby.Select(device => device.Address).ToHashSet();
+                var history = paired
+                    .Where(device => !nearbyAddresses.Contains(device.Address))
+                    .ToArray();
+
+                return (Nearby: nearby, Paired: history);
             });
 
             _devices.Clear();
@@ -146,9 +152,15 @@ public partial class MainWindow : Window
 
     private void UpdateSendButtonState()
     {
-        SendButton.IsEnabled = _preferences.PreferredTransport == "wifi"
-            ? WifiDevicesList.SelectedItem is WifiPeer
-            : PairedDevicesList.SelectedItem is DeviceItem;
+        if (_preferences.PreferredTransport == "wifi")
+        {
+            SendButton.IsEnabled = WifiDevicesList.SelectedItem is WifiPeer;
+            return;
+        }
+
+        var selectedDevice = DevicesList.SelectedItem as DeviceItem
+            ?? PairedDevicesList.SelectedItem as DeviceItem;
+        SendButton.IsEnabled = selectedDevice?.IsPaired == true;
     }
 
     private void UpdateTransportUi()
@@ -781,10 +793,14 @@ public partial class MainWindow : Window
             Address = address;
             AddressText = address.ToString();
             IsPaired = isPaired;
+            PairingStatus = isPaired
+                ? AppLocalization.T("جفت‌شده", "Paired")
+                : AppLocalization.T("ابتدا Pair کنید", "Pair first");
         }
         public string Name { get; }
         public string AddressText { get; }
         public bool IsPaired { get; }
+        public string PairingStatus { get; }
         internal BluetoothAddress Address { get; }
     }
 }

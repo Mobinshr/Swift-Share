@@ -75,7 +75,8 @@ public partial class MainWindow : Window
         SendButton.IsEnabled = false;
         TransferProgress.Value = 0;
         StatusText.Text = "در حال اتصال امن به " + target.Name + "…";
-        var progress = new Progress<double>(value => TransferProgress.Value = value * 100);
+        var progress = new ProgressUpdateThrottle(
+            new Progress<double>(value => TransferProgress.Value = value * 100));
         try
         {
             await Task.Run(async () =>
@@ -143,7 +144,8 @@ public partial class MainWindow : Window
 
     private async Task ReceiveLoopAsync(BluetoothListener listener, CancellationToken token)
     {
-        var progress = new Progress<double>(value => TransferProgress.Value = value * 100);
+        var progress = new ProgressUpdateThrottle(
+            new Progress<double>(value => TransferProgress.Value = value * 100));
         while (!token.IsCancellationRequested)
         {
             BluetoothClient client;

@@ -408,7 +408,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task SendWifiAsync()(object sender, RoutedEventArgs e)
+    private async Task SendWifiAsync()
     {
         if (WifiDevicesList.SelectedItem is not WifiPeer target)
         {

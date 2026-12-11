@@ -168,12 +168,35 @@ public partial class MainWindow : Window
 
     private async void Send_Click(object sender, RoutedEventArgs e)
     {
-        if (DevicesList.SelectedItem is not DeviceItem target)
+        if (_preferences.PreferredTransport == "wifi")
+            await SendWifiAsync();
+        else
+            await SendBluetoothAsync();
+    }
+
+    private async Task SendBluetoothAsync()
+    {
+        var target = PairedDevicesList.SelectedItem as DeviceItem
+            ?? DevicesList.SelectedItem as DeviceItem;
+        if (target is null)
         {
-            StatusText.Text = AppLocalization.T("ابتدا یک دستگاه جفت‌شده را انتخاب کنید.", "Select a paired device first.");
+            StatusText.Text = AppLocalization.T("ابتدا یک دستگاه را انتخاب کنید.", "Select a device first.");
             return;
         }
-        var dialog = new OpenFileDialog { Title = AppLocalization.T("انتخاب فایل برای ارسال", "Choose a file to send"), CheckFileExists = true, Multiselect = false };
+        if (!target.IsPaired)
+        {
+            StatusText.Text = AppLocalization.T(
+                "این دستگاه هنوز Pair نشده است. ابتدا آن را در تنظیمات Bluetooth ویندوز جفت کنید.",
+                "This device is not paired yet. Pair it in Windows Bluetooth settings first.");
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = AppLocalization.T("انتخاب فایل برای ارسال", "Choose a file to send"),
+            CheckFileExists = true,
+            Multiselect = false
+        };
         if (dialog.ShowDialog(this) != true) return;
 
         SendButton.IsEnabled = false;
@@ -201,7 +224,10 @@ public partial class MainWindow : Window
             StatusText.Text = AppLocalization.T("ارسال ناموفق بود: ", "Send failed: ") + error.Message;
             MessageBox.Show(this, error.Message, "Swift Share", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        finally { SendButton.IsEnabled = true; }
+        finally
+        {
+            UpdateSendButtonState();
+        }
     }
 
     private async void Receive_Click(object sender, RoutedEventArgs e)

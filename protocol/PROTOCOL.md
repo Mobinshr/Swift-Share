@@ -1,8 +1,13 @@
 # Swift Share Transfer Protocol
 
-Protocol version 2 uses one authenticated Bluetooth Classic RFCOMM connection per file. Both apps use this service UUID:
+Protocol version 2 defines the file frame shared by Bluetooth Classic and local Wi-Fi transports. Each connection carries one file.
 
-`A2B4C6D8-E0F1-4A23-9B5C-7D8E9F001122`
+## Transports
+
+- **Bluetooth Classic:** RFCOMM using service UUID `A2B4C6D8-E0F1-4A23-9B5C-7D8E9F001122`. Android only accepts paired devices; Windows outgoing connections request authentication and encryption.
+- **Wi-Fi/LAN:** TCP on port `43821`. Both devices must be reachable on the same local network. Automatic receiver discovery uses UDP broadcast on port `43820` with the discovery messages implemented by `WifiTransport`.
+
+The Wi-Fi TCP stream is not end-to-end encrypted by this protocol. User approval and SHA-256 integrity checks do not authenticate the sender or provide confidentiality. Use Wi-Fi mode only on a trusted private network.
 
 ## Frame layout
 
@@ -18,23 +23,21 @@ All integer fields are big-endian. Text is UTF-8.
 | SHA-256 | 32 bytes | Digest of the complete payload |
 | Payload | File size | Exact file bytes |
 
-The receiver validates the header before creating the destination. It sanitizes the filename, ignores sender-supplied paths, checks available disk space and writes to a pending/temporary destination.
+The receiver validates the header before creating the destination. It sanitizes the filename, ignores sender-supplied paths, checks available disk space, and writes to a pending/temporary destination.
 
 ## Integrity and acknowledgement
 
 The sender computes SHA-256 before sending and checks the source again while streaming. The receiver computes SHA-256 while writing. It only publishes/moves the completed file when the digest matches the header. A corrupt, incomplete, or changed file is removed.
 
-After the verified file has been committed to storage, the receiver sends one byte: `0x06`. The sender must wait for this acknowledgement before reporting success. The acknowledgement therefore means both the byte count and SHA-256 digest were verified.
+After the verified file has been committed to storage, the receiver sends one byte: `0x06`. The sender waits for this acknowledgement before reporting success. The acknowledgement means the payload length and SHA-256 digest were verified and the destination committed the file.
 
-## Connection and consent rules
+## Consent rules
 
-- Transport: Bluetooth Classic RFCOMM, not Bluetooth LE.
-- Android creates a secure RFCOMM service socket and only accepts paired devices.
-- Windows requires authenticated and encrypted Bluetooth connections for outgoing transfers.
-- The receiving app asks the user to approve every incoming connection before accepting its file.
-- Pairing is performed in the operating-system Bluetooth settings. Unpair a device to revoke its trusted status.
-- One file per connection. No cloud relay or Wi-Fi fallback.
+- The receiving app asks the user to approve every incoming connection before accepting the file.
+- Bluetooth receivers only accept paired devices.
+- Wi-Fi receivers should only be enabled on a trusted private LAN.
+- One file per connection. No cloud relay or background receiving.
 
 ## Compatibility
 
-Protocol v2 is not wire-compatible with v1. Both devices must run Swift Share v0.2.0 or newer before transferring files.
+Protocol v2 is not wire-compatible with v1. Both devices must run Swift Share v0.2.0 or newer for Bluetooth transfer. Wi-Fi discovery and transfer are included starting with Swift Share v0.3.0.

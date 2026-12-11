@@ -88,6 +88,23 @@ jobs:
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain a semantic version such as 0.2.0." }
           dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o artifacts/windows
           if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "SwiftShare.exe was not produced." }
+      - name: Publish compact framework-dependent Windows executable
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:Version=$version -o artifacts/windows-compact
+          if (!(Test-Path artifacts/windows-compact/SwiftShare.exe)) { throw "Compact SwiftShare.exe was not produced." }
+          $fullSize = (Get-Item artifacts/windows/SwiftShare.exe).Length
+          $compactSize = (Get-Item artifacts/windows-compact/SwiftShare.exe).Length
+          if ($compactSize -ge $fullSize) { throw "Compact build is not smaller than the self-contained build." }
+          Write-Host "Self-contained size: $fullSize bytes; compact size: $compactSize bytes."
+      - name: Upload compact Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: swift-share-windows-x64-compact
+          path: artifacts/windows-compact/SwiftShare.exe
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
@@ -279,6 +296,11 @@ jobs:
         with:
           name: swift-share-windows-x64
           path: artifacts/windows
+      - name: Download compact Windows executable
+        uses: actions/download-artifact@v4
+        with:
+          name: swift-share-windows-x64-compact
+          path: artifacts/windows-compact
       - name: Prepare versioned release assets and SHA-256 manifest
         shell: bash
         env:
@@ -293,20 +315,26 @@ jobs:
           mkdir -p release-assets
           cp artifacts/android/app-release.apk "release-assets/$APK_NAME"
           cp artifacts/windows/SwiftShare.exe "release-assets/$EXE_NAME"
+          COMPACT_EXE_NAME="Swift-Share-v$VERSION-win-x64-compact.exe"
+          cp artifacts/windows-compact/SwiftShare.exe "release-assets/$COMPACT_EXE_NAME"
           APK_SHA="$(sha256sum "release-assets/$APK_NAME" | cut -d ' ' -f 1)"
           EXE_SHA="$(sha256sum "release-assets/$EXE_NAME" | cut -d ' ' -f 1)"
+          COMPACT_EXE_SHA="$(sha256sum "release-assets/$COMPACT_EXE_NAME" | cut -d ' ' -f 1)"
           APK_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK_NAME"
           EXE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$EXE_NAME"
+          COMPACT_EXE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$COMPACT_EXE_NAME"
           jq -n \
             --arg version "$VERSION" \
             --arg notes "Added local Wi-Fi device discovery and file transfer on Android and Windows, retained encrypted Bluetooth transfer, added dedicated settings and simplified home screens, and kept SHA-256 file integrity verification." \
             --arg apkName "$APK_NAME" --arg apkUrl "$APK_URL" --arg apkSha "$APK_SHA" \
             --arg exeName "$EXE_NAME" --arg exeUrl "$EXE_URL" --arg exeSha "$EXE_SHA" \
+            --arg compactExeName "$COMPACT_EXE_NAME" --arg compactExeUrl "$COMPACT_EXE_URL" --arg compactExeSha "$COMPACT_EXE_SHA" \
             '{
               version: $version,
               notes: $notes,
               android: {assetName: $apkName, url: $apkUrl, sha256: $apkSha},
-              windows: {assetName: $exeName, url: $exeUrl, sha256: $exeSha}
+              windows: {assetName: $exeName, url: $exeUrl, sha256: $exeSha},
+              windowsCompact: {assetName: $compactExeName, url: $compactExeUrl, sha256: $compactExeSha, runtime: ".NET 10 Desktop Runtime x64"}
             }' > release-assets/swift-share-update.json
           test -s release-assets/swift-share-update.json
       - name: Publish GitHub preview release
@@ -321,7 +349,9 @@ jobs:
             ## Swift Share v${{ needs.prepare-release.outputs.app_version }} — Preview
 
             ### Included
-            - Android 10+ APK and self-contained Windows x64 executable.
+            - Android 10+ APK.
+            - Full Windows x64 executable (self-contained; no separate .NET runtime required).
+            - Compact Windows x64 executable (smaller download; requires .NET 10 Desktop Runtime x64).
             - Bluetooth Classic RFCOMM and local Wi-Fi/LAN TCP file transfer.
             - Automatic device discovery over UDP on port 43820; file transfer over TCP on port 43821.
             - Dedicated settings screen/window and simplified home screens on both platforms.

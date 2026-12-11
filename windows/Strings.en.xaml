@@ -35,4 +35,11 @@
     <sys:String x:Key="SelectDeviceHint">Select a device or enable receiving.</sys:String>
     <sys:String x:Key="UpdateProgram">App updates</sys:String>
     <sys:String x:Key="CheckUpdates">Check for updates</sys:String>
+    <sys:String x:Key="UpdateProgram">Updates</sys:String>
+    <sys:String x:Key="NearbyDevicesTitle">Nearby devices</sys:String>
+    <sys:String x:Key="PairFirstHint">Pair before sending</sys:String>
+    <sys:String x:Key="PreviouslyPairedTitle">Previously paired devices</sys:String>
+    <sys:String x:Key="PairedLabel">Paired</sys:String>
+    <sys:String x:Key="NoNearbyDevices">No new Bluetooth devices found. Turn on Bluetooth and make the other device discoverable.</sys:String>
+    <sys:String x:Key="TransferSecurityFooter">Incoming requests require approval. Use Wi-Fi transfer only on a trusted private network.</sys:String>
 </ResourceDictionary>

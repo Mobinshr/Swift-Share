@@ -119,16 +119,16 @@ class UpdateCleanupReceiver : BroadcastReceiver() {
 class MainActivity : ComponentActivity() {
     private val pairedDevices = mutableStateListOf<PairedDevice>()
     private var selectedAddress by mutableStateOf("")
-    private var status by mutableStateOf("در حال آماده‌سازی بلوتوث")
+    private var status by mutableStateOf("Preparing Bluetooth")
     private var progress by mutableFloatStateOf(0f)
     private var language by mutableStateOf("fa")
     private var autoCheckUpdates by mutableStateOf(false)
     private var showSettings by mutableStateOf(false)
     private var receiving by mutableStateOf(false)
-    private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
+    private var history by mutableStateOf("No transfers yet")
     private var incomingDeviceName by mutableStateOf<String?>(null)
     private var incomingApproval: CompletableDeferred<Boolean>? = null
-    private var updateStatus by mutableStateOf("نسخه فعلی: ${BuildConfig.VERSION_NAME}")
+    private var updateStatus by mutableStateOf("Current version: ${BuildConfig.VERSION_NAME}")
     private var updateBusy by mutableStateOf(false)
     private var updateRetryAvailable by mutableStateOf(false)
     private var updateProgress by mutableFloatStateOf(0f)
@@ -158,6 +158,9 @@ class MainActivity : ComponentActivity() {
         val appPreferences = getSharedPreferences(APP_PREFS, MODE_PRIVATE)
         language = appPreferences.getString(LANGUAGE_KEY, "fa")?.takeIf { it == "en" } ?: "fa"
         autoCheckUpdates = appPreferences.getBoolean(AUTO_CHECK_UPDATES_KEY, false)
+        status = uiText(language, "در حال آماده‌سازی بلوتوث", "Preparing Bluetooth")
+        history = uiText(language, "هنوز انتقالی انجام نشده است", "No transfers yet")
+        updateStatus = uiText(language, "نسخه فعلی: ${BuildConfig.VERSION_NAME}", "Current version: ${BuildConfig.VERSION_NAME}")
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF63A7FF),
@@ -627,6 +630,9 @@ private fun MainScreen(
     val blue = Color(0xFF69B4FF)
     val mint = Color(0xFF79DFC5)
 
+    CompositionLocalProvider(
+        LocalLayoutDirection provides if (language == "fa") LayoutDirection.Rtl else LayoutDirection.Ltr
+    ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
         contentPadding = PaddingValues(top = 22.dp, bottom = 28.dp),
@@ -634,29 +640,14 @@ private fun MainScreen(
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Card(
-                    modifier = Modifier.size(54.dp),
-                    shape = RoundedCornerShape(17.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF24518A))
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("S", color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                    }
-                }
-                Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                    Text(uiText(language, "Swift Share", "Swift Share"), color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                    Text(uiText(language, "ارسال و دریافت مستقیم فایل", "Direct file transfer"), color = muted, style = MaterialTheme.typography.bodySmall)
-                }
-                Card(
-                    shape = RoundedCornerShape(50),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF183C43))
-                ) {
-                    Text(
-                        "BLUETOOTH",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        color = mint,
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                Text(
+                    uiText(language, "ارسال و دریافت فایل", "Send and receive files"),
+                    modifier = Modifier.weight(1f),
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineMedium
+                )
+                TextButton(onClick = onOpenSettings) {
+                    Text(uiText(language, "تنظیمات", "Settings"), color = blue)
                 }
             }
         }
@@ -862,6 +853,7 @@ private fun MainScreen(
             }
         }
     }
+    }
 
     if (incomingDeviceName != null) {
         AlertDialog(
@@ -885,6 +877,9 @@ private fun MainScreen(
     }
 
     if (showSettings) {
+        CompositionLocalProvider(
+            LocalLayoutDirection provides if (language == "fa") LayoutDirection.Rtl else LayoutDirection.Ltr
+        ) {
         AlertDialog(
             onDismissRequest = onCloseSettings,
             title = { Text(uiText(language, "تنظیمات", "Settings")) },
@@ -929,5 +924,6 @@ private fun MainScreen(
                 TextButton(onClick = onCloseSettings) { Text(uiText(language, "بستن", "Done")) }
             }
         )
+        }
     }
 }

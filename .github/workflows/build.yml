@@ -377,6 +377,18 @@ jobs:
               windowsCompact: {assetName: $compactExeName, url: $compactExeUrl, sha256: $compactExeSha, runtime: ".NET 10 Desktop Runtime x64"}
             }' > release-assets/swift-share-update.json
           test -s release-assets/swift-share-update.json
+          jq -e \
+            --arg version "$VERSION" \
+            --arg setupName "$SETUP_NAME" \
+            --arg setupUrl "$SETUP_URL" \
+            --arg setupSha "$SETUP_SHA" \
+            '(.version == $version)
+             and (.windowsInstaller.assetName == $setupName)
+             and (.windowsInstaller.url == $setupUrl)
+             and (.windowsInstaller.sha256 == $setupSha)
+             and (.windowsInstaller.sha256 | test("^[0-9a-f]{64}$"))
+             and (.windows.assetName != $setupName)' \
+            release-assets/swift-share-update.json >/dev/null
       - name: Publish GitHub preview release
         uses: softprops/action-gh-release@v2
         with:

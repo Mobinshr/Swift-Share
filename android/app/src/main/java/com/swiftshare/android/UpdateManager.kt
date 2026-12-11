@@ -9,6 +9,8 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 internal data class AppUpdate(
     val version: String,
@@ -88,6 +90,14 @@ internal object UpdateManager {
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", USER_AGENT)
         connection.setRequestProperty("Accept", "application/octet-stream")
+        val timeoutExecutor = Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "SwiftShare-update-timeout").apply { isDaemon = true }
+        }
+        val timeoutTask = timeoutExecutor.schedule(
+            { connection.disconnect() },
+            DOWNLOAD_TOTAL_TIMEOUT_MS,
+            TimeUnit.MILLISECONDS
+        )
         try {
             connection.connect()
             val remainingBeforeHeaders = deadline - SystemClock.elapsedRealtime()
@@ -141,8 +151,15 @@ internal object UpdateManager {
             return destination
         } catch (error: Exception) {
             partial.delete()
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                throw SocketTimeoutException(
+                    "دانلود پس از رسیدن به محدودیت ۱۵ دقیقه متوقف شد."
+                ).apply { initCause(error) }
+            }
             throw error
         } finally {
+            timeoutTask.cancel(true)
+            timeoutExecutor.shutdownNow()
             connection.disconnect()
         }
     }

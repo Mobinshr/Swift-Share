@@ -7,7 +7,9 @@ internal sealed class AppPreferences
 {
     internal string PreferredTransport { get; set; } = "wifi";
     internal string Language { get; set; } = "fa";
-    internal bool AutoCheckUpdates { get; set; }
+    internal bool AutoCheckUpdates { get; set; } = true;
+    internal DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;
+    internal bool UpdateAvailable { get; set; }
     internal string SaveFolder { get; set; } = DefaultSaveFolder;
 
     internal static string DefaultSaveFolder => Path.Combine(

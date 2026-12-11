@@ -194,7 +194,7 @@ internal static class UpdateManager
         string backupExecutable,
         string logPath)
     {
-        return $"""
+        return $$"""
             $ErrorActionPreference = 'Stop'
             $processId = {{processId}}
             $source = '{{EscapePowerShell(downloadedExecutable)}}'

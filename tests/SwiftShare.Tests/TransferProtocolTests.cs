@@ -151,17 +151,17 @@ public sealed class TransferProtocolTests
     [Fact]
     public void WindowsInstalledVersion100SelectsStable101SetupInstaller()
     {
-        using var manifest = JsonDocument.Parse($"""
+        using var manifest = JsonDocument.Parse("""
             {
               "version": "1.0.1",
               "notes": "Swift Share maintenance update",
               "windows": {
                 "url": "https://github.com/Mobinshr/Swift-Share/releases/download/v1.0.1/Swift-Share-v1.0.1-win-x64.exe",
-                "sha256": "{{new string('b', 64)}}"
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
               },
               "windowsInstaller": {
                 "url": "https://github.com/Mobinshr/Swift-Share/releases/download/v1.0.1/Swift-Share-v1.0.1-win-x64-Setup.exe",
-                "sha256": "{{new string('a', 64)}}"
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
               }
             }
             """);

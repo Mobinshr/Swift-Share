@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 
 internal data class AppUpdate(
     val version: String,
+    val versionCode: Long,
     val notes: String,
     val downloadUrl: String,
     val sha256: String
@@ -62,8 +63,16 @@ internal fun selectAndroidUpdate(
         return null
     }
 
+    val declaredApkName = Regex(
+        """(?m)^\\s*(?:[-*]\\s*)?(?:\\*\\*)?APK file:(?:\\*\\*)?\\s*(\\S+\\.apk)\\s*$""",
+        RegexOption.IGNORE_CASE
+    ).find(release.body)?.groupValues?.getOrNull(1)
+        ?: throw IOException("نام فایل APK در اطلاعات انتشار مشخص نیست.")
     val expectedAssetName = "Swift-Share-v${release.version}.apk"
-    val asset = release.assets.firstOrNull { it.name == expectedAssetName }
+    if (declaredApkName != expectedAssetName) {
+        throw IOException("نام APK با شمارهٔ نسخه هماهنگ نیست.")
+    }
+    val asset = release.assets.firstOrNull { it.name == declaredApkName }
         ?: throw IOException("فایل APK نسخهٔ جدید در انتشار پیدا نشد.")
 
     if (!asset.downloadUrl.startsWith(
@@ -80,6 +89,7 @@ internal fun selectAndroidUpdate(
 
     return AppUpdate(
         version = release.version,
+        versionCode = release.versionCode,
         notes = extractReleaseNotes(release.body),
         downloadUrl = asset.downloadUrl,
         sha256 = sha256
@@ -104,13 +114,13 @@ internal fun extractReleaseNotes(body: String): String {
     val lines = body.lineSequence().toList()
     val changesHeaderIndex = lines.indexOfFirst { line ->
         line.trim().matches(
-            Regex("""#{1,6}\s*(?:تغییرات|changes|what's changed)\s*""", RegexOption.IGNORE_CASE)
+            Regex("""#{1,6}\\s*(?:تغییرات|changes|what's changed)\\s*""", RegexOption.IGNORE_CASE)
         )
     }
     if (changesHeaderIndex >= 0) {
         val changes = lines.drop(changesHeaderIndex + 1)
             .takeWhile { !it.trim().startsWith("#") }
-            .joinToString("\n")
+            .joinToString("\\n")
             .trim()
         if (changes.isNotBlank()) return changes
     }
@@ -119,15 +129,16 @@ internal fun extractReleaseNotes(body: String): String {
         .filter { line ->
             line.isNotBlank() &&
                 !line.startsWith("#") &&
-                !line.startsWith("App version:", ignoreCase = true) &&
-                !line.startsWith("Package:", ignoreCase = true) &&
-                !line.startsWith("Version code:", ignoreCase = true) &&
-                !line.startsWith("Minimum Android:", ignoreCase = true) &&
-                !line.startsWith("Release tag:", ignoreCase = true) &&
-                !line.startsWith("APK file:", ignoreCase = true) &&
-                !line.startsWith("Commit:", ignoreCase = true)
+                !line.removePrefix("- ").removePrefix("* ").startsWith("App version:", ignoreCase = true) &&
+                !line.removePrefix("- ").removePrefix("* ").startsWith("Package:", ignoreCase = true) &&
+                !line.removePrefix("- ").removePrefix("* ").startsWith("Version code:", ignoreCase = true) &&
+                !line.removePrefix("- ").removePrefix("* ").startsWith("Minimum Android:", ignoreCase = true) &&
+                !line.removePrefix("- ").removePrefix("* ").startsWith("Release tag:", ignoreCase = true) &&
+                !line.removePrefix("- ").removePrefix("* ").startsWith("APK file:", ignoreCase = true) &&
+                !line.removePrefix("- ").removePrefix("* ").startsWith("Windows Setup file:", ignoreCase = true) &&
+                !line.removePrefix("- ").removePrefix("* ").startsWith("Commit:", ignoreCase = true)
         }
-        .joinToString("\n")
+        .joinToString("\\n")
         .ifBlank { "بهبود عملکرد و رفع اشکال‌های برنامه." }
 }
 

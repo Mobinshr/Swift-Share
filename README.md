@@ -2,7 +2,7 @@
 
 Direct file transfer between Android and Windows over Bluetooth or a shared local Wi-Fi network.
 
-> **Status:** Preview release — v0.3.4
+> **Status:** Preview release — v0.3.5
 
 ## Platforms
 
@@ -60,7 +60,8 @@ Both apps check GitHub Releases for `swift-share-update.json`, download the plat
 - **Android:** The user confirms package installation through Android's system installer. Android may require enabling "Install unknown apps" for Swift Share.
 - **Windows installed edition:** The downloaded Setup installer is SHA-256 verified, then a separate helper waits for the app to close and runs a silent per-user update. The installer updates `%LOCALAPPDATA%\\Programs\\Swift Share`; a previous executable is kept for rollback and diagnostics are written to `%LOCALAPPDATA%\\Swift Share\\update.log`.
 - **Windows portable edition:** The standalone EXE runs without installation. From Settings, it can migrate to the standard installed edition; the old portable download remains available as a separate choice.
-- The legacy `windows` manifest field remains a portable executable so versions before v0.3.4 can safely update to v0.3.4. Newer versions use `windowsInstaller` for setup-based updates.
+- **Primary Windows release and update package:** Every release from v0.3.4 onward publishes `windowsInstaller`; Windows in-app updates download and run this Setup package directly. New releases missing Setup are rejected by the updater and blocked by CI.
+- The legacy `windows` manifest field remains a Portable EXE strictly for compatibility with clients older than v0.3.4; it is not selected by current Windows clients for future updates.
 - **Performance:** Transfer progress is throttled to reduce UI-thread overhead while hashing and file transfer continue for every block.
 - **Both platforms:** Installer downloads stop after 15 minutes total or 3 minutes without receiving data. Interrupted partial downloads are removed before retry.
 
@@ -78,7 +79,7 @@ Never commit the keystore or its passwords to this public repository, put them i
 
 - Pull requests run Android unit tests/build and Windows protocol tests/build. Pull requests never publish releases.
 - Every push to `main` runs both platforms' tests and build jobs.
-- After both platform jobs pass, the workflow reads the version from the root `VERSION` file, creates the matching `vX.Y.Z` tag automatically, builds and verifies the permanently signed Android APK, and publishes the Windows x64 executable plus the Android APK and `swift-share-update.json` manifest.
+- After both platform jobs pass, the workflow reads the version from the root `VERSION` file, creates the matching `vX.Y.Z` tag automatically, builds and verifies the permanently signed Android APK, and publishes the Windows Setup installer as the primary Windows package, optional Portable/Compact executables, the Android APK, and the verified `swift-share-update.json` manifest.
 - If that version has already been released with all required assets, the workflow skips publishing instead of creating a duplicate release.
 - If a tag was created but publishing did not finish, rerunning the same successful main workflow can reuse that tag and complete the missing release assets.
 - To prepare the next release, update only the root `VERSION` file to the next semantic version and merge the change to `main`. Do not create tags manually.

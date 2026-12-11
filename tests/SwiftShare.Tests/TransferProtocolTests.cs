@@ -1,4 +1,5 @@
 using Xunit;
+using System.Text.Json;
 using System.Security.Cryptography;
 using SwiftShare;
 
@@ -55,6 +56,81 @@ public sealed class TransferProtocolTests
         Assert.Contains("Start-Sleep -Seconds 5", script);
         Assert.Contains("Rollback or restart failed", script);
         Assert.Contains("O''Brien", script);
+    }
+
+    [Fact]
+    public void WindowsInAppUpdateSelectsSetupInsteadOfPortableExecutable()
+    {
+        using var manifest = JsonDocument.Parse($$"""
+            {
+              "version": "0.3.5",
+              "notes": "Windows Setup update",
+              "windows": {
+                "url": "https://github.com/Mobinshr/Swift-Share/releases/download/v0.3.5/Swift-Share-v0.3.5-win-x64.exe",
+                "sha256": "{{new string('b', 64)}}"
+              },
+              "windowsInstaller": {
+                "url": "https://github.com/Mobinshr/Swift-Share/releases/download/v0.3.5/Swift-Share-v0.3.5-win-x64-Setup.exe",
+                "sha256": "{{new string('a', 64)}}"
+              }
+            }
+            """);
+
+        var update = UpdateManager.SelectWindowsUpdate(
+            manifest.RootElement, "0.3.4", isInstalled: true);
+
+        Assert.NotNull(update);
+        Assert.True(update.IsInstaller);
+        Assert.False(update.IsMigration);
+        Assert.EndsWith("-Setup.exe", update.DownloadUrl);
+        Assert.Equal(new string('a', 64), update.Sha256);
+    }
+
+    [Fact]
+    public void WindowsPortableEditionMigratesToSetupOnSameVersion()
+    {
+        using var manifest = JsonDocument.Parse($$"""
+            {
+              "version": "0.3.4",
+              "notes": "Standard Windows edition",
+              "windows": {
+                "url": "https://github.com/Mobinshr/Swift-Share/releases/download/v0.3.4/Swift-Share-v0.3.4-win-x64.exe",
+                "sha256": "{{new string('b', 64)}}"
+              },
+              "windowsInstaller": {
+                "url": "https://github.com/Mobinshr/Swift-Share/releases/download/v0.3.4/Swift-Share-v0.3.4-win-x64-Setup.exe",
+                "sha256": "{{new string('a', 64)}}"
+              }
+            }
+            """);
+
+        var update = UpdateManager.SelectWindowsUpdate(
+            manifest.RootElement, "0.3.4", isInstalled: false);
+
+        Assert.NotNull(update);
+        Assert.True(update.IsInstaller);
+        Assert.True(update.IsMigration);
+        Assert.EndsWith("-Setup.exe", update.DownloadUrl);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WindowsUpdateRefusesNewReleaseWithoutSetupInstaller(bool isInstalled)
+    {
+        using var manifest = JsonDocument.Parse($$"""
+            {
+              "version": "0.3.5",
+              "notes": "Missing Setup must fail safely",
+              "windows": {
+                "url": "https://github.com/Mobinshr/Swift-Share/releases/download/v0.3.5/Swift-Share-v0.3.5-win-x64.exe",
+                "sha256": "{{new string('b', 64)}}"
+              }
+            }
+            """);
+
+        Assert.Throws<InvalidDataException>(() =>
+            UpdateManager.SelectWindowsUpdate(manifest.RootElement, "0.3.4", isInstalled));
     }
 
     [Fact]

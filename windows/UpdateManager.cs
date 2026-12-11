@@ -64,40 +64,52 @@ internal static class UpdateManager
 
             var manifestJson = await Http.GetStringAsync(manifestUrl, metadataToken);
             using var manifest = JsonDocument.Parse(manifestJson);
-            var root = manifest.RootElement;
-            var version = root.GetProperty("version").GetString() ?? string.Empty;
-            var isNewer = IsNewerVersion(version, currentVersion);
-            var isMigration = !isInstalled &&
-                string.Equals(version, currentVersion, StringComparison.OrdinalIgnoreCase);
-            var hasInstaller = root.TryGetProperty("windowsInstaller", out var installer) &&
-                installer.ValueKind == JsonValueKind.Object;
-
-            if (!isNewer && !(isMigration && hasInstaller))
-                continue;
-
-            // Keep the legacy "windows" executable for older app versions. New clients
-            // use the standard per-user installer whenever the release provides one.
-            var package = hasInstaller && (isNewer || isMigration)
-                ? installer
-                : root.GetProperty("windows");
-            var url = package.GetProperty("url").GetString() ?? string.Empty;
-            var hash = package.GetProperty("sha256").GetString()?.ToLowerInvariant() ?? string.Empty;
-            if (!url.StartsWith(
-                    "https://github.com/Mobinshr/Swift-Share/releases/download/",
-                    StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The update download URL is not trusted.");
-            if (hash.Length != 64 || !hash.All(Uri.IsHexDigit))
-                throw new InvalidDataException("The update SHA-256 value is invalid.");
-
-            return new AppUpdate(
-                version,
-                root.TryGetProperty("notes", out var notes) ? notes.GetString() ?? string.Empty : string.Empty,
-                url,
-                hash,
-                hasInstaller && (isNewer || isMigration),
-                isMigration && hasInstaller);
+            var update = SelectWindowsUpdate(
+                manifest.RootElement, currentVersion, isInstalled);
+            if (update is not null)
+                return update;
         }
         return null;
+    }
+
+    internal static AppUpdate? SelectWindowsUpdate(
+        JsonElement root,
+        string currentVersion,
+        bool isInstalled)
+    {
+        var version = root.GetProperty("version").GetString() ?? string.Empty;
+        var isNewer = IsNewerVersion(version, currentVersion);
+        var isMigration = !isInstalled &&
+            string.Equals(version, currentVersion, StringComparison.OrdinalIgnoreCase);
+        var hasInstaller = root.TryGetProperty("windowsInstaller", out var installer) &&
+            installer.ValueKind == JsonValueKind.Object;
+
+        // Starting with v0.3.4, every new Windows release must ship Setup.
+        // Never feed the legacy Portable EXE to an installed-edition updater.
+        if (isNewer && !hasInstaller)
+            throw new InvalidDataException(
+                "The new Windows release is missing its required Setup installer. The update was blocked to protect the installed application.");
+
+        if (!isNewer && !(isMigration && hasInstaller))
+            return null;
+
+        var package = root.GetProperty("windowsInstaller");
+        var url = package.GetProperty("url").GetString() ?? string.Empty;
+        var hash = package.GetProperty("sha256").GetString()?.ToLowerInvariant() ?? string.Empty;
+        if (!url.StartsWith(
+                "https://github.com/Mobinshr/Swift-Share/releases/download/",
+                StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The update download URL is not trusted.");
+        if (hash.Length != 64 || !hash.All(Uri.IsHexDigit))
+            throw new InvalidDataException("The update SHA-256 value is invalid.");
+
+        return new AppUpdate(
+            version,
+            root.TryGetProperty("notes", out var notes) ? notes.GetString() ?? string.Empty : string.Empty,
+            url,
+            hash,
+            IsInstaller: true,
+            IsMigration: isMigration);
     }
 
     internal static async Task<string> DownloadVerifiedAsync(

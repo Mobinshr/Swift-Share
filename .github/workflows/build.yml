@@ -377,6 +377,18 @@ jobs:
               windowsCompact: {assetName: $compactExeName, url: $compactExeUrl, sha256: $compactExeSha, runtime: ".NET 10 Desktop Runtime x64"}
             }' > release-assets/swift-share-update.json
           test -s release-assets/swift-share-update.json
+          jq -e \
+            --arg version "$VERSION" \
+            --arg setupName "$SETUP_NAME" \
+            --arg setupUrl "$SETUP_URL" \
+            --arg setupSha "$SETUP_SHA" \
+            '(.version == $version)
+             and (.windowsInstaller.assetName == $setupName)
+             and (.windowsInstaller.url == $setupUrl)
+             and (.windowsInstaller.sha256 == $setupSha)
+             and (.windowsInstaller.sha256 | test("^[0-9a-f]{64}$"))
+             and (.windows.assetName != $setupName)' \
+            release-assets/swift-share-update.json >/dev/null
       - name: Publish GitHub preview release
         uses: softprops/action-gh-release@v2
         with:
@@ -390,8 +402,8 @@ jobs:
 
             ### Included
             - Android 10+ APK.
-            - Standard Windows setup installer (per-user install under Local AppData; no administrator rights or separate .NET runtime required).
-            - Portable self-contained Windows x64 executable for running without installation.
+            - PRIMARY WINDOWS EDITION — Standard Setup installer (per-user install under Local AppData; no administrator rights or separate .NET runtime required). This is the package used by Windows in-app updates.
+            - Optional Portable self-contained Windows x64 executable for running without installation.
             - Compact Windows x64 executable (smaller download; requires .NET 10 Desktop Runtime x64).
             - Bluetooth Classic RFCOMM and local Wi-Fi/LAN TCP file transfer.
             - Automatic device discovery over UDP on port 43820; file transfer over TCP on port 43821.

@@ -180,7 +180,9 @@ public partial class MainWindow : Window
 
                     StatusText.Text = "در حال دریافت و بررسی صحت فایل از " + remoteName + "…";
                     using var stream = client.GetStream();
-                    var path = await TransferProtocol.ReceiveFileAsync(stream, progress, token);
+                    var path = await Task.Run(
+                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token),
+                        token);
                     StatusText.Text = "فایل ذخیره و صحت آن تأیید شد: " + path;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)

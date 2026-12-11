@@ -64,7 +64,6 @@ internal static class UpdateManager
 
             var manifestJson = await Http.GetStringAsync(manifestUrl, metadataToken);
             using var manifest = JsonDocument.Parse(manifestJson);
-            var root = manifest.RootElement;
             var update = SelectWindowsUpdate(
                 manifest.RootElement, currentVersion, isInstalled);
             if (update is not null)

@@ -24,6 +24,68 @@ public sealed class TransferProtocolTests
     }
 
     [Fact]
+    public async Task VerifiedDownloadClosesHashStreamBeforeMovingTheFile()
+    {
+        var folder = Path.Combine(
+            Path.GetTempPath(), "SwiftShare-update-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+
+        try
+        {
+            var partialPath = Path.Combine(folder, "SwiftShare-update.exe.partial");
+            var destinationPath = Path.Combine(folder, "SwiftShare-update.exe");
+            var payload = System.Text.Encoding.UTF8.GetBytes("verified installer payload");
+            await File.WriteAllBytesAsync(partialPath, payload);
+            await File.WriteAllTextAsync(destinationPath, "stale installer");
+
+            var expectedHash = Convert.ToHexString(SHA256.HashData(payload));
+            await UpdateManager.FinalizeVerifiedDownloadAsync(
+                partialPath, destinationPath, expectedHash);
+
+            Assert.False(File.Exists(partialPath));
+            Assert.Equal(payload, await File.ReadAllBytesAsync(destinationPath));
+
+            // An exclusive open proves the verification stream was disposed before the move completed.
+            using var exclusiveHandle = new FileStream(
+                destinationPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            Assert.True(exclusiveHandle.Length > 0);
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task FailedHashVerificationDoesNotReplaceExistingInstaller()
+    {
+        var folder = Path.Combine(
+            Path.GetTempPath(), "SwiftShare-update-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+
+        try
+        {
+            var partialPath = Path.Combine(folder, "SwiftShare-update.exe.partial");
+            var destinationPath = Path.Combine(folder, "SwiftShare-update.exe");
+            await File.WriteAllTextAsync(partialPath, "tampered payload");
+            await File.WriteAllTextAsync(destinationPath, "known good installer");
+
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                UpdateManager.FinalizeVerifiedDownloadAsync(
+                    partialPath, destinationPath, new string('0', 64)));
+
+            Assert.Equal("known good installer", await File.ReadAllTextAsync(destinationPath));
+            Assert.True(File.Exists(partialPath));
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void WindowsUpdaterStagesBesideTargetAndContainsRollbackAndDiagnostics()
     {
         var script = UpdateManager.BuildWindowsUpdaterScript(

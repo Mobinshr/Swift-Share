@@ -8,12 +8,14 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Windows;
+using System.Windows.Controls;
 
 namespace SwiftShare;
 
 public partial class MainWindow : Window
 {
     private readonly ObservableCollection<DeviceItem> _devices = new();
+    private readonly ObservableCollection<DeviceItem> _pairedDevices = new();
     private readonly ObservableCollection<WifiPeer> _wifiDevices = new();
     private readonly AppPreferences _preferences = AppPreferences.Load();
     private TcpListener? _wifiListener;
@@ -28,6 +30,7 @@ public partial class MainWindow : Window
     private string _updateStatus = "";
     private string _updateButtonText = "";
     private SettingsWindow? _settingsWindow;
+    private UpdateWindow? _updateWindow;
 
     public MainWindow()
     {
@@ -36,15 +39,20 @@ public partial class MainWindow : Window
             ? FlowDirection.RightToLeft
             : FlowDirection.LeftToRight;
         DevicesList.ItemsSource = _devices;
+        PairedDevicesList.ItemsSource = _pairedDevices;
         WifiDevicesList.ItemsSource = _wifiDevices;
         _updateStatus = AppLocalization.T("نسخه فعلی: ", "Current version: ") + UpdateManager.CurrentVersion;
         _updateButtonText = AppLocalization.T("بررسی به‌روزرسانی", "Check for updates");
         Loaded += async (_, _) =>
         {
-            UpdateDefaultSendButtonText();
+            UpdateTransportUi();
             await RefreshDevicesAsync();
-            if (_preferences.AutoCheckUpdates)
-                await CheckUpdatesAsync();
+            if (_preferences.AutoCheckUpdates &&
+                (_preferences.UpdateAvailable ||
+                 DateTime.UtcNow - _preferences.LastUpdateCheckUtc >= TimeSpan.FromHours(6)))
+            {
+                await CheckUpdatesAsync(showPrompt: false);
+            }
         };
         Closed += (_, _) => { StopReceiving(); StopWifiReceiving(); };
     }
@@ -53,32 +61,110 @@ public partial class MainWindow : Window
 
     private async Task RefreshDevicesAsync()
     {
-        BluetoothStatus.Text = AppLocalization.T("در حال خواندن دستگاه‌های جفت‌شده…", "Loading paired devices…");
-        StatusText.Text = AppLocalization.T("در حال بررسی دستگاه‌های بلوتوث…", "Checking Bluetooth devices…");
+        BluetoothStatus.Text = AppLocalization.T("در حال جست‌وجوی دستگاه‌های حاضر در اطراف…", "Discovering nearby Bluetooth devices…");
+        StatusText.Text = AppLocalization.T("در حال بررسی دستگاه‌های بلوتوث…", "Scanning for Bluetooth devices…");
         try
         {
-            var found = await Task.Run(() =>
+            var results = await Task.Run(() =>
             {
                 using var client = new BluetoothClient();
-                return client.PairedDevices
-                    .Select(device => new DeviceItem(device.DeviceName, device.DeviceAddress))
+                var paired = client.PairedDevices
+                    .Select(device => new DeviceItem(device.DeviceName, device.DeviceAddress, isPaired: true))
                     .OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
                     .ToArray();
+
+                var pairedAddresses = paired.Select(device => device.Address).ToHashSet();
+                var nearby = client.DiscoverDevices(255)
+                    .Where(device => !device.Authenticated && !device.Remembered)
+                    .Where(device => !pairedAddresses.Contains(device.DeviceAddress))
+                    .Select(device => new DeviceItem(device.DeviceName, device.DeviceAddress, isPaired: false))
+                    .OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .ToArray();
+
+                return (Nearby: nearby, Paired: paired);
             });
+
             _devices.Clear();
-            foreach (var device in found) _devices.Add(device);
-            EmptyDevicesText.Visibility = found.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            BluetoothStatus.Text = found.Length == 0 ? AppLocalization.T("دستگاه جفت‌شده‌ای وجود ندارد.", "No paired devices found.") : found.Length + AppLocalization.T(" دستگاه جفت‌شده", " paired devices");
-            StatusText.Text = found.Length == 0
-                ? AppLocalization.T("ابتدا گوشی و رایانه را از تنظیمات بلوتوث Pair کنید.", "Pair your phone and PC in Bluetooth settings first.")
-                : AppLocalization.T("بلوتوث آماده است. یک دستگاه را برای ارسال انتخاب کنید.", "Bluetooth is ready. Select a device to send a file.");
+            foreach (var device in results.Nearby) _devices.Add(device);
+            _pairedDevices.Clear();
+            foreach (var device in results.Paired) _pairedDevices.Add(device);
+
+            EmptyDevicesText.Visibility = results.Nearby.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            EmptyPairedDevicesText.Visibility = results.Paired.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            PairedDevicesCount.Text = results.Paired.Length == 0
+                ? string.Empty
+                : "(" + results.Paired.Length + ")";
+
+            BluetoothStatus.Text = results.Nearby.Length == 0
+                ? AppLocalization.T("دستگاه بلوتوث تازه‌ای پیدا نشد.", "No new Bluetooth devices found.")
+                : results.Nearby.Length + AppLocalization.T(" دستگاه نزدیک پیدا شد.", " nearby device(s) found.");
+            StatusText.Text = results.Nearby.Length == 0
+                ? AppLocalization.T("دستگاه‌های Pairشده در بخش تاریخچه نگهداری می‌شوند.", "Previously paired devices are kept in the history section.")
+                : AppLocalization.T("برای ارسال به دستگاه جدید، ابتدا آن را در تنظیمات ویندوز Pair کنید.", "Pair a new device in Windows Settings before sending to it.");
+            UpdateSendButtonState();
         }
         catch (Exception error)
         {
             BluetoothStatus.Text = AppLocalization.T("وضعیت نامشخص", "Status unavailable");
-            StatusText.Text = AppLocalization.T("خواندن دستگاه‌ها ناموفق بود: ", "Could not read devices: ") + error.Message;
+            StatusText.Text = AppLocalization.T("جست‌وجوی دستگاه‌ها ناموفق بود: ", "Device discovery failed: ") + error.Message;
         }
     }
+
+    private void BluetoothSelection_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, DevicesList) && DevicesList.SelectedItem is not null)
+            PairedDevicesList.SelectedItem = null;
+        else if (ReferenceEquals(sender, PairedDevicesList) && PairedDevicesList.SelectedItem is not null)
+            DevicesList.SelectedItem = null;
+        UpdateSendButtonState();
+    }
+
+    private void WifiSelection_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateSendButtonState();
+    }
+
+    private void UpdateSendButtonState()
+    {
+        SendButton.IsEnabled = _preferences.PreferredTransport == "wifi"
+            ? WifiDevicesList.SelectedItem is WifiPeer
+            : PairedDevicesList.SelectedItem is DeviceItem;
+    }
+
+    private void UpdateTransportUi()
+    {
+        var wifi = _preferences.PreferredTransport == "wifi";
+        WifiPanel.Visibility = wifi ? Visibility.Visible : Visibility.Collapsed;
+        BluetoothPanel.Visibility = wifi ? Visibility.Collapsed : Visibility.Visible;
+
+        WifiModeButton.Background = wifi ? (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(35, 75, 120)) : (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(23, 38, 58));
+        WifiModeButton.Foreground = new System.Windows.Media.SolidColorBrush(
+            wifi ? System.Windows.Media.Color.FromRgb(244, 247, 252) : System.Windows.Media.Color.FromRgb(168, 183, 204));
+        BluetoothModeButton.Background = !wifi ? (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(35, 75, 120)) : (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(23, 38, 58));
+        BluetoothModeButton.Foreground = new System.Windows.Media.SolidColorBrush(
+            !wifi ? System.Windows.Media.Color.FromRgb(244, 247, 252) : System.Windows.Media.Color.FromRgb(168, 183, 204));
+
+        UpdateSendButtonState();
+        UpdateReceiveButtonText();
+    }
+
+    private void SetPreferredTransport(string transport)
+    {
+        _preferences.PreferredTransport = transport == "bluetooth" ? "bluetooth" : "wifi";
+        _preferences.Save();
+        UpdateTransportUi();
+        StatusText.Text = _preferences.PreferredTransport == "wifi"
+            ? AppLocalization.T("روش انتقال Wi-Fi انتخاب شد.", "Wi-Fi transfer selected.")
+            : AppLocalization.T("روش انتقال Bluetooth انتخاب شد.", "Bluetooth transfer selected.");
+    }
+
+    private void WifiMode_Click(object sender, RoutedEventArgs e) => SetPreferredTransport("wifi");
+
+    private void BluetoothMode_Click(object sender, RoutedEventArgs e) => SetPreferredTransport("bluetooth");
 
     private async void Send_Click(object sender, RoutedEventArgs e)
     {

@@ -2,15 +2,15 @@
 
 Direct file transfer between Android and Windows over Bluetooth or a shared local Wi-Fi network.
 
-> **Status:** Stable release — v1.0.1
+> **Status:** Stable release — v1.0.2
 
 ## Platforms
 
 - **Android:** Kotlin, Android 10 (API 29) and newer.
-- **Windows:** C# / WPF, x64. The recommended download is the per-user Setup installer; a self-contained portable executable remains available.
+- **Windows:** C# / WPF, x64. Distributed as a per-user Setup installer only; no separate .NET runtime or administrator rights are required.
 - **Transports:** Bluetooth Classic RFCOMM and local-network TCP with automatic UDP device discovery.
 - **Integrity:** SHA-256 is checked while receiving; a file is finalized only after its digest matches.
-- **Updates:** Both apps download versioned release assets and verify SHA-256 before installation.
+- **Updates:** Both apps use the same latest-stable GitHub Release metadata contract, select the exact versioned platform package, and verify its SHA-256 digest before installation.
 
 ## Wi-Fi transfer
 
@@ -55,17 +55,17 @@ Both apps include a separate Settings screen/window and a saved preferred transp
 
 ## In-app updates
 
-Both apps check GitHub Releases for `swift-share-update.json`, download the platform installer, and verify its published SHA-256 digest before installation.
+Both apps check the latest stable GitHub Release directly, read the version metadata from the release description, select the exact versioned package, and verify the SHA-256 digest published by GitHub before installation.
 
 - **Android:** The user confirms package installation through Android's system installer. Android may require enabling "Install unknown apps" for Swift Share.
 - **Windows installed edition:** The downloaded Setup installer is SHA-256 verified, then a separate helper waits for the app to close and runs a silent per-user update. The installer updates `%LOCALAPPDATA%\\Programs\\Swift Share`; a previous executable is kept for rollback and diagnostics are written to `%LOCALAPPDATA%\\Swift Share\\update.log`.
-- **Windows portable edition:** The standalone EXE runs without installation. From Settings, it can migrate to the standard installed edition; the old portable download remains available as a separate choice.
-- **Primary Windows release and update package:** Every release from v0.3.4 onward publishes `windowsInstaller`; Windows in-app updates download and run this Setup package directly. New releases missing Setup are rejected by the updater and blocked by CI.
-- The legacy `windows` manifest field remains a Portable EXE strictly for compatibility with clients older than v0.3.4; it is not selected by current Windows clients for future updates.
+- **Windows:** The only Windows package in new releases is the versioned per-user Setup installer. Windows updates verify that exact Setup asset, then run it silently while retaining rollback protection.
+- **Compatibility:** The release continues to publish `swift-share-update.json` for existing v1.0.2 and earlier clients. New clients use the latest-release metadata directly; the compatibility manifest is not their update source.
+- **Release integrity:** Both platforms require a GitHub-published SHA-256 digest. Draft and prerelease releases are ignored.
 - **Performance:** Transfer progress is throttled to reduce UI-thread overhead while hashing and file transfer continue for every block.
 - **Both platforms:** Installer downloads stop after 15 minutes total or 3 minutes without receiving data. Interrupted partial downloads are removed before retry.
 
-Updates are available only for releases that include the update manifest asset.
+New clients use GitHub's latest stable release metadata. The compatibility manifest remains available so older installed versions can move to the new updater safely.
 
 ## Android signing setup
 
@@ -79,7 +79,7 @@ Never commit the keystore or its passwords to this public repository, put them i
 
 - Pull requests run Android unit tests/build and Windows protocol tests/build. Pull requests never publish releases.
 - Every push to `main` runs both platforms' tests and build jobs.
-- After both platform jobs pass, the workflow reads the version from the root `VERSION` file, creates the matching `vX.Y.Z` tag automatically, builds and verifies the permanently signed Android APK, and publishes the Windows Setup installer as the primary Windows package, optional Portable/Compact executables, the Android APK, and the verified `swift-share-update.json` manifest.
+- After both platform jobs pass, the workflow reads the version from the root `VERSION` file, creates the matching `vX.Y.Z` tag automatically, builds and verifies the permanently signed Android APK, and publishes only the Windows Setup installer, the Android APK, and a compatibility `swift-share-update.json` manifest.
 - If that version has already been released with all required assets, the workflow skips publishing instead of creating a duplicate release.
 - If a tag was created but publishing did not finish, rerunning the same successful main workflow can reuse that tag and complete the missing release assets.
 - To prepare the next release, update only the root `VERSION` file to the next semantic version and merge the change to `main`. Do not create tags manually.
@@ -90,7 +90,6 @@ Starting with v1.0.0, releases are published as standard stable GitHub Releases 
 
 - Android minimum version: Android 10 (API 29).
 - Windows recommended package: per-user Setup installer (self-contained, no separate .NET runtime, no administrator rights required).
-- Windows portable package: self-contained x64 executable; no Start menu registration.
 - Bluetooth requires a supported Bluetooth adapter and driver on Windows.
 - Wi-Fi requires both devices to be on the same reachable local network.
 - Wi-Fi discovery: UDP 43820. Wi-Fi file transfer: TCP 43821.

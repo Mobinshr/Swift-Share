@@ -10,7 +10,7 @@ using System.Text.Json;
 
 namespace SwiftShare;
 
-internal sealed record AppUpdate(string Version, string Notes, string DownloadUrl, string Sha256);
+internal sealed record AppUpdate(string Version, string Notes, string DownloadUrl, string Sha256, bool IsInstaller = false, bool IsMigration = false);
 
 internal static class UpdateManager
 {
@@ -31,6 +31,7 @@ internal static class UpdateManager
 
     internal static async Task<AppUpdate?> CheckForUpdateAsync(
         string currentVersion,
+        bool isInstalled,
         CancellationToken token = default)
     {
         using var metadataTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -65,12 +66,22 @@ internal static class UpdateManager
             using var manifest = JsonDocument.Parse(manifestJson);
             var root = manifest.RootElement;
             var version = root.GetProperty("version").GetString() ?? string.Empty;
-            if (!IsNewerVersion(version, currentVersion))
-                return null;
+            var isNewer = IsNewerVersion(version, currentVersion);
+            var isMigration = !isInstalled &&
+                string.Equals(version, currentVersion, StringComparison.OrdinalIgnoreCase);
+            var hasInstaller = root.TryGetProperty("windowsInstaller", out var installer) &&
+                installer.ValueKind == JsonValueKind.Object;
 
-            var windows = root.GetProperty("windows");
-            var url = windows.GetProperty("url").GetString() ?? string.Empty;
-            var hash = windows.GetProperty("sha256").GetString()?.ToLowerInvariant() ?? string.Empty;
+            if (!isNewer && !(isMigration && hasInstaller))
+                continue;
+
+            // Keep the legacy "windows" executable for older app versions. New clients
+            // use the standard per-user installer whenever the release provides one.
+            var package = hasInstaller && (isNewer || isMigration)
+                ? installer
+                : root.GetProperty("windows");
+            var url = package.GetProperty("url").GetString() ?? string.Empty;
+            var hash = package.GetProperty("sha256").GetString()?.ToLowerInvariant() ?? string.Empty;
             if (!url.StartsWith(
                     "https://github.com/Mobinshr/Swift-Share/releases/download/",
                     StringComparison.OrdinalIgnoreCase))
@@ -82,7 +93,9 @@ internal static class UpdateManager
                 version,
                 root.TryGetProperty("notes", out var notes) ? notes.GetString() ?? string.Empty : string.Empty,
                 url,
-                hash);
+                hash,
+                hasInstaller && (isNewer || isMigration),
+                isMigration && hasInstaller);
         }
         return null;
     }
@@ -302,6 +315,170 @@ internal static class UpdateManager
                 }
             }
             """;
+    }
+
+    internal static bool IsInstalled =>
+        File.Exists(Path.Combine(AppContext.BaseDirectory, ".swiftshare-installed"));
+
+    internal static string BuildWindowsInstallerUpdaterScript(
+        int processId,
+        string downloadedInstaller,
+        string targetExecutable,
+        string fallbackExecutable,
+        string logPath)
+    {
+        return $$"""
+            $ErrorActionPreference = 'Stop'
+            $processId = {{processId}}
+            $installer = '{{EscapePowerShell(downloadedInstaller)}}'
+            $target = '{{EscapePowerShell(targetExecutable)}}'
+            $fallback = '{{EscapePowerShell(fallbackExecutable)}}'
+            $backup = $target + '.previous-update'
+            $log = '{{EscapePowerShell(logPath)}}'
+
+            function Write-UpdateLog([string]$message) {
+                try {
+                    Add-Content -LiteralPath $log -Value ("{0:u} {1}" -f (Get-Date), $message) -Encoding UTF8
+                } catch {}
+            }
+
+            function Show-UpdateError([string]$message) {
+                try {
+                    Add-Type -AssemblyName PresentationFramework
+                    [System.Windows.MessageBox]::Show(
+                        $message + [Environment]::NewLine + [Environment]::NewLine + "گزارش خطا: $log",
+                        'Swift Share - Update',
+                        [System.Windows.MessageBoxButton]::OK,
+                        [System.Windows.MessageBoxImage]::Error
+                    ) | Out-Null
+                } catch {}
+            }
+
+            try {
+                Write-UpdateLog 'Installer updater started; waiting for Swift Share to close.'
+                $deadline = (Get-Date).AddSeconds(120)
+                while ((Get-Process -Id $processId -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+                    Start-Sleep -Milliseconds 300
+                }
+                if (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
+                    throw 'Swift Share did not close within 120 seconds.'
+                }
+
+                if (!(Test-Path -LiteralPath $installer -PathType Leaf)) {
+                    throw 'The verified setup installer is missing.'
+                }
+                if ((Get-Item -LiteralPath $installer).Length -lt 1048576) {
+                    throw 'The setup installer is unexpectedly small.'
+                }
+
+                $targetDirectory = Split-Path -Parent $target
+                New-Item -ItemType Directory -Path $targetDirectory -Force | Out-Null
+                $hadPreviousInstall = Test-Path -LiteralPath $target -PathType Leaf
+                if ($hadPreviousInstall) {
+                    Copy-Item -LiteralPath $target -Destination $backup -Force
+                }
+
+                Write-UpdateLog 'Launching the per-user setup installer.'
+                $setup = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CURRENTUSER' -Wait -PassThru
+                if ($setup.ExitCode -ne 0) {
+                    throw "Setup installer failed with exit code $($setup.ExitCode)."
+                }
+                if (!(Test-Path -LiteralPath $target -PathType Leaf)) {
+                    throw 'Setup completed but SwiftShare.exe was not found in the installation folder.'
+                }
+                $marker = Join-Path $targetDirectory '.swiftshare-installed'
+                if (!(Test-Path -LiteralPath $marker -PathType Leaf)) {
+                    throw 'Setup completed without writing the installation marker.'
+                }
+
+                Start-Process -FilePath $target | Out-Null
+                if (Test-Path -LiteralPath $backup) {
+                    Remove-Item -LiteralPath $backup -Force
+                }
+                if (Test-Path -LiteralPath $installer) {
+                    Remove-Item -LiteralPath $installer -Force
+                }
+                Write-UpdateLog 'Installer update completed successfully.'
+            }
+            catch {
+                $failure = $_.Exception.Message
+                Write-UpdateLog "Installer update failed: $failure"
+                try {
+                    if ($hadPreviousInstall -and (Test-Path -LiteralPath $backup)) {
+                        Copy-Item -LiteralPath $backup -Destination $target -Force
+                        Remove-Item -LiteralPath $backup -Force
+                        Write-UpdateLog 'Previous installed executable restored.'
+                    }
+                    if (Test-Path -LiteralPath $fallback -PathType Leaf) {
+                        Start-Process -FilePath $fallback | Out-Null
+                        Write-UpdateLog 'Previous Swift Share executable restarted.'
+                    }
+                }
+                catch {
+                    Write-UpdateLog "Rollback or restart failed: $($_.Exception.Message)"
+                }
+                Show-UpdateError $failure
+            }
+            finally {
+                if (Test-Path -LiteralPath $PSCommandPath) {
+                    Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+                }
+            }
+            """;
+    }
+
+    internal static void LaunchWindowsInstallerUpdater(string downloadedInstaller)
+    {
+        if (!File.Exists(downloadedInstaller))
+            throw new FileNotFoundException("The verified setup installer was not found.", downloadedInstaller);
+
+        var currentExecutable = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(currentExecutable) || !File.Exists(currentExecutable))
+            throw new InvalidOperationException("Could not identify the running Swift Share executable.");
+
+        var installDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "Swift Share");
+        var targetExecutable = Path.Combine(installDirectory, "SwiftShare.exe");
+        var logPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Swift Share", "update.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+
+        var systemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        var powershellPath = Path.Combine(
+            systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        if (!File.Exists(powershellPath))
+            throw new InvalidOperationException("Windows PowerShell could not be found; the setup installer was downloaded but not installed.");
+
+        var updaterPath = Path.Combine(
+            Path.GetTempPath(), "SwiftShare-Installer-Updater-" + Guid.NewGuid().ToString("N") + ".ps1");
+        var script = BuildWindowsInstallerUpdaterScript(
+            Environment.ProcessId,
+            downloadedInstaller,
+            targetExecutable,
+            currentExecutable,
+            logPath);
+        File.WriteAllText(updaterPath, script, new UTF8Encoding(false));
+
+        var startInfo = new ProcessStartInfo(powershellPath)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
+            WorkingDirectory = Path.GetDirectoryName(currentExecutable)!
+        };
+        startInfo.ArgumentList.Add("-NoProfile");
+        startInfo.ArgumentList.Add("-NonInteractive");
+        startInfo.ArgumentList.Add("-ExecutionPolicy");
+        startInfo.ArgumentList.Add("Bypass");
+        startInfo.ArgumentList.Add("-File");
+        startInfo.ArgumentList.Add(updaterPath);
+
+        var updaterProcess = Process.Start(startInfo);
+        if (updaterProcess is null)
+            throw new InvalidOperationException("Could not start the Windows installer updater.");
+        updaterProcess.Dispose();
     }
 
     internal static void LaunchWindowsUpdater(string downloadedExecutable)

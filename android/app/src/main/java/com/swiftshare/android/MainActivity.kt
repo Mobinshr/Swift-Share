@@ -862,6 +862,8 @@ private fun MainScreen(
     val muted = Color(0xFFA9B9CE)
     val blue = Color(0xFF69B4FF)
     val mint = Color(0xFF79DFC5)
+    val usesWifiByDefault = preferredTransport == "wifi"
+    val defaultReceiving = if (usesWifiByDefault) wifiReceiving else receiving
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
@@ -896,7 +898,11 @@ private fun MainScreen(
                             colors = CardDefaults.cardColors(containerColor = panelSoft)
                         ) {
                             Text(
-                                if (receiving) "در حال دریافت با بلوتوث" else "آماده",
+                                when {
+                                    wifiReceiving -> "در حال دریافت با Wi-Fi"
+                                    receiving -> "در حال دریافت با Bluetooth"
+                                    else -> "آماده"
+                                },
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 color = if (receiving) mint else blue,
                                 style = MaterialTheme.typography.labelMedium
@@ -921,11 +927,11 @@ private fun MainScreen(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF172D48))
                 ) {
                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("ارسال فایل", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Text("یک دستگاه جفت‌شده را انتخاب کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
+                        Text(if (usesWifiByDefault) "ارسال با Wi-Fi" else "ارسال با Bluetooth", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text(if (usesWifiByDefault) "یک دستگاه در شبکه پیدا و انتخاب کنید." else "یک دستگاه جفت‌شده را انتخاب کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
                         Button(
                             onClick = onSend,
-                            enabled = selectedAddress.isNotBlank(),
+                            enabled = if (usesWifiByDefault) selectedWifiHost.isNotBlank() else selectedAddress.isNotBlank(),
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -933,7 +939,7 @@ private fun MainScreen(
                                 contentColor = Color(0xFF071629)
                             )
                         ) {
-                            Text("انتخاب و ارسال")
+                            Text(if (usesWifiByDefault) "انتخاب و ارسال با Wi-Fi" else "انتخاب و ارسال با Bluetooth")
                         }
                     }
                 }
@@ -943,7 +949,7 @@ private fun MainScreen(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF17343A))
                 ) {
                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("دریافت فایل", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                        Text(if (usesWifiByDefault) "دریافت با Wi-Fi" else "دریافت با Bluetooth", color = Color.White, style = MaterialTheme.typography.titleMedium)
                         Text("دریافت را روشن یا متوقف کنید.", color = muted, style = MaterialTheme.typography.bodySmall)
                         Button(
                             onClick = onReceive,
@@ -954,7 +960,7 @@ private fun MainScreen(
                                 contentColor = Color(0xFF09201D)
                             )
                         ) {
-                            Text(if (receiving) "توقف دریافت" else "شروع دریافت")
+                            Text(if (defaultReceiving) "توقف دریافت" else "شروع دریافت")
                         }
                     }
                 }

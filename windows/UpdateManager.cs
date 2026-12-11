@@ -15,7 +15,7 @@ internal sealed record AppUpdate(string Version, string Notes, string DownloadUr
 internal static class UpdateManager
 {
     private const string ReleasesApi =
-        "https://api.github.com/repos/Mobinshr/Swift-Share/releases?per_page=20";
+        "https://api.github.com/repos/Mobinshr/Swift-Share/releases/latest";
     private const long MaximumInstallerBytes = 400L * 1024L * 1024L;
     internal const int DownloadTotalTimeoutMinutes = 15;
     internal const int DownloadIdleTimeoutMinutes = 3;
@@ -38,38 +38,123 @@ internal static class UpdateManager
         metadataTimeout.CancelAfter(TimeSpan.FromSeconds(45));
         var metadataToken = metadataTimeout.Token;
 
-        using var releasesResponse = await Http.GetAsync(ReleasesApi, metadataToken);
-        releasesResponse.EnsureSuccessStatusCode();
-        await using var releasesStream = await releasesResponse.Content.ReadAsStreamAsync(metadataToken);
-        using var releases = await JsonDocument.ParseAsync(releasesStream, cancellationToken: metadataToken);
+        using var releaseResponse = await Http.GetAsync(ReleasesApi, metadataToken);
+        releaseResponse.EnsureSuccessStatusCode();
+        await using var releaseStream = await releaseResponse.Content.ReadAsStreamAsync(metadataToken);
+        using var release = await JsonDocument.ParseAsync(
+            releaseStream, cancellationToken: metadataToken);
 
-        foreach (var release in releases.RootElement.EnumerateArray())
+        return SelectWindowsReleaseUpdate(
+            release.RootElement, currentVersion, isInstalled);
+    }
+
+    internal static AppUpdate? SelectWindowsReleaseUpdate(
+        JsonElement release,
+        string currentVersion,
+        bool isInstalled)
+    {
+        if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True)
+            return null;
+        if (release.TryGetProperty("prerelease", out var prerelease) &&
+            prerelease.ValueKind == JsonValueKind.True)
+            return null;
+
+        var body = release.TryGetProperty("body", out var bodyElement)
+            ? bodyElement.GetString() ?? string.Empty
+            : string.Empty;
+        var tag = release.TryGetProperty("tag_name", out var tagElement)
+            ? tagElement.GetString() ?? string.Empty
+            : string.Empty;
+        var tagVersion = tag.StartsWith("v", StringComparison.OrdinalIgnoreCase)
+            ? tag[1..]
+            : tag;
+        var version = ReadReleaseField(body, "App version:") ?? tagVersion;
+
+        if (!Version.TryParse(version, out _) ||
+            !string.Equals(version, tagVersion, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The latest GitHub release has invalid or inconsistent version metadata.");
+
+        var isNewer = IsNewerVersion(version, currentVersion);
+        var isMigration = !isInstalled &&
+            string.Equals(version, currentVersion, StringComparison.OrdinalIgnoreCase);
+        if (!isNewer && !isMigration)
+            return null;
+
+        var expectedAssetName = $"Swift-Share-v{version}-win-x64-Setup.exe";
+        if (!release.TryGetProperty("assets", out var assets) ||
+            assets.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("The latest release does not contain a Windows Setup installer.");
+
+        JsonElement setupAsset = default;
+        var found = false;
+        foreach (var asset in assets.EnumerateArray())
         {
-            if (release.TryGetProperty("draft", out var draft) && draft.GetBoolean())
-                continue;
-            if (!release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
-                continue;
-
-            string? manifestUrl = null;
-            foreach (var asset in assets.EnumerateArray())
+            if (asset.TryGetProperty("name", out var name) &&
+                string.Equals(name.GetString(), expectedAssetName, StringComparison.Ordinal))
             {
-                if (asset.TryGetProperty("name", out var name) &&
-                    name.GetString() == "swift-share-update.json")
-                {
-                    manifestUrl = asset.GetProperty("browser_download_url").GetString();
-                    break;
-                }
+                setupAsset = asset;
+                found = true;
+                break;
             }
-            if (string.IsNullOrWhiteSpace(manifestUrl)) continue;
+        }
+        if (!found)
+            throw new InvalidDataException("The latest release is missing its required Windows Setup installer.");
 
-            var manifestJson = await Http.GetStringAsync(manifestUrl, metadataToken);
-            using var manifest = JsonDocument.Parse(manifestJson);
-            var update = SelectWindowsUpdate(
-                manifest.RootElement, currentVersion, isInstalled);
-            if (update is not null)
-                return update;
+        var url = setupAsset.TryGetProperty("browser_download_url", out var urlElement)
+            ? urlElement.GetString() ?? string.Empty
+            : string.Empty;
+        if (!url.StartsWith(
+                "https://github.com/Mobinshr/Swift-Share/releases/download/",
+                StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The update download URL is not trusted.");
+
+        var digest = setupAsset.TryGetProperty("digest", out var digestElement)
+            ? digestElement.GetString() ?? string.Empty
+            : string.Empty;
+        var hash = digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)
+            ? digest[7..].ToLowerInvariant()
+            : digest.ToLowerInvariant();
+        if (hash.Length != 64 || !hash.All(Uri.IsHexDigit))
+            throw new InvalidDataException("The latest Setup installer does not have a valid SHA-256 digest.");
+
+        return new AppUpdate(
+            version,
+            ExtractReleaseNotes(body),
+            url,
+            hash,
+            IsInstaller: true,
+            IsMigration: isMigration);
+    }
+
+    private static string? ReadReleaseField(string body, string fieldName)
+    {
+        foreach (var line in body.Split('\n'))
+        {
+            var trimmed = line.Trim().TrimEnd('\r');
+            if (trimmed.StartsWith(fieldName, StringComparison.OrdinalIgnoreCase))
+                return trimmed[fieldName.Length..].Trim();
         }
         return null;
+    }
+
+    internal static string ExtractReleaseNotes(string body)
+    {
+        var lines = body.Replace("\r", string.Empty).Split('\n');
+        var changesIndex = Array.FindIndex(lines, line =>
+            line.Trim().Equals("## Changes", StringComparison.OrdinalIgnoreCase) ||
+            line.Trim().Equals("## What's changed", StringComparison.OrdinalIgnoreCase) ||
+            line.Trim().Equals("## تغییرات", StringComparison.OrdinalIgnoreCase));
+
+        if (changesIndex >= 0)
+        {
+            var changes = string.Join("\n", lines.Skip(changesIndex + 1)
+                .TakeWhile(line => !line.TrimStart().StartsWith("#", StringComparison.Ordinal)))
+                .Trim();
+            if (!string.IsNullOrWhiteSpace(changes))
+                return changes;
+        }
+
+        return body.Trim();
     }
 
     internal static AppUpdate? SelectWindowsUpdate(

@@ -224,6 +224,123 @@ public sealed class TransferProtocolTests
             UpdateManager.SelectWindowsUpdate(manifest.RootElement, "0.3.4", isInstalled));
     }
 
+
+    [Fact]
+    public void WindowsLatestStableReleaseSelectsOnlyVersionedSetupUsingGitHubDigest()
+    {
+        using var release = JsonDocument.Parse($$"""
+            {
+              "tag_name": "v1.0.3",
+              "draft": false,
+              "prerelease": false,
+              "body": "App version: 1.0.3\nPackage: com.swiftshare.android\nVersion code: 1000301\n\n## Changes\n- Unified updater.",
+              "assets": [
+                {
+                  "name": "Swift-Share-v1.0.3-win-x64.exe",
+                  "browser_download_url": "https://github.com/Mobinshr/Swift-Share/releases/download/v1.0.3/Swift-Share-v1.0.3-win-x64.exe",
+                  "digest": "sha256:{{new string('b', 64)}}"
+                },
+                {
+                  "name": "Swift-Share-v1.0.3-win-x64-compact.exe",
+                  "browser_download_url": "https://github.com/Mobinshr/Swift-Share/releases/download/v1.0.3/Swift-Share-v1.0.3-win-x64-compact.exe",
+                  "digest": "sha256:{{new string('c', 64)}}"
+                },
+                {
+                  "name": "Swift-Share-v1.0.3-win-x64-Setup.exe",
+                  "browser_download_url": "https://github.com/Mobinshr/Swift-Share/releases/download/v1.0.3/Swift-Share-v1.0.3-win-x64-Setup.exe",
+                  "digest": "sha256:{{new string('a', 64)}}"
+                },
+                {
+                  "name": "Swift-Share-v1.0.3.apk",
+                  "browser_download_url": "https://github.com/Mobinshr/Swift-Share/releases/download/v1.0.3/Swift-Share-v1.0.3.apk",
+                  "digest": "sha256:{{new string('d', 64)}}"
+                }
+              ]
+            }
+            """);
+
+        var update = UpdateManager.SelectWindowsReleaseUpdate(
+            release.RootElement, "1.0.2", isInstalled: true);
+
+        Assert.NotNull(update);
+        Assert.Equal("1.0.3", update.Version);
+        Assert.True(update.IsInstaller);
+        Assert.False(update.IsMigration);
+        Assert.EndsWith("-Setup.exe", update.DownloadUrl);
+        Assert.Equal(new string('a', 64), update.Sha256);
+        Assert.Equal("- Unified updater.", update.Notes);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void WindowsLatestUpdaterIgnoresDraftAndPrerelease(bool draft, bool prerelease)
+    {
+        using var release = JsonDocument.Parse($$"""
+            {
+              "tag_name": "v1.0.3",
+              "draft": {{draft.ToString().ToLowerInvariant()}},
+              "prerelease": {{prerelease.ToString().ToLowerInvariant()}},
+              "body": "App version: 1.0.3",
+              "assets": []
+            }
+            """);
+
+        Assert.Null(UpdateManager.SelectWindowsReleaseUpdate(
+            release.RootElement, "1.0.2", isInstalled: true));
+    }
+
+    [Fact]
+    public void WindowsLatestUpdaterRequiresTheExactSetupAsset()
+    {
+        using var release = JsonDocument.Parse("""
+            {
+              "tag_name": "v1.0.3",
+              "draft": false,
+              "prerelease": false,
+              "body": "App version: 1.0.3",
+              "assets": [
+                {
+                  "name": "Swift-Share-v1.0.3-win-x64.exe",
+                  "browser_download_url": "https://github.com/Mobinshr/Swift-Share/releases/download/v1.0.3/Swift-Share-v1.0.3-win-x64.exe",
+                  "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+              ]
+            }
+            """);
+
+        Assert.Throws<InvalidDataException>(() =>
+            UpdateManager.SelectWindowsReleaseUpdate(
+                release.RootElement, "1.0.2", isInstalled: true));
+    }
+
+    [Fact]
+    public void WindowsPortableVersionCanMigrateThroughLatestReleaseSetup()
+    {
+        using var release = JsonDocument.Parse($$"""
+            {
+              "tag_name": "v1.0.3",
+              "draft": false,
+              "prerelease": false,
+              "body": "App version: 1.0.3",
+              "assets": [
+                {
+                  "name": "Swift-Share-v1.0.3-win-x64-Setup.exe",
+                  "browser_download_url": "https://github.com/Mobinshr/Swift-Share/releases/download/v1.0.3/Swift-Share-v1.0.3-win-x64-Setup.exe",
+                  "digest": "sha256:{{new string('a', 64)}}"
+                }
+              ]
+            }
+            """);
+
+        var update = UpdateManager.SelectWindowsReleaseUpdate(
+            release.RootElement, "1.0.3", isInstalled: false);
+
+        Assert.NotNull(update);
+        Assert.True(update.IsInstaller);
+        Assert.True(update.IsMigration);
+    }
+
     [Fact]
     public void TransferProgressIsThrottledButAlwaysReportsCompletion()
     {

@@ -754,7 +754,7 @@ class MainActivity : ComponentActivity() {
             updateStatus = "در حال بررسی نسخه جدید در گیت‌هاب…"
             try {
                 val update = withContext(Dispatchers.IO) {
-                    UpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
+                    UpdateManager.checkForUpdate(BuildConfig.VERSION_NAME, applicationContext)
                 }
                 if (update == null) {
                     updateStatus = "برنامه به‌روز است · نسخه ${BuildConfig.VERSION_NAME}"

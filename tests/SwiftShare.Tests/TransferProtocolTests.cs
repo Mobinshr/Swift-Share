@@ -233,7 +233,7 @@ public sealed class TransferProtocolTests
               "tag_name": "v1.0.3",
               "draft": false,
               "prerelease": false,
-              "body": "App version: 1.0.3\nPackage: com.swiftshare.android\nVersion code: 1000301\n\n## Changes\n- Unified updater.",
+              "body": "App version: 1.0.3\nPackage: com.swiftshare.android\nVersion code: 1000301\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe\n\n## Changes\n- Unified updater.",
               "assets": [
                 {
                   "name": "Swift-Share-v1.0.3-win-x64.exe",
@@ -298,7 +298,7 @@ public sealed class TransferProtocolTests
               "tag_name": "v1.0.3",
               "draft": false,
               "prerelease": false,
-              "body": "App version: 1.0.3",
+              "body": "App version: 1.0.3\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe",
               "assets": [
                 {
                   "name": "Swift-Share-v1.0.3-win-x64.exe",

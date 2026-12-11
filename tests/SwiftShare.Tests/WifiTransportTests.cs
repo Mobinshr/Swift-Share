@@ -1,3 +1,4 @@
+using Xunit;
 using System.Net;
 using System.Text;
 using SwiftShare;
@@ -19,6 +20,13 @@ public sealed class WifiTransportTests
         Assert.Equal("My Android Phone", peer!.Name);
         Assert.Equal(IPAddress.Parse("192.168.1.25"), peer.Address);
         Assert.Equal(WifiTransport.TcpPort, peer.Port);
+    }
+
+    [Fact]
+    public void DiscoveryResponseUsesTheSharedBase64UrlWireFormat()
+    {
+        var response = WifiTransport.CreateDiscoveryResponse("PC");
+        Assert.Equal("SWIFT-SHARE-DEVICE/1|43821|UEM", Encoding.UTF8.GetString(response));
     }
 
     [Fact]

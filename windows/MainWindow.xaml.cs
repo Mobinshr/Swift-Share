@@ -32,6 +32,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        FlowDirection = _preferences.Language == "fa"
+            ? FlowDirection.RightToLeft
+            : FlowDirection.LeftToRight;
         DevicesList.ItemsSource = _devices;
         WifiDevicesList.ItemsSource = _wifiDevices;
         _updateStatus = AppLocalization.T("نسخه فعلی: ", "Current version: ") + UpdateManager.CurrentVersion;

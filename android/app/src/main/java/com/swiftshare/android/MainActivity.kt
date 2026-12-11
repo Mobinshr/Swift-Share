@@ -1,6 +1,17 @@
 package com.swiftshare.android
 
 import android.Manifest
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,7 +81,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.Text as MaterialText
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
@@ -133,6 +144,7 @@ private data class PreparedTransferFile(val file: File, val name: String, val si
 private const val UPDATE_PREFS = "swift_share_update"
 private const val PENDING_UPDATE_VERSION = "pending_update_version"
 private const val UPDATE_APK_FILE = "swift-share-update.apk"
+private const val UPDATE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
 
 private fun cleanupInstalledUpdate(context: Context) {
     val preferences = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
@@ -159,6 +171,7 @@ class MainActivity : ComponentActivity() {
     private var wifiReceiving by mutableStateOf(false)
     private var pendingWifiSend = false
     private var preferredTransport by mutableStateOf("wifi")
+    private var language by mutableStateOf("fa")
     private var showSettings by mutableStateOf(false)
     private var selectedAddress by mutableStateOf("")
     private var status by mutableStateOf("در حال آماده‌سازی بلوتوث")
@@ -167,10 +180,13 @@ class MainActivity : ComponentActivity() {
     private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
     private var incomingDeviceName by mutableStateOf<String?>(null)
     private var incomingApproval: CompletableDeferred<Boolean>? = null
-    private var updateStatus by mutableStateOf("نسخه فعلی: ${BuildConfig.VERSION_NAME}")
+    private var updateStatus by mutableStateOf("نسخه فعلی: " + BuildConfig.VERSION_NAME)
     private var updateBusy by mutableStateOf(false)
     private var updateRetryAvailable by mutableStateOf(false)
     private var updateProgress by mutableFloatStateOf(0f)
+    private var availableUpdate by mutableStateOf<AppUpdate?>(null)
+    private var showUpdateDialog by mutableStateOf(false)
+    private var updateFeedback by mutableStateOf<String?>(null)
     private var downloadedApk by mutableStateOf<File?>(null)
     private var serverSocket: BluetoothServerSocket? = null
     private var activeReceiveSocket: BluetoothSocket? = null
@@ -202,9 +218,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cleanupInstalledUpdate(this)
-        preferredTransport = getSharedPreferences("swift_share_settings", MODE_PRIVATE)
-            .getString("preferred_transport", "wifi") ?: "wifi"
+        val appPreferences = getSharedPreferences("swift_share_settings", MODE_PRIVATE)
+        preferredTransport = appPreferences.getString("preferred_transport", "wifi") ?: "wifi"
+        language = appPreferences.getString("language", "fa") ?: "fa"
+        AppLanguage.currentLanguage = language
         setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides AppLanguage.layoutDirection(language)
+            ) {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = SharePalette.Primary,
                 onPrimary = SharePalette.Background,
@@ -220,6 +241,7 @@ class MainActivity : ComponentActivity() {
                     if (showSettings) {
                         SettingsScreen(
                             preferredTransport = preferredTransport,
+                            language = language,
                             version = BuildConfig.VERSION_NAME,
                             updateStatus = updateStatus,
                             updateBusy = updateBusy,
@@ -227,8 +249,9 @@ class MainActivity : ComponentActivity() {
                             updateProgress = updateProgress,
                             hasDownloadedUpdate = downloadedApk?.exists() == true,
                             onPreferredChange = { savePreferredTransport(it) },
+                            onLanguageChange = { saveLanguage(it) },
                             onBack = { showSettings = false },
-                            onCheckUpdates = { checkForUpdates() },
+                            onCheckUpdates = { checkForUpdates(showFeedback = true) },
                             onInstallUpdate = { installDownloadedUpdate() }
                         )
                     } else {
@@ -245,6 +268,12 @@ class MainActivity : ComponentActivity() {
                             wifiStatus = wifiStatus,
                             wifiReceiving = wifiReceiving,
                             preferredTransport = preferredTransport,
+                            updateAvailable = availableUpdate != null,
+                            updateChecking = updateBusy,
+                            onOpenUpdate = {
+                                if (availableUpdate != null) showUpdateDialog = true
+                                else checkForUpdates(showFeedback = true)
+                            },
                             onPreferredChange = { savePreferredTransport(it) },
                             onRefresh = { refreshPairedDevices() },
                             onSelect = { selectedAddress = it },
@@ -263,10 +292,38 @@ class MainActivity : ComponentActivity() {
                             onRejectIncoming = { answerIncoming(false) },
                         )
                     }
+                    if (showUpdateDialog && availableUpdate != null) {
+                        UpdatePromptDialog(
+                            info = availableUpdate!!,
+                            currentVersion = BuildConfig.VERSION_NAME,
+                            currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                            busy = updateBusy,
+                            progress = updateProgress,
+                            status = updateStatus,
+                            onDownload = { downloadAndInstallUpdate() },
+                            onDismiss = { if (!updateBusy) showUpdateDialog = false }
+                        )
+                    }
+                    updateFeedback?.let { message ->
+                        AlertDialog(
+                            onDismissRequest = { updateFeedback = null },
+                            title = { Text("Swift Share") },
+                            text = { Text(message) },
+                            confirmButton = {
+                                TextButton(onClick = { updateFeedback = null }) { Text("باشه") }
+                            }
+                        )
+                    }
                 }
+            }
             }
         }
         refreshPairedDevices()
+        val lastCheck = appPreferences.getLong("last_update_check", 0L)
+        val updateWasAvailable = appPreferences.getBoolean("update_available", false)
+        if (updateWasAvailable || System.currentTimeMillis() - lastCheck >= UPDATE_CHECK_INTERVAL_MS) {
+            checkForUpdates(showFeedback = false)
+        }
     }
 
     private fun withBluetoothPermission(action: () -> Unit) {

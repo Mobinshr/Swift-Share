@@ -201,6 +201,41 @@
                     </StackPanel>
                 </Border>
 
+                <Border Background="#15243A" BorderBrush="#263B57" BorderThickness="1"
+                        CornerRadius="18" Padding="19" Margin="0,0,0,17">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0">
+                            <TextBlock Text="{DynamicResource WifiTitle}" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="WifiLocalAddressText" Text="Wi-Fi: —"
+                                       Foreground="#A8B8CD" FontSize="12" Margin="0,6,0,0"/>
+                            <TextBlock Text="{DynamicResource WifiInstruction}" Foreground="#8296AF"
+                                       FontSize="11" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <Grid Grid.Row="1" Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="WifiHostTextBox" Height="40" Padding="10,6"
+                                     VerticalContentAlignment="Center" Background="#1B2D45"
+                                     Foreground="#F4F7FC" BorderBrush="#314966"
+                                     ToolTip="{DynamicResource WifiHostToolTip}"/>
+                            <Button Grid.Column="1" Content="{DynamicResource WifiSendButton}"
+                                    Click="WifiSend_Click" Style="{StaticResource PrimaryActionButton}"
+                                    Margin="10,0,0,0"/>
+                            <Button x:Name="WifiReceiveButton" Grid.Column="2"
+                                    Content="{DynamicResource WifiReceiveStartButton}"
+                                    Click="WifiReceive_Click" Style="{StaticResource QuietButton}"
+                                    Margin="10,0,0,0"/>
+                        </Grid>
+                    </Grid>
+                </Border>
+
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.15*"/>

@@ -215,6 +215,7 @@ internal static class UpdateManager
             $staged = '{{EscapePowerShell(stagedExecutable)}}'
             $backup = '{{EscapePowerShell(backupExecutable)}}'
             $log = '{{EscapePowerShell(logPath)}}'
+            $hadPreviousInstall = $false
 
             function Write-UpdateLog([string]$message) {
                 try {
@@ -391,7 +392,11 @@ internal static class UpdateManager
                     throw 'Setup completed without writing the installation marker.'
                 }
 
-                Start-Process -FilePath $target | Out-Null
+                $newProcess = Start-Process -FilePath $target -PassThru
+                Start-Sleep -Seconds 5
+                if ($newProcess.HasExited) {
+                    throw "The installed application exited during startup (exit code $($newProcess.ExitCode))."
+                }
                 if (Test-Path -LiteralPath $backup) {
                     Remove-Item -LiteralPath $backup -Force
                 }

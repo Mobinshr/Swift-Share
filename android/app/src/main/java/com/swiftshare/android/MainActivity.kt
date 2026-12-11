@@ -103,6 +103,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -323,6 +324,16 @@ class MainActivity : ComponentActivity() {
         val updateWasAvailable = appPreferences.getBoolean("update_available", false)
         if (updateWasAvailable || System.currentTimeMillis() - lastCheck >= UPDATE_CHECK_INTERVAL_MS) {
             checkForUpdates(showFeedback = false)
+        }
+        lifecycleScope.launch {
+            while (isActive) {
+                delay(60L * 60L * 1000L)
+                val preferences = getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE)
+                val checkedAt = preferences.getLong("last_update_check", 0L)
+                if (System.currentTimeMillis() - checkedAt >= UPDATE_CHECK_INTERVAL_MS) {
+                    checkForUpdates(showFeedback = false)
+                }
+            }
         }
     }
 

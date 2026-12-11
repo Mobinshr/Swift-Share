@@ -1,0 +1,38 @@
+ <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <sys:String x:Key="AppName" xmlns:sys="clr-namespace:System;assembly=mscorlib">Swift Share</sys:String>
+    <sys:String x:Key="WorkspaceLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">Workspace</sys:String>
+    <sys:String x:Key="DashboardLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">◈   Dashboard</sys:String>
+    <sys:String x:Key="SendNavLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">⇧   Send files</sys:String>
+    <sys:String x:Key="ReceiveNavLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">⇩   Receive files</sys:String>
+    <sys:String x:Key="SettingsNavLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">⚙   Settings</sys:String>
+    <sys:String x:Key="ConnectionLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">Connection</sys:String>
+    <sys:String x:Key="BluetoothLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">Bluetooth Classic</sys:String>
+    <sys:String x:Key="CheckingLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">Checking…</sys:String>
+    <sys:String x:Key="PlatformsLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">Android 10+  ·  Windows 10+</sys:String>
+    <sys:String x:Key="MainHeading" xmlns:sys="clr-namespace:System;assembly=mscorlib">Send and receive files</sys:String>
+    <sys:String x:Key="BluetoothConnected" xmlns:sys="clr-namespace:System;assembly=mscorlib">●   Bluetooth connection</sys:String>
+    <sys:String x:Key="SendTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">Send a file</sys:String>
+    <sys:String x:Key="SendDescription" xmlns:sys="clr-namespace:System;assembly=mscorlib">Choose a paired device and select a file to send.</sys:String>
+    <sys:String x:Key="SendButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">Choose file and send</sys:String>
+    <sys:String x:Key="ReceiveTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">Receive files</sys:String>
+    <sys:String x:Key="ReceiveDescription" xmlns:sys="clr-namespace:System;assembly=mscorlib">Enable receiving and approve the incoming request.</sys:String>
+    <sys:String x:Key="ReceiveStartButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">Start receiving</sys:String>
+    <sys:String x:Key="PairedDevicesTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">Paired devices</sys:String>
+    <sys:String x:Key="PairedDevicesDescription" xmlns:sys="clr-namespace:System;assembly=mscorlib">Pair your phone and computer in Bluetooth settings first.</sys:String>
+    <sys:String x:Key="RefreshDevicesButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">Refresh devices</sys:String>
+    <sys:String x:Key="NoPairedDevices" xmlns:sys="clr-namespace:System;assembly=mscorlib">No paired devices found.</sys:String>
+    <sys:String x:Key="TransferStatusTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">Transfer status</sys:String>
+    <sys:String x:Key="InitialTransferStatus" xmlns:sys="clr-namespace:System;assembly=mscorlib">Select a paired device to get started.</sys:String>
+    <sys:String x:Key="ReceiveFolderHint" xmlns:sys="clr-namespace:System;assembly=mscorlib">Received files are saved in the selected folder.</sys:String>
+    <sys:String x:Key="UpdateTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">App updates</sys:String>
+    <sys:String x:Key="UpdateDescription" xmlns:sys="http://schemas.microsoft.com/winfx/2006/xaml">Select below to check for and install a new version.</sys:String>
+    <sys:String x:Key="UpdateButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">Check for updates</sys:String>
+    <sys:String x:Key="SettingsTitle" xmlns:sys="clr-namespace:System;assembly=mscorlib">Settings</sys:String>
+    <sys:String x:Key="LanguageLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">App language</sys:String>
+    <sys:String x:Key="AutoUpdatesLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">Check for updates automatically on launch</sys:String>
+    <sys:String x:Key="SaveFolderLabel" xmlns:sys="clr-namespace:System;assembly=mscorlib">Received files location</sys:String>
+    <sys:String x:Key="BrowseButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">Browse</sys:String>
+    <sys:String x:Key="SaveSettingsButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">Save settings</sys:String>
+    <sys:String x:Key="CancelButton" xmlns:sys="clr-namespace:System;assembly=mscorlib">Cancel</sys:String>
+</ResourceDictionary>

@@ -34,9 +34,11 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             AppVersionText.Text = "v" + UpdateManager.CurrentVersion;
-            UpdateStatusText.Text = "نسخه فعلی: " + UpdateManager.CurrentVersion;
+            UpdateStatusText.Text = AppLocalization.T("نسخه فعلی: ", "Current version: ") + UpdateManager.CurrentVersion;
             UpdateDefaultSendButtonText();
             await RefreshDevicesAsync();
+            if (_preferences.AutoCheckUpdates)
+                CheckUpdates_Click(this, new RoutedEventArgs());
         };
         Closed += (_, _) => { StopReceiving(); StopWifiReceiving(); };
     }
@@ -45,8 +47,8 @@ public partial class MainWindow : Window
 
     private async Task RefreshDevicesAsync()
     {
-        BluetoothStatus.Text = "در حال خواندن دستگاه‌های جفت‌شده…";
-        StatusText.Text = "در حال بررسی دستگاه‌های بلوتوث…";
+        BluetoothStatus.Text = AppLocalization.T("در حال خواندن دستگاه‌های جفت‌شده…", "Loading paired devices…");
+        StatusText.Text = AppLocalization.T("در حال بررسی دستگاه‌های بلوتوث…", "Checking Bluetooth devices…");
         try
         {
             var found = await Task.Run(() =>
@@ -60,15 +62,15 @@ public partial class MainWindow : Window
             _devices.Clear();
             foreach (var device in found) _devices.Add(device);
             EmptyDevicesText.Visibility = found.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            BluetoothStatus.Text = found.Length == 0 ? "دستگاه جفت‌شده‌ای وجود ندارد." : found.Length + " دستگاه جفت‌شده";
+            BluetoothStatus.Text = found.Length == 0 ? AppLocalization.T("دستگاه جفت‌شده‌ای وجود ندارد.", "No paired devices found.") : found.Length + AppLocalization.T(" دستگاه جفت‌شده", " paired devices");
             StatusText.Text = found.Length == 0
-                ? "ابتدا گوشی و رایانه را از تنظیمات بلوتوث Pair کنید."
-                : "بلوتوث آماده است. یک دستگاه را برای ارسال انتخاب کنید.";
+                ? AppLocalization.T("ابتدا گوشی و رایانه را از تنظیمات بلوتوث Pair کنید.", "Pair your phone and PC in Bluetooth settings first.")
+                : AppLocalization.T("بلوتوث آماده است. یک دستگاه را برای ارسال انتخاب کنید.", "Bluetooth is ready. Select a device to send a file.");
         }
         catch (Exception error)
         {
-            BluetoothStatus.Text = "وضعیت نامشخص";
-            StatusText.Text = "خواندن دستگاه‌ها ناموفق بود: " + error.Message;
+            BluetoothStatus.Text = AppLocalization.T("وضعیت نامشخص", "Status unavailable");
+            StatusText.Text = AppLocalization.T("خواندن دستگاه‌ها ناموفق بود: ", "Could not read devices: ") + error.Message;
         }
     }
 
@@ -76,15 +78,15 @@ public partial class MainWindow : Window
     {
         if (DevicesList.SelectedItem is not DeviceItem target)
         {
-            StatusText.Text = "ابتدا یک دستگاه جفت‌شده را انتخاب کنید.";
+            StatusText.Text = AppLocalization.T("ابتدا یک دستگاه جفت‌شده را انتخاب کنید.", "Select a paired device first.");
             return;
         }
-        var dialog = new OpenFileDialog { Title = "انتخاب فایل برای ارسال", CheckFileExists = true, Multiselect = false };
+        var dialog = new OpenFileDialog { Title = AppLocalization.T("انتخاب فایل برای ارسال", "Choose a file to send"), CheckFileExists = true, Multiselect = false };
         if (dialog.ShowDialog(this) != true) return;
 
         SendButton.IsEnabled = false;
         TransferProgress.Value = 0;
-        StatusText.Text = "در حال اتصال امن به " + target.Name + "…";
+        StatusText.Text = AppLocalization.T("در حال اتصال امن به ", "Connecting securely to ") + target.Name + "…";
         var progress = new ProgressUpdateThrottle(
             new Progress<double>(value => TransferProgress.Value = value * 100));
         try
@@ -100,11 +102,11 @@ public partial class MainWindow : Window
                 using var stream = client.GetStream();
                 await TransferProtocol.SendFileAsync(stream, dialog.FileName, progress, CancellationToken.None);
             });
-            StatusText.Text = "فایل با موفقیت ارسال شد و صحت آن در مقصد تأیید شد.";
+            StatusText.Text = AppLocalization.T("فایل با موفقیت ارسال شد و صحت آن در مقصد تأیید شد.", "File sent successfully and verified by the receiver.");
         }
         catch (Exception error)
         {
-            StatusText.Text = "ارسال ناموفق بود: " + error.Message;
+            StatusText.Text = AppLocalization.T("ارسال ناموفق بود: ", "Send failed: ") + error.Message;
             MessageBox.Show(this, error.Message, "Swift Share", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally { SendButton.IsEnabled = true; }
@@ -115,7 +117,7 @@ public partial class MainWindow : Window
         if (_listener is not null)
         {
             StopReceiving();
-            StatusText.Text = "دریافت متوقف شد.";
+            StatusText.Text = AppLocalization.T("دریافت متوقف شد.", "Receiving stopped.");
             return;
         }
         try
@@ -124,23 +126,23 @@ public partial class MainWindow : Window
             listener.Start();
             _listener = listener;
             _receiveCancellation = new CancellationTokenSource();
-            ReceiveButton.Content = "توقف دریافت";
-            StatusText.Text = "در انتظار اتصال امن دستگاه جفت‌شده…";
-            BluetoothStatus.Text = "آماده دریافت";
+            ReceiveButton.Content = AppLocalization.T("توقف دریافت", "Stop receiving");
+            StatusText.Text = AppLocalization.T("در انتظار اتصال امن دستگاه جفت‌شده…", "Waiting for a paired device to connect securely…");
+            BluetoothStatus.Text = AppLocalization.T("آماده دریافت", "Ready to receive");
             TransferProgress.Value = 0;
             await ReceiveLoopAsync(listener, _receiveCancellation.Token);
         }
         catch (OperationCanceledException)
         {
-            StatusText.Text = "دریافت متوقف شد.";
+            StatusText.Text = AppLocalization.T("دریافت متوقف شد.", "Receiving stopped.");
         }
         catch (Exception error)
         {
             if (_receiveCancellation?.IsCancellationRequested == true)
-                StatusText.Text = "دریافت متوقف شد.";
+                StatusText.Text = AppLocalization.T("دریافت متوقف شد.", "Receiving stopped.");
             else
             {
-                StatusText.Text = "شروع دریافت ناموفق بود: " + error.Message;
+                StatusText.Text = AppLocalization.T("شروع دریافت ناموفق بود: ", "Could not start receiving: ") + error.Message;
                 MessageBox.Show(this, error.Message, "Swift Share", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
@@ -174,26 +176,26 @@ public partial class MainWindow : Window
                 try
                 {
                     var remoteName = string.IsNullOrWhiteSpace(client.RemoteMachineName)
-                        ? "دستگاه بلوتوث ناشناس"
+                        ? AppLocalization.T("دستگاه بلوتوث ناشناس", "Unknown Bluetooth device")
                         : client.RemoteMachineName;
                     var approval = MessageBox.Show(
                         this,
-                        remoteName + " درخواست ارسال فایل دارد. فقط درصورت اعتماد به این دستگاه دریافت را تأیید کنید.",
-                        "Swift Share · درخواست دریافت",
+                        remoteName + AppLocalization.T(" درخواست ارسال فایل دارد. فقط درصورت اعتماد به این دستگاه دریافت را تأیید کنید.", " wants to send a file. Accept only if you trust this device."),
+                        AppLocalization.T("Swift Share · درخواست دریافت", "Swift Share · Incoming transfer"),
                         MessageBoxButton.YesNo,
                         MessageBoxImage.Question);
                     if (approval != MessageBoxResult.Yes)
                     {
-                        StatusText.Text = "درخواست دریافت از " + remoteName + " رد شد.";
+                        StatusText.Text = AppLocalization.T("درخواست دریافت از ", "Incoming request from ") + remoteName + AppLocalization.T(" رد شد.", " was rejected.");
                         continue;
                     }
 
-                    StatusText.Text = "در حال دریافت و بررسی صحت فایل از " + remoteName + "…";
+                    StatusText.Text = AppLocalization.T("در حال دریافت و بررسی صحت فایل از ", "Receiving and verifying a file from ") + remoteName + "…";
                     using var stream = client.GetStream();
                     var path = await Task.Run(
-                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token),
+                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token, _preferences.SaveFolder),
                         token);
-                    StatusText.Text = "فایل ذخیره و صحت آن تأیید شد: " + path;
+                    StatusText.Text = AppLocalization.T("فایل ذخیره و صحت آن تأیید شد: ", "File saved and verified: ") + path;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -201,7 +203,7 @@ public partial class MainWindow : Window
                 }
                 catch (Exception error) when (!token.IsCancellationRequested)
                 {
-                    StatusText.Text = "دریافت این فایل ناموفق بود: " + error.Message;
+                    StatusText.Text = AppLocalization.T("دریافت این فایل ناموفق بود: ", "This file could not be received: ") + error.Message;
                 }
                 finally
                 {
@@ -218,15 +220,15 @@ public partial class MainWindow : Window
         _activeClient = null;
         try { _listener?.Stop(); _listener?.Dispose(); } catch { }
         _listener = null;
-        ReceiveButton.Content = "شروع دریافت";
-        if (IsLoaded) BluetoothStatus.Text = "آماده";
+        ReceiveButton.Content = AppLocalization.T("شروع دریافت", "Start receiving");
+        if (IsLoaded) BluetoothStatus.Text = AppLocalization.T("آماده", "Ready");
     }
 
     private void UpdateDefaultSendButtonText()
     {
         DefaultSendButton.Content = _preferences.PreferredTransport == "wifi"
-            ? "ارسال با Wi-Fi"
-            : "ارسال با Bluetooth";
+            ? AppLocalization.T("ارسال با Wi-Fi", "Send over Wi-Fi")
+            : AppLocalization.T("ارسال با Bluetooth", "Send over Bluetooth");
     }
 
     private void DefaultSend_Click(object sender, RoutedEventArgs e)
@@ -239,21 +241,20 @@ public partial class MainWindow : Window
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new SettingsWindow(_preferences.PreferredTransport, UpdateManager.CurrentVersion)
+        var dialog = new SettingsWindow(_preferences, UpdateManager.CurrentVersion)
         {
             Owner = this
         };
         if (dialog.ShowDialog() != true) return;
-        _preferences.PreferredTransport = dialog.SelectedTransport;
-        _preferences.Save();
+        AppLocalization.Apply(_preferences.Language);
         UpdateDefaultSendButtonText();
-        StatusText.Text = "تنظیمات ذخیره شد.";
+        StatusText.Text = AppLocalization.T("تنظیمات ذخیره شد.", "Settings saved.");
     }
 
     private async void WifiDiscover_Click(object sender, RoutedEventArgs e)
     {
         WifiDiscoverButton.IsEnabled = false;
-        WifiStatusText.Text = "در حال جست‌وجوی دستگاه‌های حاضر در شبکه…";
+        WifiStatusText.Text = AppLocalization.T("در حال جست‌وجوی دستگاه‌های حاضر در شبکه…", "Discovering devices on the network…");
         try
         {
             var found = await WifiTransport.DiscoverAsync(
@@ -264,12 +265,12 @@ public partial class MainWindow : Window
                 ? Visibility.Visible
                 : Visibility.Collapsed;
             WifiStatusText.Text = found.Count == 0
-                ? "دستگاهی پیدا نشد؛ دریافت Wi-Fi را در دستگاه مقصد روشن کنید و هر دو را به یک شبکه وصل کنید."
-                : found.Count + " دستگاه در شبکه پیدا شد.";
+                ? AppLocalization.T("دستگاهی پیدا نشد؛ دریافت Wi-Fi را در دستگاه مقصد روشن کنید و هر دو را به یک شبکه وصل کنید.", "No device found. Enable Wi-Fi receiving on the destination and connect both devices to the same network.")
+                : found.Count + AppLocalization.T(" دستگاه در شبکه پیدا شد.", " device(s) found on the network.");
         }
         catch (Exception error)
         {
-            WifiStatusText.Text = "جست‌وجوی Wi-Fi ناموفق بود: " + error.Message;
+            WifiStatusText.Text = AppLocalization.T("جست‌وجوی Wi-Fi ناموفق بود: ", "Wi-Fi discovery failed: ") + error.Message;
         }
         finally
         {
@@ -281,13 +282,13 @@ public partial class MainWindow : Window
     {
         if (WifiDevicesList.SelectedItem is not WifiPeer target)
         {
-            WifiStatusText.Text = "ابتدا یک دستگاه Wi-Fi را انتخاب کنید.";
+            WifiStatusText.Text = AppLocalization.T("ابتدا یک دستگاه Wi-Fi را انتخاب کنید.", "Select a Wi-Fi device first.");
             return;
         }
 
         var dialog = new OpenFileDialog
         {
-            Title = "انتخاب فایل برای ارسال از طریق Wi-Fi",
+            Title = AppLocalization.T("انتخاب فایل برای ارسال از طریق Wi-Fi", "Choose a file to send over Wi-Fi"),
             CheckFileExists = true,
             Multiselect = false
         };
@@ -295,7 +296,7 @@ public partial class MainWindow : Window
 
         WifiSendButton.IsEnabled = false;
         TransferProgress.Value = 0;
-        WifiStatusText.Text = "در حال اتصال به " + target.Name + "…";
+        WifiStatusText.Text = AppLocalization.T("در حال اتصال به ", "Connecting to ") + target.Name + "…";
         var progress = new ProgressUpdateThrottle(
             new Progress<double>(value => TransferProgress.Value = value * 100));
         try
@@ -308,13 +309,13 @@ public partial class MainWindow : Window
                 await TransferProtocol.SendFileAsync(
                     stream, dialog.FileName, progress, CancellationToken.None);
             });
-            WifiStatusText.Text = "فایل با Wi-Fi ارسال شد و مقصد صحت آن را تأیید کرد.";
-            StatusText.Text = "ارسال Wi-Fi کامل شد: " + Path.GetFileName(dialog.FileName);
+            WifiStatusText.Text = AppLocalization.T("فایل با Wi-Fi ارسال شد و مقصد صحت آن را تأیید کرد.", "File sent over Wi-Fi and verified by the receiver.");
+            StatusText.Text = AppLocalization.T("ارسال Wi-Fi کامل شد: ", "Wi-Fi transfer completed: ") + Path.GetFileName(dialog.FileName);
         }
         catch (Exception error)
         {
-            WifiStatusText.Text = "ارسال Wi-Fi ناموفق بود: " + error.Message;
-            MessageBox.Show(this, error.Message, "ارسال Wi-Fi",
+            WifiStatusText.Text = AppLocalization.T("ارسال Wi-Fi ناموفق بود: ", "Wi-Fi send failed: ") + error.Message;
+            MessageBox.Show(this, error.Message, AppLocalization.T("ارسال Wi-Fi", "Wi-Fi send"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
@@ -328,7 +329,7 @@ public partial class MainWindow : Window
         if (_wifiListener is not null)
         {
             StopWifiReceiving();
-            WifiStatusText.Text = "دریافت Wi-Fi متوقف شد.";
+            WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi متوقف شد.", "Wi-Fi receiving stopped.");
             return;
         }
 
@@ -345,24 +346,24 @@ public partial class MainWindow : Window
             _ = WifiTransport.RespondToDiscoveryAsync(
                 discoveryServer, Environment.MachineName, token);
 
-            WifiReceiveButton.Content = "توقف دریافت Wi-Fi";
-            WifiStatusText.Text = "دریافت Wi-Fi فعال است؛ اکنون از دستگاه مقابل جست‌وجو را بزنید.";
-            StatusText.Text = "در انتظار اتصال Wi-Fi…";
+            WifiReceiveButton.Content = AppLocalization.T("توقف دریافت Wi-Fi", "Stop Wi-Fi receiving");
+            WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi فعال است؛ اکنون از دستگاه مقابل جست‌وجو را بزنید.", "Wi-Fi receiving is active. Discover this device from the other device.");
+            StatusText.Text = AppLocalization.T("در انتظار اتصال Wi-Fi…", "Waiting for a Wi-Fi connection…");
             TransferProgress.Value = 0;
             await ReceiveWifiLoopAsync(listener, token);
         }
         catch (OperationCanceledException) when (_wifiCancellation?.IsCancellationRequested == true)
         {
-            WifiStatusText.Text = "دریافت Wi-Fi متوقف شد.";
+            WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi متوقف شد.", "Wi-Fi receiving stopped.");
         }
         catch (Exception error)
         {
             if (_wifiCancellation?.IsCancellationRequested == true)
-                WifiStatusText.Text = "دریافت Wi-Fi متوقف شد.";
+                WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi متوقف شد.", "Wi-Fi receiving stopped.");
             else
             {
-                WifiStatusText.Text = "شروع دریافت Wi-Fi ناموفق بود: " + error.Message;
-                MessageBox.Show(this, error.Message, "دریافت Wi-Fi",
+                WifiStatusText.Text = AppLocalization.T("شروع دریافت Wi-Fi ناموفق بود: ", "Could not start Wi-Fi receiving: ") + error.Message;
+                MessageBox.Show(this, error.Message, AppLocalization.T("دریافت Wi-Fi", "Wi-Fi receiving"),
                     MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
@@ -397,25 +398,25 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    var remote = client.Client.RemoteEndPoint?.ToString() ?? "دستگاه شبکه";
+                    var remote = client.Client.RemoteEndPoint?.ToString() ?? AppLocalization.T("دستگاه شبکه", "Network device");
                     var approval = MessageBox.Show(
                         this,
-                        remote + " درخواست ارسال فایل دارد. فقط در صورت اعتماد به این دستگاه دریافت را تأیید کنید.",
-                        "درخواست دریافت Wi-Fi",
+                        remote + AppLocalization.T(" درخواست ارسال فایل دارد. فقط در صورت اعتماد به این دستگاه دریافت را تأیید کنید.", " wants to send a file. Accept only if you trust this device."),
+                        AppLocalization.T("درخواست دریافت Wi-Fi", "Incoming Wi-Fi transfer"),
                         MessageBoxButton.YesNo,
                         MessageBoxImage.Question);
                     if (approval != MessageBoxResult.Yes)
                     {
-                        WifiStatusText.Text = "درخواست دریافت از " + remote + " رد شد.";
+                        WifiStatusText.Text = AppLocalization.T("درخواست دریافت از ", "Incoming request from ") + remote + AppLocalization.T(" رد شد.", " was rejected.");
                         continue;
                     }
 
-                    WifiStatusText.Text = "در حال دریافت و بررسی فایل از طریق Wi-Fi…";
+                    WifiStatusText.Text = AppLocalization.T("در حال دریافت و بررسی فایل از طریق Wi-Fi…", "Receiving and verifying file over Wi-Fi…");
                     using var stream = client.GetStream();
                     var path = await Task.Run(
-                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token), token);
-                    WifiStatusText.Text = "فایل دریافت و صحت آن تأیید شد: " + Path.GetFileName(path);
-                    StatusText.Text = "دریافت Wi-Fi کامل شد.";
+                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token, _preferences.SaveFolder), token);
+                    WifiStatusText.Text = AppLocalization.T("فایل دریافت و صحت آن تأیید شد: ", "File received and verified: ") + Path.GetFileName(path);
+                    StatusText.Text = AppLocalization.T("دریافت Wi-Fi کامل شد.", "Wi-Fi receiving completed.");
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -423,7 +424,7 @@ public partial class MainWindow : Window
                 }
                 catch (Exception error) when (!token.IsCancellationRequested)
                 {
-                    WifiStatusText.Text = "دریافت فایل ناموفق بود: " + error.Message;
+                    WifiStatusText.Text = AppLocalization.T("دریافت فایل ناموفق بود: ", "File receive failed: ") + error.Message;
                 }
                 finally
                 {
@@ -442,9 +443,9 @@ public partial class MainWindow : Window
         _wifiListener = null;
         try { _wifiDiscoveryServer?.Dispose(); } catch { }
         _wifiDiscoveryServer = null;
-        WifiReceiveButton.Content = "شروع دریافت Wi-Fi";
+        WifiReceiveButton.Content = AppLocalization.T("شروع دریافت Wi-Fi", "Start Wi-Fi receiving");
         if (IsLoaded && WifiStatusText is not null)
-            WifiStatusText.Text = "دریافت Wi-Fi آماده شروع است.";
+            WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi آماده شروع است.", "Wi-Fi receiving is ready to start.");
     }
 
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
@@ -456,28 +457,28 @@ public partial class MainWindow : Window
         {
             if (_availableUpdate is null)
             {
-                UpdateStatusText.Text = "در حال بررسی نسخه جدید در گیت‌هاب…";
+                UpdateStatusText.Text = AppLocalization.T("در حال بررسی نسخه جدید در گیت‌هاب…", "Checking GitHub for updates…");
                 var update = await UpdateManager.CheckForUpdateAsync(UpdateManager.CurrentVersion);
                 if (update is null)
                 {
-                    UpdateStatusText.Text = "برنامه به‌روز است · نسخه " + UpdateManager.CurrentVersion;
-                    UpdateButton.Content = "بررسی به‌روزرسانی";
+                    UpdateStatusText.Text = AppLocalization.T("برنامه به‌روز است · نسخه ", "App is up to date · version ") + UpdateManager.CurrentVersion;
+                    UpdateButton.Content = AppLocalization.T("بررسی به‌روزرسانی", "Check for updates");
                     return;
                 }
 
                 _availableUpdate = update;
-                UpdateStatusText.Text = "نسخه " + update.Version + " موجود است. " + update.Notes;
-                UpdateButton.Content = "دانلود و نصب نسخه " + update.Version;
+                UpdateStatusText.Text = AppLocalization.T("نسخه ", "Version ") + update.Version + AppLocalization.T(" موجود است. ", " is available. ") + update.Notes;
+                UpdateButton.Content = AppLocalization.T("دانلود و نصب نسخه ", "Download and install v") + update.Version;
                 return;
             }
 
-            UpdateStatusText.Text = "در حال دانلود و بررسی صحت فایل نسخه " + _availableUpdate.Version + "…";
+            UpdateStatusText.Text = AppLocalization.T("در حال دانلود و بررسی صحت فایل نسخه ", "Downloading and verifying v") + _availableUpdate.Version + "…";
             var updateVersion = _availableUpdate.Version;
             var isDownloading = true;
             var progress = new Progress<double>(value =>
             {
                 if (isDownloading && _availableUpdate?.Version == updateVersion)
-                    UpdateStatusText.Text = "دانلود و بررسی صحت فایل: " + (value * 100).ToString("0") + "%";
+                    UpdateStatusText.Text = AppLocalization.T("دانلود و بررسی صحت فایل: ", "Downloading and verifying: ") + (value * 100).ToString("0") + "%";
             });
             var folder = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -486,15 +487,15 @@ public partial class MainWindow : Window
             await UpdateManager.DownloadVerifiedAsync(_availableUpdate, installer, progress);
             isDownloading = false;
 
-            UpdateStatusText.Text = "دانلود و بررسی صحت کامل شد؛ در حال آماده‌سازی نصب…";
+            UpdateStatusText.Text = AppLocalization.T("دانلود و بررسی صحت کامل شد؛ در حال آماده‌سازی نصب…", "Download verified; preparing installation…");
             UpdateManager.LaunchWindowsUpdater(installer);
             Application.Current.Shutdown();
         }
         catch (Exception error)
         {
-            UpdateStatusText.Text = "به‌روزرسانی ناموفق بود: " + error.Message;
+            UpdateStatusText.Text = AppLocalization.T("به‌روزرسانی ناموفق بود: ", "Update failed: ") + error.Message;
             _availableUpdate = null;
-            UpdateButton.Content = "تلاش دوباره برای به‌روزرسانی";
+            UpdateButton.Content = AppLocalization.T("تلاش دوباره برای به‌روزرسانی", "Retry update");
         }
         finally
         {
@@ -507,7 +508,7 @@ public partial class MainWindow : Window
     {
         internal DeviceItem(string? name, BluetoothAddress address)
         {
-            Name = string.IsNullOrWhiteSpace(name) ? "دستگاه بدون نام" : name;
+            Name = string.IsNullOrWhiteSpace(name) ? AppLocalization.T("دستگاه بدون نام", "Unnamed device") : name;
             Address = address;
             AddressText = address.ToString();
         }

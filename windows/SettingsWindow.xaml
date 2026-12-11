@@ -1,9 +1,10 @@
 <Window x:Class="SwiftShare.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="تنظیمات" Width="460" Height="500" ResizeMode="NoResize"
-        WindowStartupLocation="CenterOwner" Background="#0B1220"
-        Foreground="#F4F7FC">
+        Title="{DynamicResource SettingsTitle}" Width="520" Height="560"
+        MinWidth="480" MinHeight="500" WindowStyle="SingleBorderWindow"
+        ResizeMode="CanResize" WindowStartupLocation="CenterOwner"
+        Background="#0B1220" Foreground="#F4F7FC">
     <Window.Resources>
         <SolidColorBrush x:Key="PanelBrush" Color="#15243A"/>
         <SolidColorBrush x:Key="MutedBrush" Color="#A8B8CD"/>
@@ -22,49 +23,72 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <TextBlock Text="تنظیمات" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,18"/>
-        <StackPanel Grid.Row="1">
-            <Border Background="{StaticResource PanelBrush}" CornerRadius="14" Padding="16">
-                <StackPanel>
-                    <TextBlock Text="روش اتصال پیش‌فرض" FontSize="15" FontWeight="SemiBold"/>
-                    <ComboBox x:Name="PreferredTransportCombo" Height="36" Margin="0,12,0,4"
-                              Background="#20334D" Foreground="#F4F7FC">
-                        <ComboBoxItem Content="Wi-Fi" Tag="wifi"/>
-                        <ComboBoxItem Content="Bluetooth" Tag="bluetooth"/>
-                    </ComboBox>
-                    <TextBlock Text="هر دو روش همیشه در صفحه اصلی قابل استفاده هستند."
-                               Foreground="{StaticResource MutedBrush}" FontSize="11"
-                               TextWrapping="Wrap" Margin="0,6,0,0"/>
-                </StackPanel>
-            </Border>
-            <Border Background="{StaticResource PanelBrush}" CornerRadius="14" Padding="16" Margin="0,14,0,0">
-                <StackPanel>
-                    <TextBlock Text="دریافت و امنیت" FontSize="15" FontWeight="SemiBold"/>
-                    <TextBlock Text="تمام درخواست‌های ورودی پیش از ذخیره فایل نیاز به تأیید کاربر دارند."
-                               Foreground="#7ADFC5" FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0"/>
-                    <TextBlock Text="پورت شناسایی شبکه: 43820"
-                               Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,12,0,0"/>
-                    <TextBlock Text="پورت انتقال فایل: 43821"
-                               Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,5,0,0"/>
-                    <TextBlock Text="فایل‌های دریافتی در Downloads\Swift Share ذخیره می‌شوند."
-                               Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,5,0,0"/>
-                </StackPanel>
-            </Border>
-            <Border Background="{StaticResource PanelBrush}" CornerRadius="14" Padding="16" Margin="0,14,0,0">
-                <StackPanel>
-                    <TextBlock Text="درباره برنامه" FontSize="15" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="VersionText" Text="نسخه" Foreground="{StaticResource MutedBrush}"
-                               FontSize="12" Margin="0,10,0,0"/>
-                    <TextBlock Text="انتقال Wi-Fi فقط در شبکه محلی و مورد اعتماد انجام شود."
-                               Foreground="{StaticResource MutedBrush}" FontSize="11"
-                               TextWrapping="Wrap" Margin="0,7,0,0"/>
-                </StackPanel>
-            </Border>
-        </StackPanel>
+        <TextBlock Text="{DynamicResource SettingsTitle}" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,18"/>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <Border Background="{StaticResource PanelBrush}" CornerRadius="14" Padding="16">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource LanguageLabel}" FontSize="15" FontWeight="SemiBold"/>
+                        <ComboBox x:Name="LanguageCombo" Height="36" Margin="0,10,0,0">
+                            <ComboBoxItem Content="فارسی" Tag="fa"/>
+                            <ComboBoxItem Content="English" Tag="en"/>
+                        </ComboBox>
+                        <TextBlock Text="{DynamicResource LanguageHint}" Foreground="{StaticResource MutedBrush}"
+                                   FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+                <Border Background="{StaticResource PanelBrush}" CornerRadius="14" Padding="16" Margin="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource TransportLabel}" FontSize="15" FontWeight="SemiBold"/>
+                        <ComboBox x:Name="TransportCombo" Height="36" Margin="0,10,0,0">
+                            <ComboBoxItem Content="Wi-Fi" Tag="wifi"/>
+                            <ComboBoxItem Content="Bluetooth" Tag="bluetooth"/>
+                        </ComboBox>
+                        <TextBlock Text="{DynamicResource TransportHint}" Foreground="{StaticResource MutedBrush}"
+                                   FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+                <Border Background="{StaticResource PanelBrush}" CornerRadius="14" Padding="16" Margin="0,12,0,0">
+                    <StackPanel>
+                        <CheckBox x:Name="AutoUpdatesCheck" Content="{DynamicResource AutoUpdatesLabel}"
+                                  Foreground="#F4F7FC" FontSize="13"/>
+                        <TextBlock Text="{DynamicResource AutoUpdatesHint}" Foreground="{StaticResource MutedBrush}"
+                                   FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+                <Border Background="{StaticResource PanelBrush}" CornerRadius="14" Padding="16" Margin="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource SaveFolderLabel}" FontSize="15" FontWeight="SemiBold"/>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="SaveFolderText" Height="36" Padding="8"
+                                     VerticalContentAlignment="Center" Background="#20334D"
+                                     Foreground="#F4F7FC" BorderBrush="#314966"/>
+                            <Button Grid.Column="1" Content="{DynamicResource BrowseButton}"
+                                    Click="Browse_Click" Style="{StaticResource ActionButton}" Margin="8,0,0,0"/>
+                        </Grid>
+                        <TextBlock Text="{DynamicResource SaveFolderHint}" Foreground="{StaticResource MutedBrush}"
+                                   FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+                <Border Background="{StaticResource PanelBrush}" CornerRadius="14" Padding="16" Margin="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource AboutLabel}" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="VersionText" Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,8,0,0"/>
+                        <TextBlock Text="{DynamicResource WifiSecurityHint}" Foreground="{StaticResource MutedBrush}"
+                                   FontSize="11" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-            <Button Content="انصراف" Click="Cancel_Click" Style="{StaticResource ActionButton}" Margin="0,0,8,0"/>
-            <Button Content="ذخیره" Click="Save_Click" Style="{StaticResource ActionButton}"
-                    Background="#72B6FF" Foreground="#071629"/>
+            <Button Content="{DynamicResource CancelButton}" Click="Cancel_Click"
+                    Style="{StaticResource ActionButton}" Margin="0,0,8,0"/>
+            <Button Content="{DynamicResource SaveButton}" Click="Save_Click"
+                    Style="{StaticResource ActionButton}" Background="#72B6FF" Foreground="#071629"/>
         </StackPanel>
     </Grid>
 </Window>

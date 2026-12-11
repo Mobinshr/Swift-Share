@@ -14,6 +14,26 @@ public sealed class TransferProtocolTests
     }
 
     [Fact]
+    public void TransferProgressIsThrottledButAlwaysReportsCompletion()
+    {
+        var received = new List<double>();
+        var sink = new RecordingProgress(received);
+        var throttle = new ProgressUpdateThrottle(sink, TimeSpan.FromHours(1));
+
+        throttle.Report(0.1);
+        throttle.Report(0.2);
+        throttle.Report(0.7);
+        throttle.Report(1.0);
+
+        Assert.Equal(new[] { 0.1, 1.0 }, received);
+    }
+
+    private sealed class RecordingProgress(List<double> values) : IProgress<double>
+    {
+        public void Report(double value) => values.Add(value);
+    }
+
+    [Fact]
     public void HeaderRoundTripsNameSizeAndSha256()
     {
         var digest = SHA256.HashData("sample payload"u8.ToArray());

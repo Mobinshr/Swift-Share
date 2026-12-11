@@ -113,7 +113,7 @@ internal static class TransferProtocol
             throw new InvalidDataException("The file size is outside the supported range.");
 
         var fileName = Path.GetFileName(filePath);
-        var expectedHash = await SHA256.HashDataAsync(source, token);
+        var expectedHash = await SHA256.HashDataAsync(source, token).ConfigureAwait(false);
         source.Position = 0;
         WriteHeader(stream, fileName, source.Length, expectedHash);
 
@@ -121,9 +121,9 @@ internal static class TransferProtocol
         var buffer = new byte[64 * 1024];
         long sent = 0;
         int read;
-        while ((read = await source.ReadAsync(buffer, token)) > 0)
+        while ((read = await source.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
         {
-            await stream.WriteAsync(buffer.AsMemory(0, read), token);
+            await stream.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
             digest.AppendData(buffer, 0, read);
             sent += read;
             progress?.Report(source.Length == 0 ? 1 : (double)sent / source.Length);
@@ -134,9 +134,9 @@ internal static class TransferProtocol
         if (!CryptographicOperations.FixedTimeEquals(expectedHash, digest.GetHashAndReset()))
             throw new InvalidDataException("The source file changed while it was being sent.");
 
-        await stream.FlushAsync(token);
+        await stream.FlushAsync(token).ConfigureAwait(false);
         var ack = new byte[1];
-        await stream.ReadExactlyAsync(ack, token);
+        await stream.ReadExactlyAsync(ack, token).ConfigureAwait(false);
         if (ack[0] != Acknowledgement)
             throw new InvalidDataException("The receiving device did not confirm the file integrity.");
     }
@@ -172,16 +172,16 @@ internal static class TransferProtocol
                 while (received < header.FileSize)
                 {
                     var requested = (int)Math.Min(buffer.Length, header.FileSize - received);
-                    var count = await stream.ReadAsync(buffer.AsMemory(0, requested), token);
+                    var count = await stream.ReadAsync(buffer.AsMemory(0, requested), token).ConfigureAwait(false);
                     if (count == 0)
                         throw new EndOfStreamException("The Bluetooth connection ended before the file was complete.");
 
-                    await output.WriteAsync(buffer.AsMemory(0, count), token);
+                    await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                     digest.AppendData(buffer, 0, count);
                     received += count;
                     progress?.Report(header.FileSize == 0 ? 1 : (double)received / header.FileSize);
                 }
-                await output.FlushAsync(token);
+                await output.FlushAsync(token).ConfigureAwait(false);
             }
 
             var actualHash = digest.GetHashAndReset();
@@ -189,7 +189,7 @@ internal static class TransferProtocol
                 throw new InvalidDataException("SHA-256 verification failed. The incomplete or altered file was discarded.");
 
             destinationPath = MoveToUniquePath(temporaryPath, folder, header.FileName);
-            await stream.WriteAsync(new byte[] { Acknowledgement }, token);
+            await stream.WriteAsync(new byte[] { Acknowledgement }, token).ConfigureAwait(false);
             await stream.FlushAsync(token);
             return destinationPath;
         }

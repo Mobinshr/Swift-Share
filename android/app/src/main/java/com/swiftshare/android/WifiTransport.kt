@@ -50,7 +50,7 @@ internal object WifiTransport {
             val interfaces = NetworkInterface.getNetworkInterfaces()
             while (interfaces.hasMoreElements()) {
                 val network = interfaces.nextElement()
-                if (!network.isUp || network.isLoopback || !network.supportsMulticast()) continue
+                if (!network.isUp || network.isLoopback) continue
                 for (entry in network.interfaceAddresses) {
                     entry.broadcast?.let { broadcasts.add(it) }
                 }

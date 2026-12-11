@@ -15,5 +15,4 @@
             <SolidColorBrush x:Key="PrimaryTextBrush" Color="#F5F8FC" />
         </ResourceDictionary>
     </Application.Resources>
-</Application>    </Application.Resources>
 </Application>

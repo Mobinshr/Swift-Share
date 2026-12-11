@@ -32,7 +32,7 @@ class UpdateManagerTest {
             tagName = "v1.0.3",
             packageName = packageName,
             versionCode = 1_000_301L,
-            body = "App version: 1.0.3\nPackage: $packageName\nVersion code: 1000301\n\n## Changes\n- Unified updater.",
+            body = "App version: 1.0.3\nPackage: $packageName\nVersion code: 1000301\nAPK file: Swift-Share-v1.0.3.apk\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe\n\n## Changes\n- Unified updater.",
             draft = draft,
             prerelease = prerelease,
             assets = assets
@@ -48,6 +48,7 @@ class UpdateManagerTest {
         )
 
         assertEquals("1.0.3", update?.version)
+        assertEquals(1_000_301L, update?.versionCode)
         assertTrue(update?.downloadUrl?.endsWith("Swift-Share-v1.0.3.apk") == true)
         assertEquals(validHash, update?.sha256)
         assertEquals("- Unified updater.", update?.notes)

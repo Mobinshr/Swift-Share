@@ -81,23 +81,13 @@ jobs:
           python -c "from PIL import Image; image=Image.open('windows/Assets/SwiftShare.ico'); sizes=image.ico.sizes(); required={(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)}; print('Windows ICO sizes:', sorted(sizes)); assert image.format == 'ICO' and required.issubset(sizes), 'Windows ICO is incomplete or invalid.'"
       - name: Run Windows protocol unit tests
         run: dotnet test tests/SwiftShare.Tests/SwiftShare.Tests.csproj -c Release
-      - name: Publish self-contained Windows executable
+      - name: Publish self-contained Windows application for the Setup installer
         shell: pwsh
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain a semantic version such as 0.2.0." }
           dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o artifacts/windows
           if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "SwiftShare.exe was not produced." }
-      - name: Publish compact framework-dependent Windows executable
-        shell: pwsh
-        run: |
-          $version = (Get-Content VERSION -Raw).Trim()
-          dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:Version=$version -o artifacts/windows-compact
-          if (!(Test-Path artifacts/windows-compact/SwiftShare.exe)) { throw "Compact SwiftShare.exe was not produced." }
-          $fullSize = (Get-Item artifacts/windows/SwiftShare.exe).Length
-          $compactSize = (Get-Item artifacts/windows-compact/SwiftShare.exe).Length
-          if ($compactSize -ge $fullSize) { throw "Compact build is not smaller than the self-contained build." }
-          Write-Host "Self-contained size: $fullSize bytes; compact size: $compactSize bytes."
       - name: Build standard Windows installer
         shell: pwsh
         run: |
@@ -123,20 +113,6 @@ jobs:
           path: artifacts/installer/Swift-Share-v*-win-x64-Setup.exe
           if-no-files-found: error
           retention-days: 14
-      - name: Upload compact Windows executable
-        uses: actions/upload-artifact@v4
-        with:
-          name: swift-share-windows-x64-compact
-          path: artifacts/windows-compact/SwiftShare.exe
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload Windows executable
-        uses: actions/upload-artifact@v4
-        with:
-          name: swift-share-windows-x64
-          path: artifacts/windows/SwiftShare.exe
-          if-no-files-found: error
-          retention-days: 14
 
   prepare-release:
     name: Automatically tag a tested main build
@@ -149,6 +125,7 @@ jobs:
       should_release: ${{ steps.release.outputs.should_release }}
       app_version: ${{ steps.release.outputs.app_version }}
       release_tag: ${{ steps.release.outputs.release_tag }}
+      version_code: ${{ steps.release.outputs.version_code }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -163,18 +140,17 @@ jobs:
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION must contain a semantic version such as 0.2.0."; exit 1; }
           TAG="v$VERSION"
           APK_NAME="Swift-Share-v$VERSION.apk"
-          EXE_NAME="Swift-Share-v$VERSION-win-x64.exe"
-          COMPACT_EXE_NAME="Swift-Share-v$VERSION-win-x64-compact.exe"
           SETUP_NAME="Swift-Share-v$VERSION-win-x64-Setup.exe"
+          IFS='.' read -r VERSION_MAJOR VERSION_MINOR VERSION_PATCH <<< "$VERSION"
+          VERSION_CODE=$((VERSION_MAJOR * 1000000 + VERSION_MINOR * 10000 + VERSION_PATCH * 100 + 1))
 
           echo "app_version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
           # If the release already has every expected asset, this commit has nothing to publish.
           EXISTING_ASSETS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null || true)"
           if printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$APK_NAME" \
-             && printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$EXE_NAME" \
-             && printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$COMPACT_EXE_NAME" \
              && printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$SETUP_NAME" \
              && printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "swift-share-update.json"; then
             echo "Release $TAG already contains all required assets."
@@ -320,22 +296,12 @@ jobs:
         with:
           name: swift-share-android-release
           path: artifacts/android
-      - name: Download Windows executable
-        uses: actions/download-artifact@v4
-        with:
-          name: swift-share-windows-x64
-          path: artifacts/windows
-      - name: Download compact Windows executable
-        uses: actions/download-artifact@v4
-        with:
-          name: swift-share-windows-x64-compact
-          path: artifacts/windows-compact
       - name: Download Windows installer
         uses: actions/download-artifact@v4
         with:
           name: swift-share-windows-installer
           path: artifacts/installer
-      - name: Prepare versioned release assets and SHA-256 manifest
+      - name: Prepare unified release assets and legacy compatibility manifest
         shell: bash
         env:
           APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
@@ -345,36 +311,24 @@ jobs:
           VERSION="$APP_VERSION"
           TAG="$RELEASE_TAG"
           APK_NAME="Swift-Share-v$VERSION.apk"
-          EXE_NAME="Swift-Share-v$VERSION-win-x64.exe"
+          SETUP_NAME="Swift-Share-v$VERSION-win-x64-Setup.exe"
           mkdir -p release-assets
           cp artifacts/android/app-release.apk "release-assets/$APK_NAME"
-          cp artifacts/windows/SwiftShare.exe "release-assets/$EXE_NAME"
-          COMPACT_EXE_NAME="Swift-Share-v$VERSION-win-x64-compact.exe"
-          cp artifacts/windows-compact/SwiftShare.exe "release-assets/$COMPACT_EXE_NAME"
-          SETUP_NAME="Swift-Share-v$VERSION-win-x64-Setup.exe"
           cp "artifacts/installer/$SETUP_NAME" "release-assets/$SETUP_NAME"
           APK_SHA="$(sha256sum "release-assets/$APK_NAME" | cut -d ' ' -f 1)"
-          EXE_SHA="$(sha256sum "release-assets/$EXE_NAME" | cut -d ' ' -f 1)"
-          COMPACT_EXE_SHA="$(sha256sum "release-assets/$COMPACT_EXE_NAME" | cut -d ' ' -f 1)"
           SETUP_SHA="$(sha256sum "release-assets/$SETUP_NAME" | cut -d ' ' -f 1)"
           APK_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK_NAME"
-          EXE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$EXE_NAME"
-          COMPACT_EXE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$COMPACT_EXE_NAME"
           SETUP_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$SETUP_NAME"
           jq -n \
             --arg version "$VERSION" \
-            --arg notes "Added a standard per-user Windows installer and reliable installer-based in-app updates, while retaining the portable executable; improved migration from portable mode and kept verified SHA-256 downloads." \
+            --arg notes "Unified stable-release updates for Android and Windows with SHA-256 verification; Windows is distributed only as the standard per-user Setup installer." \
             --arg apkName "$APK_NAME" --arg apkUrl "$APK_URL" --arg apkSha "$APK_SHA" \
-            --arg exeName "$EXE_NAME" --arg exeUrl "$EXE_URL" --arg exeSha "$EXE_SHA" \
             --arg setupName "$SETUP_NAME" --arg setupUrl "$SETUP_URL" --arg setupSha "$SETUP_SHA" \
-            --arg compactExeName "$COMPACT_EXE_NAME" --arg compactExeUrl "$COMPACT_EXE_URL" --arg compactExeSha "$COMPACT_EXE_SHA" \
             '{
               version: $version,
               notes: $notes,
               android: {assetName: $apkName, url: $apkUrl, sha256: $apkSha},
-              windows: {assetName: $exeName, url: $exeUrl, sha256: $exeSha},
-              windowsInstaller: {assetName: $setupName, url: $setupUrl, sha256: $setupSha},
-              windowsCompact: {assetName: $compactExeName, url: $compactExeUrl, sha256: $compactExeSha, runtime: ".NET 10 Desktop Runtime x64"}
+              windowsInstaller: {assetName: $setupName, url: $setupUrl, sha256: $setupSha}
             }' > release-assets/swift-share-update.json
           test -s release-assets/swift-share-update.json
           jq -e \
@@ -387,7 +341,8 @@ jobs:
              and (.windowsInstaller.url == $setupUrl)
              and (.windowsInstaller.sha256 == $setupSha)
              and (.windowsInstaller.sha256 | test("^[0-9a-f]{64}$"))
-             and (.windows.assetName != $setupName)' \
+             and (.android.sha256 | test("^[0-9a-f]{64}$"))
+             and ((keys | sort) == ["android","notes","version","windowsInstaller"])' \
             release-assets/swift-share-update.json >/dev/null
       - name: Publish stable GitHub release
         uses: softprops/action-gh-release@v2
@@ -398,23 +353,26 @@ jobs:
           prerelease: false
           fail_on_unmatched_files: true
           body: |
-            ## Swift Share v${{ needs.prepare-release.outputs.app_version }}
+            App version: ${{ needs.prepare-release.outputs.app_version }}
+            Package: com.swiftshare.android
+            Version code: ${{ needs.prepare-release.outputs.version_code }}
+            Minimum Android: 10
+            Release tag: ${{ needs.prepare-release.outputs.release_tag }}
+            APK file: Swift-Share-v${{ needs.prepare-release.outputs.app_version }}.apk
+            Commit: ${{ github.sha }}
 
-            ### Included
-            - Android 10+ APK.
-            - PRIMARY WINDOWS EDITION — Standard Setup installer (per-user install under Local AppData; no administrator rights or separate .NET runtime required). This is the package used by Windows in-app updates.
-            - Optional Portable self-contained Windows x64 executable for running without installation.
-            - Compact Windows x64 executable (smaller download; requires .NET 10 Desktop Runtime x64).
+            ## Changes
+            - Unified Android and Windows in-app update checks around the latest stable GitHub Release.
+            - SHA-256 verification is required before either platform installs an update.
+            - Windows releases now contain only the standard per-user Setup installer.
+
+            ## Included
+            - Android 10+ APK, signed with the shared permanent signing key.
+            - Windows x64 Setup installer (per-user install under Local AppData; no administrator rights or separate .NET runtime required).
             - Bluetooth Classic RFCOMM and local Wi-Fi/LAN TCP file transfer.
-            - Automatic device discovery over UDP on port 43820; file transfer over TCP on port 43821.
-            - Dedicated settings screen/window and simplified home screens on both platforms.
-            - SHA-256 verification before received files are finalized.
-            - Incoming transfer approval on both transports; Wi-Fi mode is intended for trusted private networks and is not end-to-end encrypted.
-            - Incoming connection approval and active-socket cancellation.
-            - In-app update checks and verified installer downloads on both platforms.
-            - Windows in-app updates use the verified setup installer, update the per-user installation, and keep an executable backup for rollback.
-            - Existing portable users can move to the standard installed edition from Settings; the legacy portable asset remains available.
-            - Smoother transfer progress reporting on Android and Windows with reduced UI-thread overhead.
+            - Automatic discovery over UDP port 43820 and file transfer over TCP port 43821.
+            - Incoming transfer approval and SHA-256 integrity verification.
+            - Windows updates run Setup silently, retain rollback protection, and clean up the downloaded installer after success.
 
             Both devices must run v${{ needs.prepare-release.outputs.app_version }} or newer to transfer files. Android upgrades from v0.1.0 require a one-time uninstall because the first preview used a temporary debug signing key.
           files: |

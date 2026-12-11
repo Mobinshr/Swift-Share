@@ -48,8 +48,13 @@
                 <TextBlock Text="انتقال فایل" FontSize="26" FontWeight="SemiBold"/>
                 <TextBlock Text="Bluetooth و Wi-Fi" Foreground="#A8B8CD" FontSize="12" Margin="0,5,0,0"/>
             </StackPanel>
-            <Button Grid.Column="1" Content="⚙  تنظیمات" Click="Settings_Click"
-                    Style="{StaticResource SecondaryButton}" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="DefaultSendButton" Content="ارسال با روش پیش‌فرض"
+                        Click="DefaultSend_Click" Style="{StaticResource PrimaryButton}"
+                        Margin="0,0,9,0"/>
+                <Button Content="⚙  تنظیمات" Click="Settings_Click"
+                        Style="{StaticResource SecondaryButton}"/>
+            </StackPanel>
         </Grid>
 
         <Grid Grid.Row="1">

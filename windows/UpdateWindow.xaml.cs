@@ -9,6 +9,9 @@ internal partial class UpdateWindow : Window
     internal UpdateWindow(string currentVersion, string newVersion, string notes)
     {
         InitializeComponent();
+        FlowDirection = AppLocalization.CurrentLanguage == "fa"
+            ? FlowDirection.RightToLeft
+            : FlowDirection.LeftToRight;
         TitleText.Text = AppLocalization.T("تغییرات نسخهٔ جدید", "What's new");
         SubtitleText.Text = AppLocalization.T(
             "جزئیات نسخه را بررسی کنید و سپس دانلود را آغاز کنید.",

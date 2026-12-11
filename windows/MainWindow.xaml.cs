@@ -9,6 +9,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace SwiftShare;
 
@@ -31,6 +32,10 @@ public partial class MainWindow : Window
     private string _updateButtonText = "";
     private SettingsWindow? _settingsWindow;
     private UpdateWindow? _updateWindow;
+    private readonly DispatcherTimer _updateTimer = new()
+    {
+        Interval = TimeSpan.FromHours(6)
+    };
 
     public MainWindow()
     {
@@ -53,8 +58,23 @@ public partial class MainWindow : Window
             {
                 await CheckUpdatesAsync(showPrompt: false);
             }
+            _updateTimer.Tick += async (_, _) =>
+            {
+                if (_preferences.AutoCheckUpdates &&
+                    !_updateBusy &&
+                    DateTime.UtcNow - _preferences.LastUpdateCheckUtc >= TimeSpan.FromHours(6))
+                {
+                    await CheckUpdatesAsync(showPrompt: false);
+                }
+            };
+            _updateTimer.Start();
         };
-        Closed += (_, _) => { StopReceiving(); StopWifiReceiving(); };
+        Closed += (_, _) =>
+        {
+            _updateTimer.Stop();
+            StopReceiving();
+            StopWifiReceiving();
+        };
     }
 
     private async void RefreshDevices_Click(object sender, RoutedEventArgs e) => await RefreshDevicesAsync();
@@ -742,7 +762,7 @@ public partial class MainWindow : Window
             _preferences.UpdateAvailable = false;
             _preferences.Save();
             window.SetUpdateState(_updateStatus, busy: false);
-            MessageBox.Show(owner: window, _updateStatus,
+            MessageBox.Show(window, _updateStatus,
                 AppLocalization.T("خطای به‌روزرسانی", "Update error"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }

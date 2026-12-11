@@ -4,7 +4,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import android.os.SystemClock
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.MessageDigest
 
@@ -20,6 +22,28 @@ internal object UpdateManager {
         "https://api.github.com/repos/Mobinshr/Swift-Share/releases?per_page=20"
     private const val USER_AGENT = "Swift-Share-Android-Updater"
     private const val MAX_APK_BYTES = 300L * 1024L * 1024L
+
+    internal const val DOWNLOAD_TOTAL_TIMEOUT_MS = 15 * 60 * 1000L
+    internal const val DOWNLOAD_IDLE_TIMEOUT_MS = 3 * 60 * 1000
+
+    internal fun readTimeoutForRemainingMillis(remainingMillis: Long): Int {
+        require(remainingMillis > 0) { "زمان باقی‌مانده دانلود باید مثبت باشد." }
+        return minOf(DOWNLOAD_IDLE_TIMEOUT_MS.toLong(), remainingMillis)
+            .coerceAtLeast(1L)
+            .toInt()
+    }
+
+    private fun downloadTimeoutException(
+        deadline: Long,
+        cause: SocketTimeoutException
+    ): SocketTimeoutException {
+        val message = if (SystemClock.elapsedRealtime() >= deadline) {
+            "دانلود پس از رسیدن به محدودیت ۱۵ دقیقه متوقف شد."
+        } else {
+            "به مدت ۳ دقیقه داده‌ای دریافت نشد؛ برای تلاش دوباره، بررسی نسخه را بزنید."
+        }
+        return SocketTimeoutException(message).apply { initCause(cause) }
+    }
 
     fun checkForUpdate(currentVersion: String): AppUpdate? {
         val releases = JSONArray(readUrl(RELEASES_API))
@@ -58,14 +82,25 @@ internal object UpdateManager {
         if (partial.exists()) partial.delete()
 
         val connection = URL(update.downloadUrl).openConnection() as HttpURLConnection
+        val deadline = SystemClock.elapsedRealtime() + DOWNLOAD_TOTAL_TIMEOUT_MS
         connection.connectTimeout = 20_000
-        connection.readTimeout = 180_000
+        connection.readTimeout = DOWNLOAD_IDLE_TIMEOUT_MS
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", USER_AGENT)
         connection.setRequestProperty("Accept", "application/octet-stream")
         try {
             connection.connect()
-            check(connection.responseCode in 200..299) { "دریافت APK از گیت‌هاب ناموفق بود." }
+            val remainingBeforeHeaders = deadline - SystemClock.elapsedRealtime()
+            if (remainingBeforeHeaders <= 0) {
+                throw SocketTimeoutException("دانلود پس از رسیدن به محدودیت ۱۵ دقیقه متوقف شد.")
+            }
+            connection.readTimeout = readTimeoutForRemainingMillis(remainingBeforeHeaders)
+            val responseCode = try {
+                connection.responseCode
+            } catch (error: SocketTimeoutException) {
+                throw downloadTimeoutException(deadline, error)
+            }
+            check(responseCode in 200..299) { "دریافت APK از گیت‌هاب ناموفق بود." }
             val length = connection.contentLengthLong
             require(length <= MAX_APK_BYTES) { "حجم فایل به‌روزرسانی غیرعادی است." }
 
@@ -75,8 +110,20 @@ internal object UpdateManager {
                 FileOutputStream(partial).use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
-                        val count = input.read(buffer)
+                        val remaining = deadline - SystemClock.elapsedRealtime()
+                        if (remaining <= 0) {
+                            throw SocketTimeoutException("دانلود پس از رسیدن به محدودیت ۱۵ دقیقه متوقف شد.")
+                        }
+                        connection.readTimeout = readTimeoutForRemainingMillis(remaining)
+                        val count = try {
+                            input.read(buffer)
+                        } catch (error: SocketTimeoutException) {
+                            throw downloadTimeoutException(deadline, error)
+                        }
                         if (count < 0) break
+                        if (SystemClock.elapsedRealtime() >= deadline) {
+                            throw SocketTimeoutException("دانلود پس از رسیدن به محدودیت ۱۵ دقیقه متوقف شد.")
+                        }
                         received += count
                         require(received <= MAX_APK_BYTES) { "حجم APK از حد مجاز بیشتر است." }
                         digest.update(buffer, 0, count)

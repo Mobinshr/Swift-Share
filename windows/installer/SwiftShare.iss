@@ -7,9 +7,12 @@
 #ifndef OutputDir
   #error "OutputDir must point to the installer output directory."
 #endif
+#ifndef IconFile
+  #error "IconFile must point to the generated Windows application icon."
+#endif
 
 [Setup]
-AppId={{7D80DB35-0ECA-4BD3-87DF-4F3B86AD6A10}}
+AppId={{7D80DB35-0ECA-4BD3-87DF-4F3B86AD6A10}
 AppName=Swift Share
 AppVersion={#AppVersion}
 AppPublisher=Mobin

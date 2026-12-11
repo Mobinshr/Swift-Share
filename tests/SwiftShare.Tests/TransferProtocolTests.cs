@@ -50,7 +50,7 @@ public sealed class TransferProtocolTests
             @"C:\Users\O'Brien\AppData\Local\Swift Share\update.log");
 
         Assert.Contains("/VERYSILENT", script);
-        Assert.Contains("/CURRENTUSER", script);
+        Assert.Contains("/SUPPRESSMSGBOXES", script);
         Assert.Contains(".swiftshare-installed", script);
         Assert.Contains("Rollback or restart failed", script);
         Assert.Contains("O''Brien", script);

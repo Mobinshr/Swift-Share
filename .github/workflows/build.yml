@@ -92,7 +92,7 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
-          dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:Version=$version -o artifacts/windows-compact
+          dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -p:Version=$version -o artifacts/windows-compact
           if (!(Test-Path artifacts/windows-compact/SwiftShare.exe)) { throw "Compact SwiftShare.exe was not produced." }
           $fullSize = (Get-Item artifacts/windows/SwiftShare.exe).Length
           $compactSize = (Get-Item artifacts/windows-compact/SwiftShare.exe).Length

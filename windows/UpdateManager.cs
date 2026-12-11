@@ -379,7 +379,7 @@ internal static class UpdateManager
                 }
 
                 Write-UpdateLog 'Launching the per-user setup installer.'
-                $setup = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CURRENTUSER' -Wait -PassThru
+                $setup = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
                 if ($setup.ExitCode -ne 0) {
                     throw "Setup installer failed with exit code $($setup.ExitCode)."
                 }

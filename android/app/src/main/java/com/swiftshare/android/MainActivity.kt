@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
     private var incomingApproval: CompletableDeferred<Boolean>? = null
     private var updateStatus by mutableStateOf("نسخه فعلی: ${BuildConfig.VERSION_NAME}")
     private var updateBusy by mutableStateOf(false)
+    private var updateRetryAvailable by mutableStateOf(false)
     private var updateProgress by mutableFloatStateOf(0f)
     private var downloadedApk by mutableStateOf<File?>(null)
     private var serverSocket: BluetoothServerSocket? = null
@@ -158,6 +159,7 @@ class MainActivity : ComponentActivity() {
                         incomingDeviceName = incomingDeviceName,
                         updateStatus = updateStatus,
                         updateBusy = updateBusy,
+                        retryAvailable = updateRetryAvailable,
                         updateProgress = updateProgress,
                         hasDownloadedUpdate = downloadedApk?.exists() == true,
                         onRefresh = { refreshPairedDevices() },
@@ -475,6 +477,7 @@ class MainActivity : ComponentActivity() {
         if (updateBusy) return
         lifecycleScope.launch {
             updateBusy = true
+            updateRetryAvailable = false
             updateProgress = 0f
             updateStatus = "در حال بررسی نسخه جدید در گیت‌هاب…"
             try {
@@ -484,6 +487,7 @@ class MainActivity : ComponentActivity() {
                 if (update == null) {
                     updateStatus = "برنامه به‌روز است · نسخه ${BuildConfig.VERSION_NAME}"
                     downloadedApk = null
+                    updateRetryAvailable = false
                 } else {
                     updateStatus = "نسخه ${update.version} موجود است؛ در حال دریافت و بررسی فایل…"
                     val apk = withContext(Dispatchers.IO) {
@@ -495,12 +499,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     downloadedApk = apk
+                    updateRetryAvailable = false
                     getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE).edit()
                         .putString(PENDING_UPDATE_VERSION, update.version)
                         .apply()
                     updateStatus = "نسخه ${update.version} آماده نصب است. ${update.notes.take(140)}"
                 }
             } catch (error: Exception) {
+                updateRetryAvailable = true
                 updateStatus = "بررسی یا دریافت به‌روزرسانی ناموفق بود: " +
                     (error.message ?: "خطای شبکه")
             } finally {
@@ -552,6 +558,7 @@ private fun MainScreen(
     incomingDeviceName: String?,
     updateStatus: String,
     updateBusy: Boolean,
+    retryAvailable: Boolean,
     updateProgress: Float,
     hasDownloadedUpdate: Boolean,
     onRefresh: () -> Unit,
@@ -787,7 +794,7 @@ private fun MainScreen(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = panelSoft, contentColor = Color.White)
                         ) {
-                            Text(if (updateBusy) "در حال بررسی…" else "بررسی نسخه")
+                            Text(if (updateBusy) "در حال بررسی…" else if (retryAvailable) "تلاش دوباره" else "بررسی نسخه")
                         }
                         if (hasDownloadedUpdate) {
                             Button(

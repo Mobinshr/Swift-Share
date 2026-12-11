@@ -86,7 +86,7 @@ jobs:
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain a semantic version such as 0.2.0." }
-          dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o artifacts/windows
+          dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o artifacts/windows
           if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "SwiftShare.exe was not produced." }
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4

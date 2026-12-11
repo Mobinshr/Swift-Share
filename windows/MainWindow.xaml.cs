@@ -25,20 +25,23 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _receiveCancellation;
     private AppUpdate? _availableUpdate;
     private bool _updateBusy;
+    private string _updateStatus = "";
+    private string _updateButtonText = "";
+    private SettingsWindow? _settingsWindow;
 
     public MainWindow()
     {
         InitializeComponent();
         DevicesList.ItemsSource = _devices;
         WifiDevicesList.ItemsSource = _wifiDevices;
+        _updateStatus = AppLocalization.T("نسخه فعلی: ", "Current version: ") + UpdateManager.CurrentVersion;
+        _updateButtonText = AppLocalization.T("بررسی به‌روزرسانی", "Check for updates");
         Loaded += async (_, _) =>
         {
-            AppVersionText.Text = "v" + UpdateManager.CurrentVersion;
-            UpdateStatusText.Text = AppLocalization.T("نسخه فعلی: ", "Current version: ") + UpdateManager.CurrentVersion;
             UpdateDefaultSendButtonText();
             await RefreshDevicesAsync();
             if (_preferences.AutoCheckUpdates)
-                CheckUpdates_Click(this, new RoutedEventArgs());
+                await CheckUpdatesAsync();
         };
         Closed += (_, _) => { StopReceiving(); StopWifiReceiving(); };
     }
@@ -245,10 +248,22 @@ public partial class MainWindow : Window
         {
             Owner = this
         };
-        if (dialog.ShowDialog() != true) return;
-        AppLocalization.Apply(_preferences.Language);
-        UpdateDefaultSendButtonText();
-        StatusText.Text = AppLocalization.T("تنظیمات ذخیره شد.", "Settings saved.");
+        _settingsWindow = dialog;
+        dialog.SetUpdateState(_updateStatus, _updateButtonText, _updateBusy);
+        dialog.CheckUpdatesRequested += async (_, _) => await CheckUpdatesAsync();
+
+        try
+        {
+            if (dialog.ShowDialog() != true) return;
+            AppLocalization.Apply(_preferences.Language);
+            UpdateDefaultSendButtonText();
+            StatusText.Text = AppLocalization.T("تنظیمات ذخیره شد.", "Settings saved.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_settingsWindow, dialog))
+                _settingsWindow = null;
+        }
     }
 
     private async void WifiDiscover_Click(object sender, RoutedEventArgs e)
@@ -448,59 +463,75 @@ public partial class MainWindow : Window
             WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi آماده شروع است.", "Wi-Fi receiving is ready to start.");
     }
 
-    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    private void RefreshSettingsUpdateUi(bool busy, double? progress = null)
+    {
+        if (_settingsWindow is { IsLoaded: true } window)
+            window.SetUpdateState(_updateStatus, _updateButtonText, busy, progress);
+    }
+
+    private async Task CheckUpdatesAsync()
     {
         if (_updateBusy) return;
         _updateBusy = true;
-        UpdateButton.IsEnabled = false;
+        _updateButtonText = AppLocalization.T("در حال بررسی…", "Checking…");
+        RefreshSettingsUpdateUi(busy: true);
+
         try
         {
             if (_availableUpdate is null)
             {
-                UpdateStatusText.Text = AppLocalization.T("در حال بررسی نسخه جدید در گیت‌هاب…", "Checking GitHub for updates…");
+                _updateStatus = AppLocalization.T("در حال بررسی نسخه جدید در گیت‌هاب…", "Checking GitHub for updates…");
+                RefreshSettingsUpdateUi(busy: true);
+
                 var update = await UpdateManager.CheckForUpdateAsync(UpdateManager.CurrentVersion);
                 if (update is null)
                 {
-                    UpdateStatusText.Text = AppLocalization.T("برنامه به‌روز است · نسخه ", "App is up to date · version ") + UpdateManager.CurrentVersion;
-                    UpdateButton.Content = AppLocalization.T("بررسی به‌روزرسانی", "Check for updates");
+                    _updateStatus = AppLocalization.T("برنامه به‌روز است · نسخه ", "App is up to date · version ") + UpdateManager.CurrentVersion;
+                    _updateButtonText = AppLocalization.T("بررسی به‌روزرسانی", "Check for updates");
                     return;
                 }
 
                 _availableUpdate = update;
-                UpdateStatusText.Text = AppLocalization.T("نسخه ", "Version ") + update.Version + AppLocalization.T(" موجود است. ", " is available. ") + update.Notes;
-                UpdateButton.Content = AppLocalization.T("دانلود و نصب نسخه ", "Download and install v") + update.Version;
+                _updateStatus = AppLocalization.T("نسخه ", "Version ") + update.Version
+                    + AppLocalization.T(" موجود است. ", " is available. ") + update.Notes;
+                _updateButtonText = AppLocalization.T("دانلود و نصب نسخه ", "Download and install v") + update.Version;
                 return;
             }
 
-            UpdateStatusText.Text = AppLocalization.T("در حال دانلود و بررسی صحت فایل نسخه ", "Downloading and verifying v") + _availableUpdate.Version + "…";
             var updateVersion = _availableUpdate.Version;
-            var isDownloading = true;
+            _updateStatus = AppLocalization.T("در حال دانلود و بررسی صحت فایل نسخه ", "Downloading and verifying v")
+                + updateVersion + "…";
+            _updateButtonText = AppLocalization.T("در حال دریافت…", "Downloading…");
+            RefreshSettingsUpdateUi(busy: true, progress: 0d);
+
             var progress = new Progress<double>(value =>
             {
-                if (isDownloading && _availableUpdate?.Version == updateVersion)
-                    UpdateStatusText.Text = AppLocalization.T("دانلود و بررسی صحت فایل: ", "Downloading and verifying: ") + (value * 100).ToString("0") + "%";
+                if (_availableUpdate?.Version != updateVersion) return;
+                _updateStatus = AppLocalization.T("دانلود و بررسی صحت فایل: ", "Downloading and verifying: ")
+                    + (value * 100).ToString("0") + "%";
+                RefreshSettingsUpdateUi(busy: true, progress: value);
             });
             var folder = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Swift Share", "Updates");
             var installer = Path.Combine(folder, "SwiftShare-update.exe");
             await UpdateManager.DownloadVerifiedAsync(_availableUpdate, installer, progress);
-            isDownloading = false;
 
-            UpdateStatusText.Text = AppLocalization.T("دانلود و بررسی صحت کامل شد؛ در حال آماده‌سازی نصب…", "Download verified; preparing installation…");
+            _updateStatus = AppLocalization.T("دانلود و بررسی صحت کامل شد؛ در حال آماده‌سازی نصب…", "Download verified; preparing installation…");
+            RefreshSettingsUpdateUi(busy: true, progress: 1d);
             UpdateManager.LaunchWindowsUpdater(installer);
             Application.Current.Shutdown();
         }
         catch (Exception error)
         {
-            UpdateStatusText.Text = AppLocalization.T("به‌روزرسانی ناموفق بود: ", "Update failed: ") + error.Message;
+            _updateStatus = AppLocalization.T("به‌روزرسانی ناموفق بود: ", "Update failed: ") + error.Message;
             _availableUpdate = null;
-            UpdateButton.Content = AppLocalization.T("تلاش دوباره برای به‌روزرسانی", "Retry update");
+            _updateButtonText = AppLocalization.T("تلاش دوباره برای به‌روزرسانی", "Retry update");
         }
         finally
         {
             _updateBusy = false;
-            UpdateButton.IsEnabled = true;
+            RefreshSettingsUpdateUi(busy: false);
         }
     }
 

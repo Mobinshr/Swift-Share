@@ -9,6 +9,8 @@ public partial class SettingsWindow : Window
 {
     private readonly AppPreferences _preferences;
 
+    internal event EventHandler? CheckUpdatesRequested;
+
     internal SettingsWindow(AppPreferences preferences, string version)
     {
         InitializeComponent();
@@ -21,6 +23,19 @@ public partial class SettingsWindow : Window
         AutoUpdatesCheck.IsChecked = preferences.AutoCheckUpdates;
         SaveFolderText.Text = preferences.SaveFolder;
     }
+
+    internal void SetUpdateState(string status, string buttonText, bool busy, double? progress = null)
+    {
+        UpdateStatusText.Text = status;
+        UpdateButton.Content = buttonText;
+        UpdateButton.IsEnabled = !busy;
+        UpdateProgressBar.Visibility = progress.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        if (progress.HasValue)
+            UpdateProgressBar.Value = Math.Clamp(progress.Value * 100d, 0d, 100d);
+    }
+
+    private void CheckUpdates_Click(object sender, RoutedEventArgs e) =>
+        CheckUpdatesRequested?.Invoke(this, EventArgs.Empty);
 
     private void Browse_Click(object sender, RoutedEventArgs e)
     {

@@ -36,7 +36,6 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0" Margin="0,0,0,22">
@@ -220,20 +219,5 @@
             </StackPanel>
         </Border>
 
-        <Grid Grid.Row="3" Margin="0,14,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <TextBlock x:Name="AppVersionText" Text="v0.2.5" Foreground="#8296AF"
-                       VerticalAlignment="Center" FontSize="11"/>
-            <TextBlock x:Name="UpdateStatusText" Grid.Column="1"
-                       Text="{DynamicResource UpdateProgram}" Foreground="#A8B8CD"
-                       VerticalAlignment="Center" FontSize="11" Margin="14,0,0,0"
-                       TextTrimming="CharacterEllipsis"/>
-            <Button x:Name="UpdateButton" Grid.Column="2" Content="{DynamicResource CheckUpdates}"
-                    Click="CheckUpdates_Click" Style="{StaticResource SecondaryButton}" Height="34"/>
-        </Grid>
     </Grid>
 </Window>

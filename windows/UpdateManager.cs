@@ -17,11 +17,13 @@ internal static class UpdateManager
     private const string ReleasesApi =
         "https://api.github.com/repos/Mobinshr/Swift-Share/releases?per_page=20";
     private const long MaximumInstallerBytes = 400L * 1024L * 1024L;
+    internal const int DownloadTotalTimeoutMinutes = 15;
+    internal const int DownloadIdleTimeoutMinutes = 3;
     private static readonly HttpClient Http = CreateHttpClient();
 
     private static HttpClient CreateHttpClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+        var client = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Swift-Share-Updater", "1.0"));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
@@ -31,10 +33,14 @@ internal static class UpdateManager
         string currentVersion,
         CancellationToken token = default)
     {
-        using var releasesResponse = await Http.GetAsync(ReleasesApi, token);
+        using var metadataTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        metadataTimeout.CancelAfter(TimeSpan.FromSeconds(45));
+        var metadataToken = metadataTimeout.Token;
+
+        using var releasesResponse = await Http.GetAsync(ReleasesApi, metadataToken);
         releasesResponse.EnsureSuccessStatusCode();
-        await using var releasesStream = await releasesResponse.Content.ReadAsStreamAsync(token);
-        using var releases = await JsonDocument.ParseAsync(releasesStream, cancellationToken: token);
+        await using var releasesStream = await releasesResponse.Content.ReadAsStreamAsync(metadataToken);
+        using var releases = await JsonDocument.ParseAsync(releasesStream, cancellationToken: metadataToken);
 
         foreach (var release in releases.RootElement.EnumerateArray())
         {
@@ -55,7 +61,7 @@ internal static class UpdateManager
             }
             if (string.IsNullOrWhiteSpace(manifestUrl)) continue;
 
-            var manifestJson = await Http.GetStringAsync(manifestUrl, token);
+            var manifestJson = await Http.GetStringAsync(manifestUrl, metadataToken);
             using var manifest = JsonDocument.Parse(manifestJson);
             var root = manifest.RootElement;
             var version = root.GetProperty("version").GetString() ?? string.Empty;
@@ -91,45 +97,84 @@ internal static class UpdateManager
         var partialPath = destinationPath + ".partial";
         if (File.Exists(partialPath)) File.Delete(partialPath);
 
+        using var totalTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        totalTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadTotalTimeoutMinutes));
+
         try
         {
-            using var response = await Http.GetAsync(
-                update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, token);
-            response.EnsureSuccessStatusCode();
-            var contentLength = response.Content.Headers.ContentLength;
-            if (contentLength is > MaximumInstallerBytes)
-                throw new InvalidDataException("The update installer is unexpectedly large.");
+            using var headersTimeout = CancellationTokenSource.CreateLinkedTokenSource(totalTimeout.Token);
+            headersTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
 
-            await using var input = await response.Content.ReadAsStreamAsync(token);
-            await using (var output = new FileStream(
-                partialPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024,
-                FileOptions.Asynchronous | FileOptions.WriteThrough))
+            HttpResponseMessage response;
+            try
             {
-                var buffer = new byte[64 * 1024];
-                long received = 0;
-                int count;
-                while ((count = await input.ReadAsync(buffer, token)) > 0)
-                {
-                    received += count;
-                    if (received > MaximumInstallerBytes)
-                        throw new InvalidDataException("The update installer exceeded the size limit.");
-                    await output.WriteAsync(buffer.AsMemory(0, count), token);
-                    if (contentLength is > 0)
-                        progress?.Report(Math.Clamp((double)received / contentLength.Value, 0, 1));
-                }
-                await output.FlushAsync(token);
+                response = await Http.GetAsync(
+                    update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, headersTimeout.Token);
+            }
+            catch (OperationCanceledException) when (
+                !token.IsCancellationRequested && !totalTimeout.IsCancellationRequested)
+            {
+                throw new TimeoutException("در مدت ۳ دقیقه پاسخی از سرور دریافت نشد؛ برای تلاش دوباره اقدام کنید.");
             }
 
-            await using var verifyStream = File.OpenRead(partialPath);
-            var actualHash = await SHA256.HashDataAsync(verifyStream, token);
-            var expectedHash = Convert.FromHexString(update.Sha256);
-            if (!CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
-                throw new InvalidDataException("SHA-256 verification failed. The update will not be installed.");
+            using (response)
+            {
+                response.EnsureSuccessStatusCode();
+                var contentLength = response.Content.Headers.ContentLength;
+                if (contentLength is > MaximumInstallerBytes)
+                    throw new InvalidDataException("The update installer is unexpectedly large.");
 
-            if (File.Exists(destinationPath)) File.Delete(destinationPath);
-            File.Move(partialPath, destinationPath);
-            progress?.Report(1);
-            return destinationPath;
+                await using var input = await response.Content.ReadAsStreamAsync(totalTimeout.Token);
+                await using (var output = new FileStream(
+                    partialPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024,
+                    FileOptions.Asynchronous | FileOptions.WriteThrough))
+                {
+                    var buffer = new byte[64 * 1024];
+                    long received = 0;
+                    while (true)
+                    {
+                        using var idleTimeout = CancellationTokenSource.CreateLinkedTokenSource(totalTimeout.Token);
+                        idleTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
+
+                        int count;
+                        try
+                        {
+                            count = await input.ReadAsync(buffer.AsMemory(), idleTimeout.Token);
+                        }
+                        catch (OperationCanceledException) when (
+                            !token.IsCancellationRequested && !totalTimeout.IsCancellationRequested)
+                        {
+                            throw new TimeoutException("به مدت ۳ دقیقه داده‌ای دریافت نشد؛ دانلود متوقف شد. برای تلاش دوباره اقدام کنید.");
+                        }
+
+                        if (count == 0) break;
+                        received += count;
+                        if (received > MaximumInstallerBytes)
+                            throw new InvalidDataException("The update installer exceeded the size limit.");
+                        await output.WriteAsync(buffer.AsMemory(0, count), totalTimeout.Token);
+                        if (contentLength is > 0)
+                            progress?.Report(Math.Clamp((double)received / contentLength.Value, 0, 1));
+                    }
+                    await output.FlushAsync(totalTimeout.Token);
+                }
+
+                await using var verifyStream = File.OpenRead(partialPath);
+                var actualHash = await SHA256.HashDataAsync(verifyStream, totalTimeout.Token);
+                var expectedHash = Convert.FromHexString(update.Sha256);
+                if (!CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
+                    throw new InvalidDataException("SHA-256 verification failed. The update will not be installed.");
+
+                if (File.Exists(destinationPath)) File.Delete(destinationPath);
+                File.Move(partialPath, destinationPath);
+                progress?.Report(1);
+                return destinationPath;
+            }
+        }
+        catch (OperationCanceledException) when (
+            !token.IsCancellationRequested && totalTimeout.IsCancellationRequested)
+        {
+            if (File.Exists(partialPath)) File.Delete(partialPath);
+            throw new TimeoutException("دانلود به سقف زمانی ۱۵ دقیقه رسید و متوقف شد؛ برای تلاش دوباره اقدام کنید.");
         }
         catch
         {

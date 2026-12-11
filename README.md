@@ -39,6 +39,7 @@ Both apps check GitHub Releases for `swift-share-update.json`, download the plat
 
 - **Android:** The user confirms the package installation through Android's system installer. Android may require enabling "Install unknown apps" for Swift Share.
 - **Windows:** The downloaded EXE is verified first. A helper process waits for Swift Share to close, replaces the running executable, keeps a rollback copy during startup, and launches the updated app.
+- **Both platforms:** Installer downloads stop after 15 minutes total or 3 minutes without receiving data. Interrupted partial files are removed, and the in-app retry starts a fresh verified download.
 
 Updates are available only for releases that include the update manifest asset.
 

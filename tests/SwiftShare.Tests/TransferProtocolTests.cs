@@ -7,6 +7,13 @@ namespace SwiftShare.Tests;
 public sealed class TransferProtocolTests
 {
     [Fact]
+    public void UpdateDownloadsUseSharedFifteenMinuteAndThreeMinuteTimeouts()
+    {
+        Assert.Equal(15, UpdateManager.DownloadTotalTimeoutMinutes);
+        Assert.Equal(3, UpdateManager.DownloadIdleTimeoutMinutes);
+    }
+
+    [Fact]
     public void HeaderRoundTripsNameSizeAndSha256()
     {
         var digest = SHA256.HashData("sample payload"u8.ToArray());

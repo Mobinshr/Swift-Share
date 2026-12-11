@@ -483,7 +483,7 @@ public partial class MainWindow : Window
                 _updateStatus = AppLocalization.T("در حال بررسی نسخه جدید در گیت‌هاب…", "Checking GitHub for updates…");
                 RefreshSettingsUpdateUi(busy: true);
 
-                var update = await UpdateManager.CheckForUpdateAsync(UpdateManager.CurrentVersion);
+                var update = await UpdateManager.CheckForUpdateAsync(UpdateManager.CurrentVersion, UpdateManager.IsInstalled);
                 if (update is null)
                 {
                     _updateStatus = AppLocalization.T("برنامه به‌روز است · نسخه ", "App is up to date · version ") + UpdateManager.CurrentVersion;
@@ -492,9 +492,19 @@ public partial class MainWindow : Window
                 }
 
                 _availableUpdate = update;
-                _updateStatus = AppLocalization.T("نسخه ", "Version ") + update.Version
-                    + AppLocalization.T(" موجود است. ", " is available. ") + update.Notes;
-                _updateButtonText = AppLocalization.T("دانلود و نصب نسخه ", "Download and install v") + update.Version;
+                if (update.IsMigration)
+                {
+                    _updateStatus = AppLocalization.T(
+                        "نسخه نصب‌شونده Swift Share آماده است. با نصب آن، بروزرسانی‌های بعدی بدون جایگزینی مستقیم فایل Portable انجام می‌شوند.",
+                        "The standard Swift Share installer is ready. Installing it moves the app out of portable mode and enables reliable future updates.");
+                    _updateButtonText = AppLocalization.T("نصب نسخه استاندارد", "Install standard edition");
+                }
+                else
+                {
+                    _updateStatus = AppLocalization.T("نسخه ", "Version ") + update.Version
+                        + AppLocalization.T(" موجود است. ", " is available. ") + update.Notes;
+                    _updateButtonText = AppLocalization.T("دانلود و نصب نسخه ", "Download and install v") + update.Version;
+                }
                 return;
             }
 
@@ -519,7 +529,10 @@ public partial class MainWindow : Window
 
             _updateStatus = AppLocalization.T("دانلود و بررسی صحت کامل شد؛ در حال آماده‌سازی نصب…", "Download verified; preparing installation…");
             RefreshSettingsUpdateUi(busy: true, progress: 1d);
-            UpdateManager.LaunchWindowsUpdater(installer);
+            if (_availableUpdate.IsInstaller)
+                UpdateManager.LaunchWindowsInstallerUpdater(installer);
+            else
+                UpdateManager.LaunchWindowsUpdater(installer);
             Application.Current.Shutdown();
         }
         catch (Exception error)

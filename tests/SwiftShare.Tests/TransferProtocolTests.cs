@@ -14,6 +14,32 @@ public sealed class TransferProtocolTests
     }
 
     [Fact]
+    public void DownloadProgressDoesNotReachOneBeforeIntegrityVerification()
+    {
+        Assert.Equal(0.5, UpdateManager.GetDownloadProgress(50, 100));
+        Assert.Equal(0.99, UpdateManager.GetDownloadProgress(100, 100));
+        Assert.Equal(0.99, UpdateManager.GetDownloadProgress(150, 100));
+        Assert.Equal(0, UpdateManager.GetDownloadProgress(100, 0));
+    }
+
+    [Fact]
+    public void WindowsUpdaterStagesBesideTargetAndContainsRollbackAndDiagnostics()
+    {
+        var script = UpdateManager.BuildWindowsUpdaterScript(
+            123,
+            @"C:\Users\O'Brien\AppData\Local\Swift Share\Updates\SwiftShare-update.exe",
+            @"C:\Apps\Swift Share\SwiftShare.exe",
+            @"C:\Apps\Swift Share\.SwiftShare-update-stage.exe",
+            @"C:\Apps\Swift Share\SwiftShare.exe.previous",
+            @"C:\Users\O'Brien\AppData\Local\Swift Share\update.log");
+
+        Assert.Contains("[System.IO.File]::Move($staged, $target)", script);
+        Assert.Contains("Rollback failed", script);
+        Assert.Contains("update.log", script);
+        Assert.Contains("O''Brien", script);
+    }
+
+    [Fact]
     public void TransferProgressIsThrottledButAlwaysReportsCompletion()
     {
         var received = new List<double>();

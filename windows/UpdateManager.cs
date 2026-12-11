@@ -153,7 +153,7 @@ internal static class UpdateManager
                             throw new InvalidDataException("The update installer exceeded the size limit.");
                         await output.WriteAsync(buffer.AsMemory(0, count), totalTimeout.Token);
                         if (contentLength is > 0)
-                            progress?.Report(Math.Clamp((double)received / contentLength.Value, 0, 1));
+                            progress?.Report(GetDownloadProgress(received, contentLength.Value));
                     }
                     await output.FlushAsync(totalTimeout.Token);
                 }
@@ -183,6 +183,127 @@ internal static class UpdateManager
         }
     }
 
+    internal static double GetDownloadProgress(long received, long total) =>
+        total <= 0 ? 0 : Math.Clamp((double)received / total, 0, 0.99);
+
+    internal static string BuildWindowsUpdaterScript(
+        int processId,
+        string downloadedExecutable,
+        string targetExecutable,
+        string stagedExecutable,
+        string backupExecutable,
+        string logPath)
+    {
+        return $$"""
+            $ErrorActionPreference = 'Stop'
+            $processId = {{processId}}
+            $source = '{{EscapePowerShell(downloadedExecutable)}}'
+            $target = '{{EscapePowerShell(targetExecutable)}}'
+            $staged = '{{EscapePowerShell(stagedExecutable)}}'
+            $backup = '{{EscapePowerShell(backupExecutable)}}'
+            $log = '{{EscapePowerShell(logPath)}}'
+
+            function Write-UpdateLog([string]$message) {
+                try {
+                    Add-Content -LiteralPath $log -Value ("{0:u} {1}" -f (Get-Date), $message) -Encoding UTF8
+                } catch {}
+            }
+
+            function Show-UpdateError([string]$message) {
+                try {
+                    Add-Type -AssemblyName PresentationFramework
+                    [System.Windows.MessageBox]::Show(
+                        $message + [Environment]::NewLine + [Environment]::NewLine + "گزارش خطا: $log",
+                        'Swift Share - Update',
+                        [System.Windows.MessageBoxButton]::OK,
+                        [System.Windows.MessageBoxImage]::Error
+                    ) | Out-Null
+                } catch {}
+            }
+
+            try {
+                Write-UpdateLog 'Updater started; waiting for the application to close.'
+                $deadline = (Get-Date).AddSeconds(120)
+                while ((Get-Process -Id $processId -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
+                    Start-Sleep -Milliseconds 300
+                }
+                if (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
+                    throw 'Swift Share did not close within 120 seconds.'
+                }
+
+                if (!(Test-Path -LiteralPath $source -PathType Leaf)) {
+                    throw 'The downloaded update file is missing.'
+                }
+                if (!(Test-Path -LiteralPath $target -PathType Leaf)) {
+                    throw 'The current application executable is missing.'
+                }
+
+                $sourceLength = (Get-Item -LiteralPath $source).Length
+                if ($sourceLength -lt 1048576) {
+                    throw 'The downloaded application file is unexpectedly small.'
+                }
+
+                # Stage on the same volume as the target so the final rename is atomic.
+                Copy-Item -LiteralPath $source -Destination $staged -Force
+                if ((Get-Item -LiteralPath $staged).Length -ne $sourceLength) {
+                    throw 'The staged update file size does not match the downloaded file.'
+                }
+
+                [System.IO.File]::Move($target, $backup)
+                try {
+                    [System.IO.File]::Move($staged, $target)
+                }
+                catch {
+                    if (Test-Path -LiteralPath $backup) {
+                        [System.IO.File]::Move($backup, $target)
+                    }
+                    throw
+                }
+
+                Write-UpdateLog 'New executable installed; checking startup.'
+                $newProcess = Start-Process -FilePath $target -PassThru
+                Start-Sleep -Seconds 5
+                if ($newProcess.HasExited) {
+                    throw "The updated application exited during startup (exit code $($newProcess.ExitCode))."
+                }
+
+                if (Test-Path -LiteralPath $backup) {
+                    Remove-Item -LiteralPath $backup -Force
+                }
+                if (Test-Path -LiteralPath $source) {
+                    Remove-Item -LiteralPath $source -Force
+                }
+                Write-UpdateLog 'Update completed successfully.'
+            }
+            catch {
+                $failure = $_.Exception.Message
+                Write-UpdateLog "Update failed: $failure"
+                try {
+                    if (Test-Path -LiteralPath $backup) {
+                        if (Test-Path -LiteralPath $target) {
+                            Remove-Item -LiteralPath $target -Force
+                        }
+                        [System.IO.File]::Move($backup, $target)
+                        Start-Process -FilePath $target | Out-Null
+                        Write-UpdateLog 'Previous executable restored and restarted.'
+                    }
+                }
+                catch {
+                    Write-UpdateLog "Rollback failed: $($_.Exception.Message)"
+                }
+                Show-UpdateError $failure
+            }
+            finally {
+                if (Test-Path -LiteralPath $staged) {
+                    Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
+                }
+                if (Test-Path -LiteralPath $PSCommandPath) {
+                    Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+                }
+            }
+            """;
+    }
+
     internal static void LaunchWindowsUpdater(string downloadedExecutable)
     {
         var currentExecutable = Environment.ProcessPath;
@@ -199,75 +320,52 @@ internal static class UpdateManager
         {
             using (File.Create(writeProbe)) { }
         }
-        catch (UnauthorizedAccessException error)
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException)
         {
             throw new InvalidOperationException(
-                "Swift Share is in a protected folder. Move it to a folder you can write to, such as Downloads or Local App Data, then retry.",
+                "The Swift Share folder cannot be modified. Move SwiftShare.exe to a folder you can write to, such as Downloads or Local App Data, then retry.",
                 error);
         }
         finally
         {
-            if (File.Exists(writeProbe)) File.Delete(writeProbe);
+            try
+            {
+                if (File.Exists(writeProbe)) File.Delete(writeProbe);
+            }
+            catch { }
         }
+
+        var stagedPath = Path.Combine(
+            targetDirectory, ".SwiftShare-update-" + Guid.NewGuid().ToString("N") + ".exe");
+        var backupPath = currentExecutable + ".previous-" + Guid.NewGuid().ToString("N");
+        var logPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Swift Share", "update.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+
+        var systemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        var powershellPath = Path.Combine(
+            systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        if (!File.Exists(powershellPath))
+            throw new InvalidOperationException("Windows PowerShell could not be found; the update was downloaded but not installed.");
 
         var updaterPath = Path.Combine(
             Path.GetTempPath(), "SwiftShare-Updater-" + Guid.NewGuid().ToString("N") + ".ps1");
-        var processId = Environment.ProcessId;
-        var script = $$"""
-            $ErrorActionPreference = 'Stop'
-            $processId = {{processId}}
-            $source = '{{EscapePowerShell(downloadedExecutable)}}'
-            $target = '{{EscapePowerShell(currentExecutable!)}}'
-            $backup = $target + '.previous'
-
-            $deadline = (Get-Date).AddSeconds(120)
-            while ((Get-Process -Id $processId -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline) {
-                Start-Sleep -Milliseconds 300
-            }
-            if (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
-                if (Test-Path -LiteralPath $source) {
-                    Remove-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue
-                }
-                Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
-                exit 2
-            }
-
-            try {
-                if (Test-Path -LiteralPath $target) {
-                    Copy-Item -LiteralPath $target -Destination $backup -Force
-                }
-                Move-Item -LiteralPath $source -Destination $target -Force
-                $newProcess = Start-Process -FilePath $target -PassThru
-                Start-Sleep -Seconds 5
-                if ($newProcess.HasExited -and $newProcess.ExitCode -ne 0) {
-                    throw 'The updated application failed to start.'
-                }
-                if (Test-Path -LiteralPath $backup) {
-                    Remove-Item -LiteralPath $backup -Force
-                }
-            }
-            catch {
-                if (Test-Path -LiteralPath $backup) {
-                    Copy-Item -LiteralPath $backup -Destination $target -Force
-                    Start-Process -FilePath $target
-                    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
-                }
-                if (Test-Path -LiteralPath $source) {
-                    Remove-Item -LiteralPath $source -Force -ErrorAction SilentlyContinue
-                }
-                exit 3
-            }
-            finally {
-                Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
-            }
-            """;
+        var script = BuildWindowsUpdaterScript(
+            Environment.ProcessId,
+            downloadedExecutable,
+            currentExecutable!,
+            stagedPath,
+            backupPath,
+            logPath);
         File.WriteAllText(updaterPath, script, new UTF8Encoding(false));
 
-        var startInfo = new ProcessStartInfo("powershell.exe")
+        var startInfo = new ProcessStartInfo(powershellPath)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden
+            WindowStyle = ProcessWindowStyle.Hidden,
+            WorkingDirectory = targetDirectory
         };
         startInfo.ArgumentList.Add("-NoProfile");
         startInfo.ArgumentList.Add("-NonInteractive");

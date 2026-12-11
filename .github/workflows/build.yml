@@ -299,7 +299,7 @@ jobs:
           EXE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$EXE_NAME"
           jq -n \
             --arg version "$VERSION" \
-            --arg notes "Smoother Android and Windows transfers with throttled progress updates, SHA-256 integrity checks, and reliable in-app updates." \
+            --arg notes "More reliable Windows in-app updates with verified same-folder staging, automatic rollback, and visible failure diagnostics; smoother transfers with SHA-256 integrity checks." \
             --arg apkName "$APK_NAME" --arg apkUrl "$APK_URL" --arg apkSha "$APK_SHA" \
             --arg exeName "$EXE_NAME" --arg exeUrl "$EXE_URL" --arg exeSha "$EXE_SHA" \
             '{
@@ -326,6 +326,7 @@ jobs:
             - SHA-256 verification before received files are finalized.
             - Incoming connection approval and active-socket cancellation.
             - In-app update checks and verified installer downloads on both platforms.
+            - Windows updates stage beside the application, use rollback on startup failure, and write an update diagnostic log.
             - Smoother transfer progress reporting on Android and Windows with reduced UI-thread overhead.
 
             Both devices must run v${{ needs.prepare-release.outputs.app_version }} or newer to transfer files. Android upgrades from v0.1.0 require a one-time uninstall because the first preview used a temporary debug signing key.

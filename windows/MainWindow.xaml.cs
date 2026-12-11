@@ -35,6 +35,7 @@ public partial class MainWindow : Window
         {
             AppVersionText.Text = "v" + UpdateManager.CurrentVersion;
             UpdateStatusText.Text = "نسخه فعلی: " + UpdateManager.CurrentVersion;
+            UpdateDefaultSendButtonText();
             await RefreshDevicesAsync();
         };
         Closed += (_, _) => { StopReceiving(); StopWifiReceiving(); };
@@ -221,6 +222,21 @@ public partial class MainWindow : Window
         if (IsLoaded) BluetoothStatus.Text = "آماده";
     }
 
+    private void UpdateDefaultSendButtonText()
+    {
+        DefaultSendButton.Content = _preferences.PreferredTransport == "wifi"
+            ? "ارسال با Wi-Fi"
+            : "ارسال با Bluetooth";
+    }
+
+    private void DefaultSend_Click(object sender, RoutedEventArgs e)
+    {
+        if (_preferences.PreferredTransport == "wifi")
+            WifiSend_Click(sender, e);
+        else
+            Send_Click(sender, e);
+    }
+
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new SettingsWindow(_preferences.PreferredTransport, UpdateManager.CurrentVersion)
@@ -230,6 +246,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() != true) return;
         _preferences.PreferredTransport = dialog.SelectedTransport;
         _preferences.Save();
+        UpdateDefaultSendButtonText();
         StatusText.Text = "تنظیمات ذخیره شد.";
     }
 

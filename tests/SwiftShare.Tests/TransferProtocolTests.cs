@@ -52,6 +52,7 @@ public sealed class TransferProtocolTests
         Assert.Contains("/VERYSILENT", script);
         Assert.Contains("/SUPPRESSMSGBOXES", script);
         Assert.Contains(".swiftshare-installed", script);
+        Assert.Contains("Start-Sleep -Seconds 5", script);
         Assert.Contains("Rollback or restart failed", script);
         Assert.Contains("O''Brien", script);
     }

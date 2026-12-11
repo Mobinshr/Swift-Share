@@ -26,7 +26,8 @@ class UpdateManagerTest {
                 downloadUrl = "https://github.com/Mobinshr/Swift-Share/releases/download/v1.0.3/Swift-Share-v1.0.3.apk",
                 digest = "sha256:$validHash"
             )
-        ) = UpdateReleaseMetadata(
+        )
+    ) = UpdateReleaseMetadata(
             version = "1.0.3",
             tagName = "v1.0.3",
             packageName = packageName,

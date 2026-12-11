@@ -392,6 +392,13 @@ class MainActivity : ComponentActivity() {
             .edit().putString("preferred_transport", value).apply()
     }
 
+    private fun saveLanguage(value: String) {
+        language = if (value == "en") "en" else "fa"
+        AppLanguage.currentLanguage = language
+        getSharedPreferences("swift_share_settings", MODE_PRIVATE)
+            .edit().putString("language", language).apply()
+    }
+
     private fun discoverWifiPeers() {
         lifecycleScope.launch {
             wifiStatus = "در حال جست‌وجوی دستگاه‌های موجود در همین شبکه…"
@@ -844,7 +851,7 @@ class MainActivity : ComponentActivity() {
         status = "دریافت متوقف شد."
     }
 
-    private fun checkForUpdates() {
+    private fun checkForUpdates(showFeedback: Boolean) {
         if (updateBusy) return
         lifecycleScope.launch {
             updateBusy = true
@@ -855,31 +862,66 @@ class MainActivity : ComponentActivity() {
                 val update = withContext(Dispatchers.IO) {
                     UpdateManager.checkForUpdate(BuildConfig.VERSION_NAME, applicationContext)
                 }
+                getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE).edit()
+                    .putLong("last_update_check", System.currentTimeMillis())
+                    .putBoolean("update_available", update != null)
+                    .apply()
+                availableUpdate = update
                 if (update == null) {
-                    updateStatus = "برنامه به‌روز است · نسخه ${BuildConfig.VERSION_NAME}"
+                    updateStatus = "برنامه به‌روز است · نسخه " + BuildConfig.VERSION_NAME
                     downloadedApk = null
                     updateRetryAvailable = false
+                    if (showFeedback) updateFeedback = "برنامه به‌روز است و نسخهٔ جدیدتری پیدا نشد."
                 } else {
-                    updateStatus = "نسخه ${update.version} موجود است؛ در حال دریافت و بررسی فایل…"
-                    val apk = withContext(Dispatchers.IO) {
-                        UpdateManager.downloadVerified(
-                            update,
-                            File(cacheDir, "swift-share-update.apk")
-                        ) { value ->
-                            runOnUiThread { updateProgress = value }
-                        }
-                    }
-                    downloadedApk = apk
+                    updateStatus = "نسخهٔ " + update.version + " موجود است."
                     updateRetryAvailable = false
-                    getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE).edit()
-                        .putString(PENDING_UPDATE_VERSION, update.version)
-                        .apply()
-                    updateStatus = "نسخه ${update.version} آماده نصب است. ${update.notes.take(140)}"
+                    if (showFeedback) showUpdateDialog = true
                 }
             } catch (error: Exception) {
                 updateRetryAvailable = true
-                updateStatus = "بررسی یا دریافت به‌روزرسانی ناموفق بود: " +
-                    (error.message ?: "خطای شبکه")
+                updateStatus = "بررسی به‌روزرسانی ناموفق بود: " + (error.message ?: "خطای شبکه")
+                if (showFeedback) updateFeedback = updateStatus
+            } finally {
+                updateBusy = false
+            }
+        }
+    }
+
+    private fun downloadAndInstallUpdate() {
+        val update = availableUpdate ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            updateStatus = "مجوز نصب برنامه‌های ناشناس را فعال کنید و دوباره دانلود و نصب را بزنید."
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + packageName))
+            )
+            return
+        }
+        if (updateBusy) return
+        lifecycleScope.launch {
+            updateBusy = true
+            updateProgress = 0f
+            updateStatus = "در حال دریافت و بررسی فایل نسخهٔ " + update.version + "…"
+            try {
+                val apk = withContext(Dispatchers.IO) {
+                    UpdateManager.downloadVerified(
+                        update,
+                        File(cacheDir, UPDATE_APK_FILE)
+                    ) { value ->
+                        runOnUiThread { updateProgress = value }
+                    }
+                }
+                downloadedApk = apk
+                getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE).edit()
+                    .putString(PENDING_UPDATE_VERSION, update.version)
+                    .putBoolean("update_available", false)
+                    .apply()
+                updateStatus = "دانلود کامل شد؛ تأیید نصب را در پنجرهٔ اندروید انجام دهید."
+                showUpdateDialog = false
+                installDownloadedUpdate()
+            } catch (error: Exception) {
+                updateRetryAvailable = true
+                updateStatus = "دانلود یا بررسی فایل ناموفق بود: " + (error.message ?: "خطای شبکه")
+                updateFeedback = updateStatus
             } finally {
                 updateBusy = false
             }
@@ -939,6 +981,9 @@ private fun MainScreen(
     wifiStatus: String,
     wifiReceiving: Boolean,
     preferredTransport: String,
+    updateAvailable: Boolean,
+    updateChecking: Boolean,
+    onOpenUpdate: () -> Unit,
     onPreferredChange: (String) -> Unit,
     onDiscoverWifi: () -> Unit,
     onSelectWifi: (String) -> Unit,
@@ -956,7 +1001,7 @@ private fun MainScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
-        item { HomeTopBar(onOpenSettings) }
+        item { HomeTopBar(onOpenSettings, updateAvailable, updateChecking, onOpenUpdate) }
         item { ConnectionCard(wifiMode, activeReceive, currentStatus, progress) }
         item { TransportTabs(preferredTransport, onPreferredChange) }
         item {
@@ -1078,7 +1123,12 @@ private fun MainScreen(
 }
 
 @androidx.compose.runtime.Composable
-private fun HomeTopBar(onOpenSettings: () -> Unit) {
+private fun HomeTopBar(
+    onOpenSettings: () -> Unit,
+    updateAvailable: Boolean,
+    updateChecking: Boolean,
+    onOpenUpdate: () -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1088,13 +1138,46 @@ private fun HomeTopBar(onOpenSettings: () -> Unit) {
             Text("انتقال فایل", color = SharePalette.Text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text("روش انتقال و دستگاه مقصد را انتخاب کنید", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
         }
-        Surface(
-            modifier = Modifier.size(46.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
-            shape = CircleShape,
-            color = SharePalette.SurfaceRaised
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenUpdate),
+                shape = CircleShape,
+                color = SharePalette.SurfaceRaised,
+                border = BorderStroke(
+                    1.dp,
+                    if (updateAvailable) Color(0xFFFFC247) else SharePalette.SurfaceSoft
+                )
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (updateChecking) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = SharePalette.Primary
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.Update,
+                            contentDescription = "بررسی به‌روزرسانی",
+                            tint = if (updateAvailable) Color(0xFFFFC247) else SharePalette.Text
+                        )
+                    }
+                    if (updateAvailable && !updateChecking) {
+                        Box(
+                            Modifier.align(Alignment.TopEnd).padding(5.dp)
+                                .size(7.dp).background(Color(0xFFFFC247), CircleShape)
+                        )
+                    }
+                }
+            }
+            Surface(
+                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
+                shape = CircleShape,
+                color = SharePalette.SurfaceRaised
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
+                }
             }
         }
     }
@@ -1351,8 +1434,79 @@ private fun RecentActivity(history: String) {
 }
 
 @androidx.compose.runtime.Composable
+private fun UpdatePromptDialog(
+    info: AppUpdate,
+    currentVersion: String,
+    currentVersionCode: Long,
+    busy: Boolean,
+    progress: Float,
+    status: String,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("تغییرات نسخهٔ جدید", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "نسخهٔ فعلی: " + currentVersion + " (کد " + currentVersionCode + ")",
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Text(
+                    "نسخهٔ جدید: " + info.version + " (کد " + info.versionCode + ")",
+                    color = SharePalette.Primary,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    info.notes.ifBlank { "بهبود عملکرد و رفع اشکال‌های برنامه." },
+                    color = SharePalette.Text,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (busy) {
+                    LinearProgressIndicator(
+                        progress = progress.coerceIn(0f, 1f),
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                        color = SharePalette.Primary,
+                        trackColor = SharePalette.SurfaceSoft
+                    )
+                    Text(
+                        (progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪",
+                        color = SharePalette.Muted,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                if (status.isNotBlank()) {
+                    Text(status, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDownload,
+                enabled = !busy,
+                shape = RoundedCornerShape(13.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SharePalette.Primary,
+                    contentColor = SharePalette.Background
+                )
+            ) { Text(if (busy) "در حال دانلود…" else "دانلود و نصب") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("بعداً") }
+        },
+        containerColor = SharePalette.Surface,
+        titleContentColor = SharePalette.Text,
+        textContentColor = SharePalette.Muted
+    )
+}
+
+@androidx.compose.runtime.Composable
 private fun SettingsScreen(
     preferredTransport: String,
+    language: String,
     version: String,
     updateStatus: String,
     updateBusy: Boolean,
@@ -1360,6 +1514,7 @@ private fun SettingsScreen(
     updateProgress: Float,
     hasDownloadedUpdate: Boolean,
     onPreferredChange: (String) -> Unit,
+    onLanguageChange: (String) -> Unit,
     onBack: () -> Unit,
     onCheckUpdates: () -> Unit,
     onInstallUpdate: () -> Unit
@@ -1378,6 +1533,33 @@ private fun SettingsScreen(
                 }
                 Spacer(Modifier.size(12.dp))
                 Text("تنظیمات", color = SharePalette.Text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
+        }
+        item {
+            SettingsInfoPanel("زبان برنامه", Icons.Rounded.Info) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .background(SharePalette.SurfaceRaised, RoundedCornerShape(14.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    listOf("fa" to "فارسی", "en" to "English").forEach { (code, label) ->
+                        Surface(
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
+                                .clickable { onLanguageChange(code) },
+                            color = if (language == code) SharePalette.PrimaryDeep else Color.Transparent,
+                            shape = RoundedCornerShape(11.dp)
+                        ) {
+                            Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    label,
+                                    color = if (language == code) SharePalette.Text else SharePalette.Muted,
+                                    fontWeight = if (language == code) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
         item {

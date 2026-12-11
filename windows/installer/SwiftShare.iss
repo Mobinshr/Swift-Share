@@ -9,7 +9,7 @@
 #endif
 
 [Setup]
-AppId={{7D80DB35-0ECA-4BD3-87DF-4F3B86AD6A10}
+AppId={{7D80DB35-0ECA-4BD3-87DF-4F3B86AD6A10}}
 AppName=Swift Share
 AppVersion={#AppVersion}
 AppPublisher=Mobin
@@ -32,7 +32,7 @@ WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
 SetupLogging=yes
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}.0
 VersionInfoProductName=Swift Share
 VersionInfoCompany=Mobin
 
@@ -56,5 +56,5 @@ Type: files; Name: "{app}\.swiftshare-installed"
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-    SaveStringToFile(ExpandConstant('{app}\\.swiftshare-installed'), 'Swift Share installer-managed installation', False);
+    SaveStringToFile(ExpandConstant('{app}\.swiftshare-installed'), 'Swift Share installer-managed installation', False);
 end;

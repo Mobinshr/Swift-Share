@@ -1,15 +1,24 @@
 package com.swiftshare.android
 
 import android.Manifest
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.foundation.Canvas
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Update
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -853,173 +862,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-
-private enum class AppGlyph {
-    Back, Bluetooth, CheckCircle, Devices, Download, Folder, Info, Refresh, Send, Settings, Update, Wifi
-}
-
-@androidx.compose.runtime.Composable
-@Suppress("UNUSED_PARAMETER")
-private fun AppIcon(
-    imageVector: AppGlyph,
-    contentDescription: String? = null,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
-    modifier: Modifier = Modifier.size(24.dp)
-) {
-    Canvas(modifier = modifier) {
-        val unit = size.minDimension
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val strokeWidth = unit * 0.075f
-        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
-            drawLine(
-                color = tint,
-                start = Offset(x1, y1),
-                end = Offset(x2, y2),
-                strokeWidth = strokeWidth,
-                cap = StrokeCap.Round
-            )
-        }
-
-        fun outlineCircle(radius: Float) {
-            drawCircle(color = tint, radius = radius, center = Offset(cx, cy), style = stroke)
-        }
-
-        when (imageVector) {
-            AppGlyph.Wifi -> {
-                val centerY = cy + unit * 0.14f
-                for (radius in listOf(unit * 0.39f, unit * 0.25f)) {
-                    drawArc(
-                        color = tint,
-                        startAngle = 225f,
-                        sweepAngle = 90f,
-                        useCenter = false,
-                        topLeft = Offset(cx - radius, centerY - radius),
-                        size = Size(radius * 2f, radius * 2f),
-                        style = stroke
-                    )
-                }
-                drawCircle(tint, radius = unit * 0.055f, center = Offset(cx, cy + unit * 0.37f))
-            }
-            AppGlyph.Bluetooth -> {
-                val path = Path().apply {
-                    moveTo(cx, cy - unit * 0.43f)
-                    lineTo(cx + unit * 0.25f, cy - unit * 0.20f)
-                    lineTo(cx - unit * 0.25f, cy + unit * 0.20f)
-                    lineTo(cx, cy + unit * 0.43f)
-                    lineTo(cx, cy - unit * 0.43f)
-                    lineTo(cx + unit * 0.25f, cy - unit * 0.20f)
-                    moveTo(cx - unit * 0.30f, cy - unit * 0.29f)
-                    lineTo(cx + unit * 0.30f, cy + unit * 0.29f)
-                    moveTo(cx - unit * 0.30f, cy + unit * 0.29f)
-                    lineTo(cx + unit * 0.30f, cy - unit * 0.29f)
-                }
-                drawPath(path, tint, style = stroke)
-            }
-            AppGlyph.Devices -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(cx - unit * 0.39f, cy - unit * 0.27f),
-                    size = Size(unit * 0.60f, unit * 0.48f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(unit * 0.05f),
-                    style = stroke
-                )
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(cx + unit * 0.15f, cy - unit * 0.08f),
-                    size = Size(unit * 0.24f, unit * 0.42f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(unit * 0.04f),
-                    style = stroke
-                )
-                line(cx - unit * 0.23f, cy + unit * 0.30f, cx + unit * 0.04f, cy + unit * 0.30f)
-            }
-            AppGlyph.Send -> {
-                val path = Path().apply {
-                    moveTo(cx - unit * 0.42f, cy)
-                    lineTo(cx + unit * 0.41f, cy - unit * 0.36f)
-                    lineTo(cx + unit * 0.20f, cy + unit * 0.39f)
-                    lineTo(cx - unit * 0.04f, cy + unit * 0.10f)
-                    close()
-                }
-                drawPath(path, tint)
-                line(cx - unit * 0.04f, cy + unit * 0.10f, cx + unit * 0.18f, cy - unit * 0.09f)
-            }
-            AppGlyph.Download -> {
-                line(cx, cy - unit * 0.39f, cx, cy + unit * 0.18f)
-                line(cx - unit * 0.22f, cy - unit * 0.01f, cx, cy + unit * 0.21f)
-                line(cx + unit * 0.22f, cy - unit * 0.01f, cx, cy + unit * 0.21f)
-                line(cx - unit * 0.35f, cy + unit * 0.36f, cx + unit * 0.35f, cy + unit * 0.36f)
-            }
-            AppGlyph.Refresh, AppGlyph.Update -> {
-                drawArc(
-                    color = tint,
-                    startAngle = 42f,
-                    sweepAngle = 285f,
-                    useCenter = false,
-                    topLeft = Offset(cx - unit * 0.34f, cy - unit * 0.34f),
-                    size = Size(unit * 0.68f, unit * 0.68f),
-                    style = stroke
-                )
-                val arrow = Path().apply {
-                    moveTo(cx + unit * 0.20f, cy - unit * 0.39f)
-                    lineTo(cx + unit * 0.43f, cy - unit * 0.37f)
-                    lineTo(cx + unit * 0.34f, cy - unit * 0.17f)
-                    close()
-                }
-                drawPath(arrow, tint)
-            }
-            AppGlyph.Settings -> {
-                outlineCircle(unit * 0.29f)
-                drawCircle(tint, radius = unit * 0.09f, center = Offset(cx, cy), style = stroke)
-                for (index in 0 until 8) {
-                    val angle = Math.toRadians(index * 45.0)
-                    val inner = unit * 0.33f
-                    val outer = unit * 0.43f
-                    line(
-                        cx + kotlin.math.cos(angle).toFloat() * inner,
-                        cy + kotlin.math.sin(angle).toFloat() * inner,
-                        cx + kotlin.math.cos(angle).toFloat() * outer,
-                        cy + kotlin.math.sin(angle).toFloat() * outer
-                    )
-                }
-            }
-            AppGlyph.Info -> {
-                outlineCircle(unit * 0.38f)
-                line(cx, cy - unit * 0.04f, cx, cy + unit * 0.23f)
-                drawCircle(tint, radius = unit * 0.045f, center = Offset(cx, cy - unit * 0.19f))
-            }
-            AppGlyph.Folder -> {
-                val path = Path().apply {
-                    moveTo(cx - unit * 0.40f, cy - unit * 0.27f)
-                    lineTo(cx - unit * 0.08f, cy - unit * 0.27f)
-                    lineTo(cx + unit * 0.03f, cy - unit * 0.13f)
-                    lineTo(cx + unit * 0.40f, cy - unit * 0.13f)
-                    lineTo(cx + unit * 0.33f, cy + unit * 0.31f)
-                    lineTo(cx - unit * 0.40f, cy + unit * 0.31f)
-                    close()
-                }
-                drawPath(path, tint, style = stroke)
-            }
-            AppGlyph.CheckCircle -> {
-                outlineCircle(unit * 0.39f)
-                val check = Path().apply {
-                    moveTo(cx - unit * 0.20f, cy)
-                    lineTo(cx - unit * 0.05f, cy + unit * 0.16f)
-                    lineTo(cx + unit * 0.23f, cy - unit * 0.17f)
-                }
-                drawPath(check, tint, style = stroke)
-            }
-            AppGlyph.Back -> {
-                line(cx + unit * 0.33f, cy, cx - unit * 0.30f, cy)
-                line(cx - unit * 0.30f, cy, cx - unit * 0.05f, cy - unit * 0.25f)
-                line(cx - unit * 0.30f, cy, cx - unit * 0.05f, cy + unit * 0.25f)
-            }
-        }
-    }
-}
-
 @androidx.compose.runtime.Composable
 private fun MainScreen(
     devices: List<PairedDevice>,
@@ -1067,7 +909,7 @@ private fun MainScreen(
                     title = "ارسال فایل",
                     subtitle = if (wifiMode) "به دستگاه انتخاب‌شده" else "به دستگاه جفت‌شده",
                     action = "انتخاب فایل",
-                    icon = AppGlyph.Send,
+                    icon = Icons.Rounded.Send,
                     accent = SharePalette.Primary,
                     enabled = canSend,
                     onClick = onSend
@@ -1077,7 +919,7 @@ private fun MainScreen(
                     title = "دریافت فایل",
                     subtitle = "با تأیید درخواست ورودی",
                     action = if (activeReceive) "توقف دریافت" else "شروع دریافت",
-                    icon = AppGlyph.Download,
+                    icon = Icons.Rounded.Download,
                     accent = SharePalette.Mint,
                     enabled = true,
                     onClick = onReceive
@@ -1096,7 +938,7 @@ private fun MainScreen(
             if (wifiDevices.isEmpty()) {
                 item {
                     EmptyStateCard(
-                        icon = AppGlyph.Wifi,
+                        icon = Icons.Rounded.Wifi,
                         title = "دستگاهی پیدا نشده",
                         message = "دریافت Wi-Fi را در دستگاه مقصد روشن کنید و دوباره جست‌وجو کنید."
                     )
@@ -1107,7 +949,7 @@ private fun MainScreen(
                         name = peer.name,
                         detail = peer.host,
                         selected = selectedWifiHost == peer.host,
-                        icon = AppGlyph.Devices,
+                        icon = Icons.Rounded.Devices,
                         onClick = { onSelectWifi(peer.host) }
                     )
                 }
@@ -1125,7 +967,7 @@ private fun MainScreen(
             if (devices.isEmpty()) {
                 item {
                     EmptyStateCard(
-                        icon = AppGlyph.Bluetooth,
+                        icon = Icons.Rounded.Bluetooth,
                         title = "هنوز دستگاهی جفت نشده",
                         message = "پس از Pair کردن دستگاه‌ها، آن‌ها در این بخش نمایش داده می‌شوند."
                     )
@@ -1136,7 +978,7 @@ private fun MainScreen(
                         name = device.name,
                         detail = device.address,
                         selected = selectedAddress == device.address,
-                        icon = AppGlyph.Bluetooth,
+                        icon = Icons.Rounded.Bluetooth,
                         onClick = { onSelect(device.address) }
                     )
                 }
@@ -1195,7 +1037,7 @@ private fun HomeTopBar(onOpenSettings: () -> Unit) {
             color = SharePalette.SurfaceRaised
         ) {
             Box(contentAlignment = Alignment.Center) {
-                AppIcon(AppGlyph.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
+                Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
             }
         }
     }
@@ -1222,8 +1064,8 @@ private fun ConnectionCard(wifiMode: Boolean, receiving: Boolean, status: String
                 }
                 Surface(shape = RoundedCornerShape(16.dp), color = Color.White.copy(alpha = 0.10f), modifier = Modifier.size(54.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        AppIcon(
-                            if (wifiMode) AppGlyph.Wifi else AppGlyph.Bluetooth,
+                        Icon(
+                            if (wifiMode) Icons.Rounded.Wifi else Icons.Rounded.Bluetooth,
                             contentDescription = null,
                             tint = accent,
                             modifier = Modifier.size(28.dp)
@@ -1265,7 +1107,7 @@ private fun TransportTabs(selected: String, onSelected: (String) -> Unit) {
         TransportTab(
             modifier = Modifier.weight(1f),
             title = "Wi-Fi",
-            icon = AppGlyph.Wifi,
+            icon = Icons.Rounded.Wifi,
             selected = selected == "wifi",
             accent = SharePalette.Primary,
             onClick = { onSelected("wifi") }
@@ -1273,7 +1115,7 @@ private fun TransportTabs(selected: String, onSelected: (String) -> Unit) {
         TransportTab(
             modifier = Modifier.weight(1f),
             title = "Bluetooth",
-            icon = AppGlyph.Bluetooth,
+            icon = Icons.Rounded.Bluetooth,
             selected = selected == "bluetooth",
             accent = SharePalette.Mint,
             onClick = { onSelected("bluetooth") }
@@ -1285,7 +1127,7 @@ private fun TransportTabs(selected: String, onSelected: (String) -> Unit) {
 private fun TransportTab(
     modifier: Modifier,
     title: String,
-    icon: AppGlyph,
+    icon: ImageVector,
     selected: Boolean,
     accent: Color,
     onClick: () -> Unit
@@ -1301,7 +1143,7 @@ private fun TransportTab(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIcon(icon, contentDescription = null, tint = if (selected) accent else SharePalette.Muted, modifier = Modifier.size(19.dp))
+            Icon(icon, contentDescription = null, tint = if (selected) accent else SharePalette.Muted, modifier = Modifier.size(19.dp))
             Spacer(Modifier.size(7.dp))
             Text(title, color = if (selected) SharePalette.Text else SharePalette.Muted, style = MaterialTheme.typography.labelLarge)
         }
@@ -1314,7 +1156,7 @@ private fun MainActionCard(
     title: String,
     subtitle: String,
     action: String,
-    icon: AppGlyph,
+    icon: ImageVector,
     accent: Color,
     enabled: Boolean,
     onClick: () -> Unit
@@ -1327,7 +1169,7 @@ private fun MainActionCard(
         Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(modifier = Modifier.size(40.dp), shape = RoundedCornerShape(13.dp), color = accent.copy(alpha = 0.14f)) {
                 Box(contentAlignment = Alignment.Center) {
-                    AppIcon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
                 }
             }
             Text(title, color = SharePalette.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1359,7 +1201,7 @@ private fun SectionHeader(title: String, subtitle: String, action: String, onAct
             Text(subtitle, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
         }
         TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)) {
-            AppIcon(AppGlyph.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.size(3.dp))
             Text(action)
         }
@@ -1367,7 +1209,7 @@ private fun SectionHeader(title: String, subtitle: String, action: String, onAct
 }
 
 @androidx.compose.runtime.Composable
-private fun EmptyStateCard(icon: AppGlyph, title: String, message: String) {
+private fun EmptyStateCard(icon: ImageVector, title: String, message: String) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(21.dp),
@@ -1380,7 +1222,7 @@ private fun EmptyStateCard(icon: AppGlyph, title: String, message: String) {
         ) {
             Surface(modifier = Modifier.size(54.dp), shape = CircleShape, color = SharePalette.SurfaceRaised) {
                 Box(contentAlignment = Alignment.Center) {
-                    AppIcon(icon, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(26.dp))
+                    Icon(icon, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(26.dp))
                 }
             }
             Text(title, color = SharePalette.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -1390,7 +1232,7 @@ private fun EmptyStateCard(icon: AppGlyph, title: String, message: String) {
 }
 
 @androidx.compose.runtime.Composable
-private fun DeviceItem(name: String, detail: String, selected: Boolean, icon: AppGlyph, onClick: () -> Unit) {
+private fun DeviceItem(name: String, detail: String, selected: Boolean, icon: ImageVector, onClick: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
@@ -1400,7 +1242,7 @@ private fun DeviceItem(name: String, detail: String, selected: Boolean, icon: Ap
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(modifier = Modifier.size(42.dp), shape = RoundedCornerShape(13.dp), color = SharePalette.SurfaceRaised) {
                 Box(contentAlignment = Alignment.Center) {
-                    AppIcon(icon, contentDescription = null, tint = if (selected) SharePalette.Mint else SharePalette.Primary, modifier = Modifier.size(21.dp))
+                    Icon(icon, contentDescription = null, tint = if (selected) SharePalette.Mint else SharePalette.Primary, modifier = Modifier.size(21.dp))
                 }
             }
             Spacer(Modifier.size(12.dp))
@@ -1409,7 +1251,7 @@ private fun DeviceItem(name: String, detail: String, selected: Boolean, icon: Ap
                 Text(detail, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
             }
             if (selected) {
-                AppIcon(AppGlyph.CheckCircle, contentDescription = "انتخاب‌شده", tint = SharePalette.Mint)
+                Icon(Icons.Rounded.CheckCircle, contentDescription = "انتخاب‌شده", tint = SharePalette.Mint)
             } else {
                 Text("انتخاب", color = SharePalette.Primary, style = MaterialTheme.typography.labelMedium)
             }
@@ -1423,7 +1265,7 @@ private fun SecurityHint() {
         modifier = Modifier.fillMaxWidth().background(SharePalette.SurfaceRaised, RoundedCornerShape(16.dp)).padding(13.dp),
         verticalAlignment = Alignment.Top
     ) {
-        AppIcon(AppGlyph.Info, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(18.dp))
+        Icon(Icons.Rounded.Info, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.size(8.dp))
         Text(
             "برای انتقال Wi-Fi از شبکهٔ خصوصی و مورد اعتماد استفاده کنید. درخواست‌های ورودی پیش از دریافت نیاز به تأیید دارند.",
@@ -1439,7 +1281,7 @@ private fun RecentActivity(history: String) {
         Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(modifier = Modifier.size(40.dp), shape = RoundedCornerShape(13.dp), color = SharePalette.SurfaceRaised) {
                 Box(contentAlignment = Alignment.Center) {
-                    AppIcon(AppGlyph.Folder, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(20.dp))
                 }
             }
             Spacer(Modifier.size(11.dp))
@@ -1474,7 +1316,7 @@ private fun SettingsScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onBack), shape = CircleShape, color = SharePalette.SurfaceRaised) {
                     Box(contentAlignment = Alignment.Center) {
-                        AppIcon(AppGlyph.Back, contentDescription = "بازگشت", tint = SharePalette.Text)
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = "بازگشت", tint = SharePalette.Text)
                     }
                 }
                 Spacer(Modifier.size(12.dp))
@@ -1488,24 +1330,24 @@ private fun SettingsScreen(
             }
         }
         item {
-            PreferenceItem("Wi-Fi", "انتقال روی شبکهٔ محلی مشترک", AppGlyph.Wifi, preferredTransport == "wifi", SharePalette.Primary) {
+            PreferenceItem("Wi-Fi", "انتقال روی شبکهٔ محلی مشترک", Icons.Rounded.Wifi, preferredTransport == "wifi", SharePalette.Primary) {
                 onPreferredChange("wifi")
             }
         }
         item {
-            PreferenceItem("Bluetooth", "انتقال مستقیم به دستگاه جفت‌شده", AppGlyph.Bluetooth, preferredTransport == "bluetooth", SharePalette.Mint) {
+            PreferenceItem("Bluetooth", "انتقال مستقیم به دستگاه جفت‌شده", Icons.Rounded.Bluetooth, preferredTransport == "bluetooth", SharePalette.Mint) {
                 onPreferredChange("bluetooth")
             }
         }
         item {
-            SettingsInfoPanel("دریافت و امنیت", AppGlyph.Info) {
+            SettingsInfoPanel("دریافت و امنیت", Icons.Rounded.Info) {
                 Text("هر درخواست ورودی پیش از ذخیره فایل نیاز به تأیید دارد.", color = SharePalette.Mint, style = MaterialTheme.typography.bodyMedium)
                 Text("شناسایی دستگاه‌ها از طریق UDP پورت 43820 و انتقال فایل از طریق TCP پورت 43821 انجام می‌شود.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
                 Text("انتقال Wi-Fi رمزنگاری سرتاسری ندارد؛ فقط از شبکه‌های خصوصی و مورد اعتماد استفاده کنید.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
         item {
-            SettingsInfoPanel("محل ذخیره فایل‌ها", AppGlyph.Folder) {
+            SettingsInfoPanel("محل ذخیره فایل‌ها", Icons.Rounded.FolderOpen) {
                 Text("فایل‌های دریافتی در پوشهٔ Downloads/Swift Share ذخیره می‌شوند.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -1528,7 +1370,7 @@ private fun SettingsScreen(
 }
 
 @androidx.compose.runtime.Composable
-private fun PreferenceItem(title: String, subtitle: String, icon: AppGlyph, selected: Boolean, accent: Color, onClick: () -> Unit) {
+private fun PreferenceItem(title: String, subtitle: String, icon: ImageVector, selected: Boolean, accent: Color, onClick: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
@@ -1538,7 +1380,7 @@ private fun PreferenceItem(title: String, subtitle: String, icon: AppGlyph, sele
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(modifier = Modifier.size(42.dp), shape = RoundedCornerShape(13.dp), color = SharePalette.SurfaceRaised) {
                 Box(contentAlignment = Alignment.Center) {
-                    AppIcon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
                 }
             }
             Spacer(Modifier.size(12.dp))
@@ -1552,11 +1394,11 @@ private fun PreferenceItem(title: String, subtitle: String, icon: AppGlyph, sele
 }
 
 @androidx.compose.runtime.Composable
-private fun SettingsInfoPanel(title: String, icon: AppGlyph, content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun SettingsInfoPanel(title: String, icon: ImageVector, content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(icon, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.size(9.dp))
                 Text(title, color = SharePalette.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
@@ -1581,7 +1423,7 @@ private fun UpdatePanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(modifier = Modifier.size(42.dp), shape = RoundedCornerShape(13.dp), color = SharePalette.Primary.copy(alpha = 0.13f)) {
                     Box(contentAlignment = Alignment.Center) {
-                        AppIcon(AppGlyph.Update, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(21.dp))
+                        Icon(Icons.Rounded.Update, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(21.dp))
                     }
                 }
                 Spacer(Modifier.size(11.dp))
@@ -1607,7 +1449,7 @@ private fun UpdatePanel(
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = SharePalette.Primary, contentColor = SharePalette.Background)
             ) {
-                AppIcon(AppGlyph.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(7.dp))
                 Text(if (busy) "در حال بررسی…" else if (retryAvailable) "تلاش دوباره" else "بررسی به‌روزرسانی")
             }
@@ -1618,7 +1460,7 @@ private fun UpdatePanel(
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = SharePalette.Mint, contentColor = SharePalette.Background)
                 ) {
-                    AppIcon(AppGlyph.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(7.dp))
                     Text("نصب نسخهٔ جدید")
                 }

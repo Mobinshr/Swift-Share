@@ -1,0 +1,52 @@
+<Window x:Class="SwiftShare.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource SettingsTitle}" Width="560" Height="390"
+        MinWidth="500" MinHeight="350" WindowStyle="SingleBorderWindow"
+        ResizeMode="CanResize" WindowStartupLocation="CenterOwner"
+        Background="#0B1220" Foreground="#F4F7FC">
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="{DynamicResource SettingsTitle}" FontSize="24"
+                   FontWeight="SemiBold" Margin="0,0,0,22"/>
+        <StackPanel Grid.Row="1" Margin="0,0,0,18">
+            <TextBlock Text="{DynamicResource LanguageLabel}" FontSize="14" FontWeight="SemiBold"
+                       Margin="0,0,0,8"/>
+            <ComboBox x:Name="LanguageComboBox" Height="38" SelectedIndex="0">
+                <ComboBoxItem Content="فارسی" Tag="fa"/>
+                <ComboBoxItem Content="English" Tag="en"/>
+            </ComboBox>
+        </StackPanel>
+        <CheckBox x:Name="AutoUpdatesCheckBox" Grid.Row="2"
+                  Content="{DynamicResource AutoUpdatesLabel}" FontSize="13"
+                  Margin="0,0,0,18" Foreground="#F4F7FC"/>
+        <StackPanel Grid.Row="3">
+            <TextBlock Text="{DynamicResource SaveFolderLabel}" FontSize="14"
+                       FontWeight="SemiBold" Margin="0,0,0,8"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="SaveFolderTextBox" Height="38" Padding="8"
+                         VerticalContentAlignment="Center" Background="#15243A"
+                         Foreground="#F4F7FC" BorderBrush="#314966"/>
+                <Button Grid.Column="1" Content="{DynamicResource BrowseButton}"
+                        Click="Browse_Click" Margin="10,0,0,0" Padding="14,6"/>
+            </Grid>
+        </StackPanel>
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right"
+                    Margin="0,20,0,0">
+            <Button Content="{DynamicResource CancelButton}" Click="Cancel_Click"
+                    Padding="16,8" Margin="0,0,8,0"/>
+            <Button Content="{DynamicResource SaveSettingsButton}" Click="Save_Click"
+                    Padding="16,8" Background="#72B6FF" Foreground="#071629"/>
+        </StackPanel>
+    </Grid>
+</Window>

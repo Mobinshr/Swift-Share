@@ -233,7 +233,7 @@ public sealed class TransferProtocolTests
               "tag_name": "v1.0.3",
               "draft": false,
               "prerelease": false,
-              "body": "App version: 1.0.3\\nPackage: com.swiftshare.android\\nVersion code: 1000301\\n\\n## Changes\\n- Unified updater.",
+              "body": "App version: 1.0.3\nPackage: com.swiftshare.android\nVersion code: 1000301\n\n## Changes\n- Unified updater.",
               "assets": [
                 {
                   "name": "Swift-Share-v1.0.3-win-x64.exe",

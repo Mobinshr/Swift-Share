@@ -247,9 +247,20 @@
                                                                    Foreground="{StaticResource AppMutedBrush}"
                                                                    FontSize="10" Margin="0,3,0,0"/>
                                                     </StackPanel>
-                                                    <TextBlock Grid.Column="3" Text="{DynamicResource PairFirstHint}"
+                                                    <TextBlock Grid.Column="3" Text="{Binding PairingStatus}"
                                                                Foreground="#F6C66A" FontSize="10"
-                                                               VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                                               VerticalAlignment="Center" Margin="10,0,0,0">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="{x:Type TextBlock}">
+                                                                <Setter Property="Foreground" Value="#F6C66A"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsPaired}" Value="True">
+                                                                        <Setter Property="Foreground" Value="#75E2C3"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
                                                 </Grid>
                                             </Border>
                                             <DataTemplate.Triggers>

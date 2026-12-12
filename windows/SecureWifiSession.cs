@@ -181,6 +181,17 @@ internal sealed class SecureWifiSession : IDisposable
         public override bool CanRead => !_disposed && _inner.CanRead;
         public override bool CanSeek => false;
         public override bool CanWrite => !_disposed && _inner.CanWrite;
+        public override bool CanTimeout => _inner.CanTimeout;
+        public override int ReadTimeout
+        {
+            get => _inner.ReadTimeout;
+            set => _inner.ReadTimeout = value;
+        }
+        public override int WriteTimeout
+        {
+            get => _inner.WriteTimeout;
+            set => _inner.WriteTimeout = value;
+        }
         public override long Length => throw new NotSupportedException();
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
 

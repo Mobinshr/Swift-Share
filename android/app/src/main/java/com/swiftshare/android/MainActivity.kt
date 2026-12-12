@@ -29,6 +29,8 @@ import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
@@ -1461,6 +1463,7 @@ private fun MainScreen(
     val wifiMode = preferredTransport == "wifi"
     val activeReceive = if (wifiMode) wifiReceiving else receiving
     val currentStatus = if (wifiMode) wifiStatus else status
+    val bluetoothDevices = (devices + pairedHistory).distinctBy { it.address }
     val bluetoothTargetIsPaired =
         devices.any { it.address == selectedAddress && it.isPaired } ||
             pairedHistory.any { it.address == selectedAddress && it.isPaired }
@@ -1468,69 +1471,55 @@ private fun MainScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(17.dp)
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { HomeTopBar(onOpenSettings) }
         item { ConnectionCard(wifiMode, activeReceive, currentStatus, progress, sending, onCancelSend) }
         item { TransportTabs(preferredTransport, onPreferredChange) }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MainActionCard(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ActionButton(
                     modifier = Modifier.weight(1f),
-                    title = "ارسال فایل",
-                    subtitle = if (wifiMode) "به دستگاه انتخاب‌شده" else "به دستگاه جفت‌شده",
-                    action = "انتخاب فایل",
+                    label = "ارسال",
                     icon = Icons.Rounded.Send,
                     accent = SharePalette.Primary,
                     enabled = canSend && !sending,
                     onClick = onSend
                 )
-                MainActionCard(
+                ActionButton(
                     modifier = Modifier.weight(1f),
-                    title = "دریافت فایل",
-                    subtitle = "با تأیید درخواست ورودی",
-                    action = if (activeReceive) "توقف دریافت" else "شروع دریافت",
-                    icon = Icons.Rounded.Download,
+                    label = if (activeReceive) "توقف" else "دریافت",
+                    icon = if (activeReceive) Icons.Rounded.Close else Icons.Rounded.Download,
                     accent = SharePalette.Mint,
-                    enabled = true,
                     onClick = onReceive
                 )
             }
         }
         if (wifiMode) {
+            item { SectionHeader(title = "دستگاه‌ها") }
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Button(
+                    ActionButton(
                         modifier = Modifier.weight(1f),
+                        label = "اسکن QR",
+                        icon = Icons.Rounded.QrCodeScanner,
+                        accent = SharePalette.Primary,
                         onClick = onScanWifiQr
-                    ) {
-                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null)
-                        Spacer(Modifier.size(8.dp))
-                        MaterialText("اسکن QR ویندوز")
-                    }
-                    TextButton(
-                        modifier = Modifier.weight(1f),
-                        onClick = onDiscoverWifi
-                    ) { MaterialText("جست‌وجوی دستی") }
-                }
-            }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    MaterialText(
-                        "اتصال به رایانه",
-                        color = SharePalette.Text,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
                     )
-                    MaterialText(
-                        "کد QR ویندوز را اسکن کنید یا از جست‌وجوی دستی استفاده کنید.",
-                        color = SharePalette.Muted,
-                        style = MaterialTheme.typography.bodySmall
+                    ActionButton(
+                        modifier = Modifier.weight(1f),
+                        label = "جست‌وجو",
+                        icon = Icons.Rounded.Search,
+                        accent = SharePalette.SurfaceRaised,
+                        contentColor = SharePalette.Text,
+                        onClick = onDiscoverWifi
                     )
                 }
             }
@@ -1538,8 +1527,7 @@ private fun MainScreen(
                 item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Wifi,
-                        title = "دستگاهی پیدا نشده",
-                        message = "دریافت Wi-Fi را در دستگاه مقصد روشن کنید و دوباره جست‌وجو کنید."
+                        title = "دستگاهی پیدا نشد"
                     )
                 }
             } else {
@@ -1553,66 +1541,36 @@ private fun MainScreen(
                     )
                 }
             }
-            item { SecurityHint() }
         } else {
             item {
                 SectionHeader(
-                    title = "دستگاه‌های نزدیک",
-                    subtitle = "اسکن فعال بلوتوث؛ برای ارسال، دستگاه باید از قبل Pair شده باشد.",
-                    action = "جست‌وجوی نزدیک",
+                    title = "دستگاه‌ها",
+                    action = "جست‌وجو",
                     onAction = onRefresh
                 )
             }
-            if (devices.isEmpty()) {
+            if (bluetoothDevices.isEmpty()) {
                 item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Bluetooth,
-                        title = "دستگاه نزدیکی پیدا نشد",
-                        message = "بلوتوث و حالت قابل‌شناسایی دستگاه مقصد را روشن کنید و دوباره جست‌وجو کنید."
+                        title = "دستگاهی پیدا نشد"
                     )
                 }
             } else {
-                items(devices, key = { it.address }) { device ->
+                items(bluetoothDevices, key = { it.address }) { device ->
+                    val paired = device.isPaired
                     DeviceItem(
                         name = device.name,
-                        detail = if (device.isPaired) device.address else "برای ارسال، ابتدا در تنظیمات Bluetooth جفت کنید",
-                        selected = selectedAddress == device.address && device.isPaired,
-                        enabled = device.isPaired,
+                        detail = if (paired) "جفت‌شده" else "جفت‌نشده",
+                        selected = selectedAddress == device.address && paired,
+                        enabled = paired,
                         icon = Icons.Rounded.Bluetooth,
-                        onClick = { if (device.isPaired) onSelect(device.address) }
-                    )
-                }
-            }
-            if (pairedHistory.isNotEmpty()) {
-                item {
-                    SectionHeader(
-                        title = "دستگاه‌های Pair‌شده در فهرست جداگانه",
-                        subtitle = "این دستگاه‌ها در اسکن فعلی دیده نشدند، اما همچنان قابل انتخاب هستند.",
-                        action = "تازه‌سازی",
-                        onAction = onRefresh
-                    )
-                }
-                items(pairedHistory, key = { "history-" + it.address }) { device ->
-                    DeviceItem(
-                        name = device.name,
-                        detail = device.address,
-                        selected = selectedAddress == device.address,
-                        icon = Icons.Rounded.Bluetooth,
-                        onClick = { onSelect(device.address) }
+                        onClick = { if (paired) onSelect(device.address) }
                     )
                 }
             }
         }
         item { RecentActivity(history) }
-        item {
-            Text(
-                "فایل‌های دریافتی در Downloads/Swift Share ذخیره می‌شوند.",
-                color = SharePalette.Muted,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-            )
-        }
     }
 
     if (incomingDeviceName != null) {
@@ -1620,42 +1578,56 @@ private fun MainScreen(
             onDismissRequest = onRejectIncoming,
             title = { Text("درخواست دریافت فایل") },
             text = {
-                Text(
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(incomingDeviceName)
                     if (incomingVerificationCode != null) {
-                        incomingDeviceName + " درخواست ارسال فایل دارد. کد امنیتی را با دستگاه فرستنده مقایسه کنید. فقط در صورت یکسان بودن دقیق کد، دریافت را تأیید کنید.\n\nکد تأیید: " + incomingVerificationCode
+                        Text(
+                            "کد امنیتی: " + incomingVerificationCode,
+                            color = SharePalette.Primary,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "کد باید با دستگاه فرستنده یکسان باشد.",
+                            color = SharePalette.Muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     } else {
-                        incomingDeviceName + " می‌خواهد برای شما فایل بفرستد. فقط درصورتی دریافت را تأیید کنید که به این دستگاه اعتماد دارید."
+                        Text("درخواست ارسال فایل دارد.", color = SharePalette.Muted)
                     }
-                )
+                }
             },
             confirmButton = {
                 Button(
                     onClick = onAcceptIncoming,
+                    modifier = Modifier.height(48.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = SharePalette.Mint,
                         contentColor = SharePalette.Background
                     )
-                ) { Text("تأیید دریافت") }
+                ) { Text("تأیید") }
             },
-            dismissButton = { TextButton(onClick = onRejectIncoming) { Text("رد درخواست") } }
+            dismissButton = {
+                TextButton(onClick = onRejectIncoming) { Text("رد") }
+            }
         )
     }
 }
 
 @androidx.compose.runtime.Composable
-private fun HomeTopBar(
-    onOpenSettings: () -> Unit
-) {
+private fun HomeTopBar(onOpenSettings: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("انتقال فایل", color = SharePalette.Text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("روش انتقال و دستگاه مقصد را انتخاب کنید", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-        }
+        Text(
+            "انتقال فایل",
+            color = SharePalette.Text,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold
+        )
         Surface(
             modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
             shape = CircleShape,
@@ -1669,31 +1641,56 @@ private fun HomeTopBar(
 }
 
 @androidx.compose.runtime.Composable
-private fun ConnectionCard(wifiMode: Boolean, receiving: Boolean, status: String, progress: Float, sending: Boolean, onCancelSend: () -> Unit) {
+private fun ConnectionCard(
+    wifiMode: Boolean,
+    receiving: Boolean,
+    status: String,
+    progress: Float,
+    sending: Boolean,
+    onCancelSend: () -> Unit
+) {
     val accent = if (wifiMode) SharePalette.Primary else SharePalette.Mint
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(25.dp),
-        colors = CardDefaults.cardColors(containerColor = if (wifiMode) Color(0xFF173450) else Color(0xFF173A3D))
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (wifiMode) Color(0xFF173450) else Color(0xFF173A3D)
+        )
     ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
-                        if (sending) "در حال ارسال فایل" else if (receiving) "دریافت فعال است" else "آماده برای انتقال",
+                        if (sending) "در حال ارسال" else if (receiving) "دریافت فعال" else "آماده برای انتقال",
                         color = SharePalette.Text,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(status, color = Color(0xFFD4E0EF), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        status,
+                        color = Color(0xFFD4E0EF),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Surface(shape = RoundedCornerShape(16.dp), color = Color.White.copy(alpha = 0.10f), modifier = Modifier.size(54.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(15.dp),
+                    color = Color.White.copy(alpha = 0.10f),
+                    modifier = Modifier.size(48.dp)
+                ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             if (wifiMode) Icons.Rounded.Wifi else Icons.Rounded.Bluetooth,
                             contentDescription = null,
                             tint = accent,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }
@@ -1702,13 +1699,17 @@ private fun ConnectionCard(wifiMode: Boolean, receiving: Boolean, status: String
                 Box(Modifier.size(8.dp).background(accent, CircleShape))
                 Spacer(Modifier.size(7.dp))
                 Text(
-                    if (receiving) "دریافت روشن" else if (wifiMode) "روش انتخاب‌شده: Wi-Fi" else "روش انتخاب‌شده: Bluetooth",
+                    if (sending) "ارسال فعال" else if (receiving) "دریافت روشن" else "آماده",
                     color = Color(0xFFD4E0EF),
                     style = MaterialTheme.typography.labelMedium
                 )
                 Spacer(Modifier.weight(1f))
                 if (progress > 0f) {
-                    Text((progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪", color = SharePalette.Text, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        (progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪",
+                        color = SharePalette.Text,
+                        style = MaterialTheme.typography.labelMedium
+                    )
                 }
             }
             if (progress > 0f) {
@@ -1720,17 +1721,14 @@ private fun ConnectionCard(wifiMode: Boolean, receiving: Boolean, status: String
                 )
             }
             if (sending) {
-                Button(
-                    onClick = onCancelSend,
-                    modifier = Modifier.align(Alignment.End),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF5A2D3A),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("لغو انتقال")
-                }
+                ActionButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "لغو",
+                    icon = Icons.Rounded.Close,
+                    accent = Color(0xFF5A2D3A),
+                    contentColor = Color.White,
+                    onClick = onCancelSend
+                )
             }
         }
     }
@@ -1739,7 +1737,9 @@ private fun ConnectionCard(wifiMode: Boolean, receiving: Boolean, status: String
 @androidx.compose.runtime.Composable
 private fun TransportTabs(selected: String, onSelected: (String) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().background(SharePalette.Surface, RoundedCornerShape(18.dp)).padding(5.dp),
+        modifier = Modifier.fillMaxWidth()
+            .background(SharePalette.Surface, RoundedCornerShape(18.dp))
+            .padding(5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         TransportTab(
@@ -1777,94 +1777,106 @@ private fun TransportTab(
         border = if (selected) BorderStroke(1.dp, accent.copy(alpha = 0.45f)) else null
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 13.dp, horizontal = 10.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = null, tint = if (selected) accent else SharePalette.Muted, modifier = Modifier.size(19.dp))
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (selected) accent else SharePalette.Muted,
+                modifier = Modifier.size(19.dp)
+            )
             Spacer(Modifier.size(7.dp))
-            Text(title, color = if (selected) SharePalette.Text else SharePalette.Muted, style = MaterialTheme.typography.labelLarge)
+            Text(
+                title,
+                color = if (selected) SharePalette.Text else SharePalette.Muted,
+                style = MaterialTheme.typography.labelLarge
+            )
         }
     }
 }
 
 @androidx.compose.runtime.Composable
-private fun MainActionCard(
+private fun ActionButton(
     modifier: Modifier,
-    title: String,
-    subtitle: String,
-    action: String,
+    label: String,
     icon: ImageVector,
     accent: Color,
-    enabled: Boolean,
+    contentColor: Color = SharePalette.Background,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    Card(
-        modifier = modifier.heightIn(min = 180.dp),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(52.dp),
+        shape = RoundedCornerShape(15.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = accent,
+            contentColor = contentColor,
+            disabledContainerColor = SharePalette.SurfaceSoft,
+            disabledContentColor = SharePalette.Muted
+        )
     ) {
-        Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(modifier = Modifier.size(40.dp), shape = RoundedCornerShape(13.dp), color = accent.copy(alpha = 0.14f)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
-                }
-            }
-            Text(title, color = SharePalette.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall, minLines = 2)
-            Button(
-                onClick = onClick,
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(13.dp),
-                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accent,
-                    contentColor = SharePalette.Background,
-                    disabledContainerColor = SharePalette.SurfaceSoft,
-                    disabledContentColor = SharePalette.Muted
-                )
-            ) {
-                Text(action, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-            }
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.size(7.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun SectionHeader(
+    title: String,
+    action: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            title,
+            color = SharePalette.Text,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        if (action != null && onAction != null) {
+            ActionButton(
+                modifier = Modifier.width(116.dp),
+                label = action,
+                icon = Icons.Rounded.Search,
+                accent = SharePalette.SurfaceRaised,
+                contentColor = SharePalette.Text,
+                onClick = onAction
+            )
         }
     }
 }
 
 @androidx.compose.runtime.Composable
-private fun SectionHeader(title: String, subtitle: String, action: String, onAction: () -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-        }
-        TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)) {
-            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.size(3.dp))
-            Text(action)
-        }
-    }
-}
-
-@androidx.compose.runtime.Composable
-private fun EmptyStateCard(icon: ImageVector, title: String, message: String) {
+private fun EmptyStateCard(icon: ImageVector, title: String) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(21.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 23.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 18.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(modifier = Modifier.size(54.dp), shape = CircleShape, color = SharePalette.SurfaceRaised) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(26.dp))
-                }
-            }
-            Text(title, color = SharePalette.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(message, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+            Icon(icon, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.size(10.dp))
+            Text(title, color = SharePalette.Muted, style = MaterialTheme.typography.titleSmall)
         }
     }
 }
@@ -1882,58 +1894,90 @@ private fun DeviceItem(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = if (selected) SharePalette.PrimaryDeep.copy(alpha = 0.65f) else SharePalette.Surface)
+        shape = RoundedCornerShape(17.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) SharePalette.PrimaryDeep.copy(alpha = 0.65f) else SharePalette.Surface
+        )
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(modifier = Modifier.size(42.dp), shape = RoundedCornerShape(13.dp), color = SharePalette.SurfaceRaised) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier.size(40.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = SharePalette.SurfaceRaised
+            ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = if (selected) SharePalette.Mint else SharePalette.Primary, modifier = Modifier.size(21.dp))
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = if (selected) SharePalette.Mint else SharePalette.Primary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
-            Spacer(Modifier.size(12.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(name, color = SharePalette.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(detail, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.size(11.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    name,
+                    color = SharePalette.Text,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    detail,
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             if (selected) {
                 Icon(Icons.Rounded.CheckCircle, contentDescription = "انتخاب‌شده", tint = SharePalette.Mint)
-            } else {
-                Text("انتخاب", color = SharePalette.Primary, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
 }
 
 @androidx.compose.runtime.Composable
-private fun SecurityHint() {
-    Row(
-        modifier = Modifier.fillMaxWidth().background(SharePalette.SurfaceRaised, RoundedCornerShape(16.dp)).padding(13.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Icon(Icons.Rounded.Info, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.size(8.dp))
-        Text(
-            "پیش از هر انتقال Wi-Fi، کد هشت‌رقمی نمایش‌داده‌شده در دو دستگاه را دقیقاً مقایسه کنید. بدون تطبیق کد، دریافت را تأیید نکنید.",
-            color = SharePalette.Muted,
-            style = MaterialTheme.typography.bodySmall
-        )
-    }
-}
-
-@androidx.compose.runtime.Composable
 private fun RecentActivity(history: String) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp), colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)) {
-        Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(modifier = Modifier.size(40.dp), shape = RoundedCornerShape(13.dp), color = SharePalette.SurfaceRaised) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier.size(38.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = SharePalette.SurfaceRaised
+            ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(19.dp))
                 }
             }
-            Spacer(Modifier.size(11.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Spacer(Modifier.size(10.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text("آخرین فعالیت", color = SharePalette.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(history, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    history,
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -1998,7 +2042,7 @@ private fun UpdatePromptDialog(
                     }
                 }
                 if (status.isNotBlank()) {
-                    Text(status, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                    Text(status, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         },
@@ -2006,12 +2050,13 @@ private fun UpdatePromptDialog(
             Button(
                 onClick = onDownload,
                 enabled = !busy,
+                modifier = Modifier.height(48.dp),
                 shape = RoundedCornerShape(13.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = SharePalette.Primary,
                     contentColor = SharePalette.Background
                 )
-            ) { Text(if (busy) "در حال دانلود…" else "دانلود و نصب") }
+            ) { Text(if (busy) "دریافت…" else "دریافت", maxLines = 1) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !busy) { Text("بعداً") }
@@ -2040,18 +2085,27 @@ private fun SettingsScreen(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(15.dp)
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onBack), shape = CircleShape, color = SharePalette.SurfaceRaised) {
+                Surface(
+                    modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onBack),
+                    shape = CircleShape,
+                    color = SharePalette.SurfaceRaised
+                ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.ArrowBack, contentDescription = "بازگشت", tint = SharePalette.Text)
                     }
                 }
                 Spacer(Modifier.size(12.dp))
-                Text("تنظیمات", color = SharePalette.Text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "تنظیمات",
+                    color = SharePalette.Text,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
         item {
@@ -2069,7 +2123,10 @@ private fun SettingsScreen(
                             color = if (language == code) SharePalette.PrimaryDeep else Color.Transparent,
                             shape = RoundedCornerShape(11.dp)
                         ) {
-                            Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier.height(46.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(
                                     label,
                                     color = if (language == code) SharePalette.Text else SharePalette.Muted,
@@ -2082,31 +2139,16 @@ private fun SettingsScreen(
             }
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("روش اتصال", color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("روش پیش‌فرضی را انتخاب کنید که هنگام باز کردن برنامه فعال باشد.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+            SettingsInfoPanel("اتصال", Icons.Rounded.Devices) {
+                TransportTabs(preferredTransport, onPreferredChange)
             }
         }
         item {
-            PreferenceItem("Wi-Fi", "انتقال روی شبکهٔ محلی مشترک", Icons.Rounded.Wifi, preferredTransport == "wifi", SharePalette.Primary) {
-                onPreferredChange("wifi")
-            }
-        }
-        item {
-            PreferenceItem("Bluetooth", "انتقال مستقیم به دستگاه جفت‌شده", Icons.Rounded.Bluetooth, preferredTransport == "bluetooth", SharePalette.Mint) {
-                onPreferredChange("bluetooth")
-            }
-        }
-        item {
-            SettingsInfoPanel("دریافت و امنیت", Icons.Rounded.Info) {
-                Text("هر درخواست ورودی پیش از ذخیره فایل نیاز به تأیید دارد.", color = SharePalette.Mint, style = MaterialTheme.typography.bodyMedium)
-                Text("شناسایی دستگاه‌ها از طریق UDP پورت 43820 و انتقال فایل از طریق TCP پورت 43821 انجام می‌شود.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-                Text("انتقال Wi-Fi با رمزنگاری AES-GCM محافظت می‌شود. برای هر فایل، کد هشت‌رقمی هر دو دستگاه را دقیقاً تطبیق دهید و در صورت اختلاف لغو کنید.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        item {
-            SettingsInfoPanel("محل ذخیره فایل‌ها", Icons.Rounded.FolderOpen) {
-                Text("فایل‌های دریافتی در پوشهٔ Downloads/Swift Share ذخیره می‌شوند.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+            SettingsInfoPanel("امنیت", Icons.Rounded.CheckCircle) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("رمزنگاری Wi-Fi · AES-GCM", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("تأیید درخواست پیش از دریافت", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
         item {
@@ -2121,40 +2163,24 @@ private fun SettingsScreen(
                 onInstall = onInstallUpdate
             )
         }
-        item {
-            Text("نسخهٔ " + version, color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp), textAlign = TextAlign.Center)
-        }
     }
 }
 
 @androidx.compose.runtime.Composable
-private fun PreferenceItem(title: String, subtitle: String, icon: ImageVector, selected: Boolean, accent: Color, onClick: () -> Unit) {
+private fun SettingsInfoPanel(
+    title: String,
+    icon: ImageVector,
+    content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = if (selected) accent.copy(alpha = 0.10f) else SharePalette.Surface)
+        shape = RoundedCornerShape(19.dp),
+        colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)
     ) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(modifier = Modifier.size(42.dp), shape = RoundedCornerShape(13.dp), color = SharePalette.SurfaceRaised) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
-                }
-            }
-            Spacer(Modifier.size(12.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, color = SharePalette.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-            }
-            RadioButton(selected = selected, onClick = onClick)
-        }
-    }
-}
-
-@androidx.compose.runtime.Composable
-private fun SettingsInfoPanel(title: String, icon: ImageVector, content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.size(9.dp))
@@ -2176,21 +2202,41 @@ private fun UpdatePanel(
     onCheck: () -> Unit,
     onInstall: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(21.dp), colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(19.dp),
+        colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(modifier = Modifier.size(42.dp), shape = RoundedCornerShape(13.dp), color = SharePalette.Primary.copy(alpha = 0.13f)) {
+                Surface(
+                    modifier = Modifier.size(40.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = SharePalette.Primary.copy(alpha = 0.13f)
+                ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Update, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(21.dp))
+                        Icon(Icons.Rounded.Update, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(20.dp))
                     }
                 }
-                Spacer(Modifier.size(11.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Spacer(Modifier.size(10.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text("به‌روزرسانی برنامه", color = SharePalette.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("نسخهٔ نصب‌شده: " + version, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("نسخهٔ " + version, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Text(status, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+            Text(
+                status,
+                color = SharePalette.Muted,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             if (busy) {
                 if (progress < 0f) {
                     LinearProgressIndicator(
@@ -2198,44 +2244,34 @@ private fun UpdatePanel(
                         color = SharePalette.Primary,
                         trackColor = SharePalette.SurfaceSoft
                     )
-                    Text("در حال دریافت…", color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall)
                 } else {
-                    LinearProgressIndicator(
-                        progress = progress.coerceIn(0f, 1f),
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                        color = SharePalette.Primary,
-                        trackColor = SharePalette.SurfaceSoft
-                    )
-                    Text((progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪", color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LinearProgressIndicator(
+                            progress = progress.coerceIn(0f, 1f),
+                            modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape),
+                            color = SharePalette.Primary,
+                            trackColor = SharePalette.SurfaceSoft
+                        )
+                        Spacer(Modifier.size(9.dp))
+                        Text(
+                            (progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪",
+                            color = SharePalette.Muted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             }
-            Button(
-                onClick = onCheck,
-                enabled = !busy,
+            ActionButton(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = SharePalette.Primary, contentColor = SharePalette.Background)
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(7.dp))
-                Text(if (busy) "در حال بررسی…" else if (retryAvailable) "تلاش دوباره" else "بررسی به‌روزرسانی")
-            }
-            if (hasDownloadedUpdate) {
-                Button(
-                    onClick = onInstall,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = SharePalette.Mint, contentColor = SharePalette.Background)
-                ) {
-                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(7.dp))
-                    Text("نصب نسخهٔ جدید")
-                }
-            }
+                label = if (hasDownloadedUpdate) "نصب" else if (busy) "در حال بررسی…" else if (retryAvailable) "تلاش دوباره" else "بررسی",
+                icon = if (hasDownloadedUpdate) Icons.Rounded.CheckCircle else Icons.Rounded.Refresh,
+                accent = if (hasDownloadedUpdate) SharePalette.Mint else SharePalette.Primary,
+                enabled = !busy,
+                onClick = if (hasDownloadedUpdate) onInstall else onCheck
+            )
         }
     }
 }
-
 
 @androidx.compose.runtime.Composable
 private fun Text(

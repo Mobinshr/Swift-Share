@@ -269,12 +269,6 @@ class MainActivity : ComponentActivity() {
                             wifiStatus = wifiStatus,
                             wifiReceiving = wifiReceiving,
                             preferredTransport = preferredTransport,
-                            updateAvailable = availableUpdate != null,
-                            updateChecking = updateBusy,
-                            onOpenUpdate = {
-                                if (availableUpdate != null) showUpdateDialog = true
-                                else checkForUpdates(showFeedback = true)
-                            },
                             onPreferredChange = { savePreferredTransport(it) },
                             onRefresh = { refreshPairedDevices() },
                             onSelect = { selectedAddress = it },
@@ -992,9 +986,6 @@ private fun MainScreen(
     wifiStatus: String,
     wifiReceiving: Boolean,
     preferredTransport: String,
-    updateAvailable: Boolean,
-    updateChecking: Boolean,
-    onOpenUpdate: () -> Unit,
     onPreferredChange: (String) -> Unit,
     onDiscoverWifi: () -> Unit,
     onSelectWifi: (String) -> Unit,
@@ -1012,7 +1003,7 @@ private fun MainScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
-        item { HomeTopBar(onOpenSettings, updateAvailable, updateChecking, onOpenUpdate) }
+        item { HomeTopBar(onOpenSettings) }
         item { ConnectionCard(wifiMode, activeReceive, currentStatus, progress) }
         item { TransportTabs(preferredTransport, onPreferredChange) }
         item {
@@ -1135,10 +1126,7 @@ private fun MainScreen(
 
 @androidx.compose.runtime.Composable
 private fun HomeTopBar(
-    onOpenSettings: () -> Unit,
-    updateAvailable: Boolean,
-    updateChecking: Boolean,
-    onOpenUpdate: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1149,46 +1137,13 @@ private fun HomeTopBar(
             Text("انتقال فایل", color = SharePalette.Text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text("روش انتقال و دستگاه مقصد را انتخاب کنید", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenUpdate),
-                shape = CircleShape,
-                color = SharePalette.SurfaceRaised,
-                border = BorderStroke(
-                    1.dp,
-                    if (updateAvailable) Color(0xFFFFC247) else SharePalette.SurfaceSoft
-                )
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (updateChecking) {
-                        androidx.compose.material3.CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = SharePalette.Primary
-                        )
-                    } else {
-                        Icon(
-                            Icons.Rounded.Update,
-                            contentDescription = "بررسی به‌روزرسانی",
-                            tint = if (updateAvailable) Color(0xFFFFC247) else SharePalette.Text
-                        )
-                    }
-                    if (updateAvailable && !updateChecking) {
-                        Box(
-                            Modifier.align(Alignment.TopEnd).padding(5.dp)
-                                .size(7.dp).background(Color(0xFFFFC247), CircleShape)
-                        )
-                    }
-                }
-            }
-            Surface(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
-                shape = CircleShape,
-                color = SharePalette.SurfaceRaised
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
-                }
+        Surface(
+            modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
+            shape = CircleShape,
+            color = SharePalette.SurfaceRaised
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
             }
         }
     }

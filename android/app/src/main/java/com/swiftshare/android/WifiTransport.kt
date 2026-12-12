@@ -2,6 +2,8 @@ package com.swiftshare.android
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -13,38 +15,99 @@ import java.util.Base64
 internal data class WifiPeer(
     val name: String,
     val host: String,
-    val port: Int
+    val port: Int,
+    val deviceId: String = "",
+    val pairingSecret: ByteArray? = null
 )
+
+internal data class WifiPeerIdentity(val deviceId: String, val name: String)
 
 internal object WifiTransport {
     const val TCP_PORT = 43821
     const val DISCOVERY_PORT = 43820
-    private const val REQUEST = "SWIFT-SHARE-DISCOVER/1"
-    private const val RESPONSE_PREFIX = "SWIFT-SHARE-DEVICE/1"
+    const val COMMAND_PAIR = 1
+    const val COMMAND_PAIR_ACCEPTED = 2
+    const val COMMAND_TRANSFER = 3
+    private const val REQUEST = "SWIFT-SHARE-DISCOVER/2"
+    private const val RESPONSE_PREFIX = "SWIFT-SHARE-DEVICE/2"
+    private const val INVITATION_PREFIX = "SWIFT-SHARE-CONNECT/2"
+    private const val IDENTITY_PREFIX = "SWIFT-SHARE-PEER/1"
 
     fun isDiscoveryRequest(bytes: ByteArray, length: Int): Boolean =
         String(bytes, 0, length, StandardCharsets.UTF_8) == REQUEST
 
-    fun createDiscoveryResponse(deviceName: String): ByteArray {
-        val safeName = Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(deviceName.toByteArray(StandardCharsets.UTF_8))
-        return "$RESPONSE_PREFIX|$TCP_PORT|$safeName".toByteArray(StandardCharsets.UTF_8)
+    fun createDiscoveryResponse(deviceName: String, deviceId: String): ByteArray {
+        require(isValidDeviceId(deviceId))
+        val safeName = encode(deviceName.take(80).ifBlank { "Swift Share" })
+        return "$RESPONSE_PREFIX|$TCP_PORT|$deviceId|$safeName".toByteArray(StandardCharsets.UTF_8)
+    }
+
+    fun createConnectionInvitation(
+        deviceName: String,
+        deviceId: String,
+        host: String,
+        pairingSecret: ByteArray
+    ): String {
+        require(isValidDeviceId(deviceId))
+        require(pairingSecret.size == 32)
+        require(isUsableIpv4Address(host))
+        val name = encode(deviceName.take(80).ifBlank { "Swift Share" })
+        val secret = Base64.getUrlEncoder().withoutPadding().encodeToString(pairingSecret)
+        return "$INVITATION_PREFIX|$TCP_PORT|$name|$host|$deviceId|$secret"
     }
 
     fun parseConnectionInvitation(payload: String): WifiPeer? {
         val fields = payload.trim().split('|')
-        if (fields.size != 4 || fields[0] != "SWIFT-SHARE-CONNECT/1") return null
+        if (fields.size != 6 || fields[0] != INVITATION_PREFIX) return null
         val port = fields[1].toIntOrNull()?.takeIf { it == TCP_PORT } ?: return null
         val host = fields[3].trim()
-        if (!isUsableIpv4Address(host)) return null
+        val deviceId = fields[4]
+        if (!isUsableIpv4Address(host) || !isValidDeviceId(deviceId)) return null
         return try {
-            val name = String(Base64.getUrlDecoder().decode(fields[2]), StandardCharsets.UTF_8)
-                .take(80).ifBlank { "Swift Share" }
-            WifiPeer(name, host, port)
+            val name = decode(fields[2]).take(80).ifBlank { "Swift Share" }
+            val secret = Base64.getUrlDecoder().decode(fields[5])
+            if (secret.size != 32) return null
+            WifiPeer(name, host, port, deviceId, secret)
         } catch (_: IllegalArgumentException) {
             null
         }
     }
+
+    fun writePeerIdentity(output: OutputStream, deviceId: String, deviceName: String) {
+        require(isValidDeviceId(deviceId))
+        val line = "$IDENTITY_PREFIX|$deviceId|${encode(deviceName.take(80).ifBlank { "Android" })}\n"
+            .toByteArray(StandardCharsets.UTF_8)
+        require(line.size <= 512)
+        output.write(line)
+        output.flush()
+    }
+
+    fun readPeerIdentity(input: InputStream): WifiPeerIdentity {
+        val line = StringBuilder()
+        while (line.length <= 512) {
+            val value = input.read()
+            if (value < 0) throw java.io.EOFException("هویت دستگاه مقابل کامل دریافت نشد.")
+            if (value == 10) break
+            if (value != 13) line.append(value.toChar())
+        }
+        if (line.length > 512) throw SecurityException("اطلاعات هویت دستگاه بیش از حد بزرگ است.")
+        val fields = line.toString().split('|')
+        if (fields.size != 3 || fields[0] != IDENTITY_PREFIX || !isValidDeviceId(fields[1])) {
+            throw SecurityException("شناسه دستگاه مقابل معتبر نیست.")
+        }
+        val name = try { decode(fields[2]).take(80).ifBlank { "Swift Share" } }
+        catch (_: IllegalArgumentException) { throw SecurityException("نام دستگاه مقابل معتبر نیست.") }
+        return WifiPeerIdentity(fields[1], name)
+    }
+
+    private fun isValidDeviceId(value: String): Boolean =
+        value.length == 32 && value.all { it in '0'..'9' || it in 'a'..'f' }
+
+    private fun encode(value: String): String =
+        Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(StandardCharsets.UTF_8))
+
+    private fun decode(value: String): String =
+        String(Base64.getUrlDecoder().decode(value), StandardCharsets.UTF_8)
 
     private fun isUsableIpv4Address(value: String): Boolean {
         val octets = value.split('.')
@@ -58,12 +121,12 @@ internal object WifiTransport {
 
     fun parseResponse(bytes: ByteArray, length: Int, host: String): WifiPeer? {
         val fields = String(bytes, 0, length, StandardCharsets.UTF_8).split('|')
-        if (fields.size != 3 || fields[0] != RESPONSE_PREFIX) return null
+        if (fields.size != 4 || fields[0] != RESPONSE_PREFIX) return null
         val port = fields[1].toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        if (!isValidDeviceId(fields[2]) || !isUsableIpv4Address(host)) return null
         return try {
-            val name = String(Base64.getUrlDecoder().decode(fields[2]), StandardCharsets.UTF_8)
-                .take(80).ifBlank { "Swift Share" }
-            WifiPeer(name, host, port)
+            val name = decode(fields[3]).take(80).ifBlank { "Swift Share" }
+            WifiPeer(name, host, port, fields[2])
         } catch (_: IllegalArgumentException) {
             null
         }
@@ -76,9 +139,7 @@ internal object WifiTransport {
             while (interfaces.hasMoreElements()) {
                 val network = interfaces.nextElement()
                 if (!network.isUp || network.isLoopback) continue
-                for (entry in network.interfaceAddresses) {
-                    entry.broadcast?.let { broadcasts.add(it) }
-                }
+                for (entry in network.interfaceAddresses) entry.broadcast?.let { broadcasts.add(it) }
             }
         } catch (_: Exception) { }
         broadcasts.add(InetAddress.getByName("255.255.255.255"))
@@ -95,21 +156,16 @@ internal object WifiTransport {
                 val now = System.currentTimeMillis()
                 if (now - lastBroadcast >= 650L) {
                     for (address in broadcasts) {
-                        try {
-                            socket.send(DatagramPacket(
-                                request, request.size, address, DISCOVERY_PORT
-                            ))
-                        } catch (_: Exception) { }
+                        try { socket.send(DatagramPacket(request, request.size, address, DISCOVERY_PORT)) }
+                        catch (_: Exception) { }
                     }
                     lastBroadcast = now
                 }
                 try {
                     val packet = DatagramPacket(buffer, buffer.size)
                     socket.receive(packet)
-                    val peer = parseResponse(
-                        packet.data, packet.length, packet.address.hostAddress ?: continue
-                    )
-                    if (peer != null) found[peer.host] = peer
+                    val peer = parseResponse(packet.data, packet.length, packet.address.hostAddress ?: continue)
+                    if (peer != null) found[peer.deviceId] = peer
                 } catch (_: SocketTimeoutException) {
                     // Continue broadcasting until the discovery window closes.
                 }

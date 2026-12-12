@@ -1,45 +1,53 @@
+using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace SwiftShare;
 
-internal sealed record WifiPeer(string Name, IPAddress Address, int Port)
+internal sealed record WifiPeer(string Name, IPAddress Address, int Port, string DeviceId)
 {
     internal string AddressText => Address.ToString();
 }
+
+internal sealed record WifiPeerIdentity(string DeviceId, string Name);
 
 internal static class WifiTransport
 {
     internal const int TcpPort = 43821;
     internal const int DiscoveryPort = 43820;
-    private const string Request = "SWIFT-SHARE-DISCOVER/1";
-    private const string ResponsePrefix = "SWIFT-SHARE-DEVICE/1";
+    internal const byte PairCommand = 1;
+    internal const byte PairAcceptedCommand = 2;
+    internal const byte TransferCommand = 3;
+    private const string Request = "SWIFT-SHARE-DISCOVER/2";
+    private const string ResponsePrefix = "SWIFT-SHARE-DEVICE/2";
+    private const string InvitationPrefix = "SWIFT-SHARE-CONNECT/2";
+    private const string IdentityPrefix = "SWIFT-SHARE-PEER/1";
 
-    internal static byte[] CreateDiscoveryResponse(string deviceName)
+    internal static byte[] CreateDiscoveryResponse(string deviceName, string deviceId)
     {
-        var safeName = Convert.ToBase64String(Encoding.UTF8.GetBytes(deviceName))
-            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        return Encoding.UTF8.GetBytes($"{ResponsePrefix}|{TcpPort}|{safeName}");
+        ValidateDeviceId(deviceId);
+        return Encoding.UTF8.GetBytes($"{ResponsePrefix}|{TcpPort}|{deviceId}|{Encode(deviceName)}");
     }
 
     internal static bool IsDiscoveryRequest(byte[] bytes, int length) =>
         Encoding.UTF8.GetString(bytes, 0, length) == Request;
 
-    internal static string CreateConnectionInvitation(string deviceName, IPAddress address)
+    internal static string CreateConnectionInvitation(
+        string deviceName, string deviceId, IPAddress address, byte[] pairingSecret)
     {
         ArgumentNullException.ThrowIfNull(address);
-        if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
+        ValidateDeviceId(deviceId);
+        if (pairingSecret is null || pairingSecret.Length != 32)
+            throw new ArgumentException("A 32-byte pairing key is required.", nameof(pairingSecret));
+        if (address.AddressFamily != AddressFamily.InterNetwork ||
             IPAddress.IsLoopback(address) || address.GetAddressBytes()[0] is 0 or 127 or >= 224)
             throw new ArgumentException("A usable local IPv4 address is required.", nameof(address));
 
-        var safeName = string.IsNullOrWhiteSpace(deviceName)
-            ? "Swift Share"
-            : deviceName[..Math.Min(deviceName.Length, 80)];
-        var encodedName = Convert.ToBase64String(Encoding.UTF8.GetBytes(safeName))
-            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        return $"SWIFT-SHARE-CONNECT/1|{TcpPort}|{encodedName}|{address}";
+        var secret = Convert.ToBase64String(pairingSecret).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return $"{InvitationPrefix}|{TcpPort}|{Encode(deviceName)}|{address}|{deviceId}|{secret}";
     }
 
     internal static bool TryParseResponse(
@@ -47,23 +55,53 @@ internal static class WifiTransport
     {
         peer = null;
         var fields = Encoding.UTF8.GetString(bytes, 0, length).Split('|');
-        if (fields.Length != 3 || fields[0] != ResponsePrefix ||
-            !int.TryParse(fields[1], out var port) || port is < 1 or > 65535)
+        if (fields.Length != 4 || fields[0] != ResponsePrefix ||
+            !int.TryParse(fields[1], out var port) || port is < 1 or > 65535 ||
+            !IsValidDeviceId(fields[2]))
             return false;
 
         try
         {
-            var normalized = fields[2].Replace('-', '+').Replace('_', '/');
-            normalized += new string('=', (4 - normalized.Length % 4) % 4);
-            var name = Encoding.UTF8.GetString(Convert.FromBase64String(normalized));
+            var name = Decode(fields[3]);
             if (string.IsNullOrWhiteSpace(name)) name = "Swift Share";
-            peer = new WifiPeer(name[..Math.Min(name.Length, 80)], address, port);
+            peer = new WifiPeer(name[..Math.Min(name.Length, 80)], address, port, fields[2]);
             return true;
         }
         catch (FormatException)
         {
             return false;
         }
+    }
+
+    internal static void WritePeerIdentity(Stream stream, string deviceId, string deviceName)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ValidateDeviceId(deviceId);
+        var line = Encoding.UTF8.GetBytes($"{IdentityPrefix}|{deviceId}|{Encode(deviceName)}\n");
+        if (line.Length > 512) throw new InvalidDataException("The peer identity is too large.");
+        stream.Write(line);
+        stream.Flush();
+    }
+
+    internal static WifiPeerIdentity ReadPeerIdentity(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        using var buffer = new MemoryStream();
+        while (buffer.Length <= 512)
+        {
+            var value = stream.ReadByte();
+            if (value < 0) throw new EndOfStreamException("The peer identity was interrupted.");
+            if (value == 10) break;
+            if (value != 13) buffer.WriteByte((byte)value);
+        }
+        if (buffer.Length > 512) throw new InvalidDataException("The peer identity is too large.");
+
+        var fields = Encoding.UTF8.GetString(buffer.ToArray()).Split('|');
+        if (fields.Length != 3 || fields[0] != IdentityPrefix || !IsValidDeviceId(fields[1]))
+            throw new CryptographicException("The peer device identity is invalid.");
+        var name = Decode(fields[2]);
+        if (string.IsNullOrWhiteSpace(name)) name = "Swift Share";
+        return new WifiPeerIdentity(fields[1], name[..Math.Min(name.Length, 80)]);
     }
 
     internal static async Task<IReadOnlyList<WifiPeer>> DiscoverAsync(
@@ -80,8 +118,8 @@ internal static class WifiTransport
             {
                 foreach (var address in network.GetIPProperties().UnicastAddresses)
                 {
-                    if (address.Address.AddressFamily != AddressFamily.InterNetwork) continue;
-                    if (address.IPv4Mask is null) continue;
+                    if (address.Address.AddressFamily != AddressFamily.InterNetwork || address.IPv4Mask is null)
+                        continue;
                     var ip = address.Address.GetAddressBytes();
                     var mask = address.IPv4Mask.GetAddressBytes();
                     var broadcast = new byte[4];
@@ -104,11 +142,7 @@ internal static class WifiTransport
             {
                 foreach (var address in broadcasts)
                 {
-                    try
-                    {
-                        await client.SendAsync(
-                            request, new IPEndPoint(address, DiscoveryPort), cancellationToken);
-                    }
+                    try { await client.SendAsync(request, new IPEndPoint(address, DiscoveryPort), cancellationToken); }
                     catch (SocketException) { }
                 }
                 lastBroadcast = DateTime.UtcNow;
@@ -119,10 +153,9 @@ internal static class WifiTransport
             try
             {
                 var response = await client.ReceiveAsync(receiveTimeout.Token);
-                if (TryParseResponse(
-                        response.Buffer, response.Buffer.Length, response.RemoteEndPoint.Address,
-                        out var peer) && peer is not null)
-                    found[peer.Address.ToString()] = peer;
+                if (TryParseResponse(response.Buffer, response.Buffer.Length, response.RemoteEndPoint.Address, out var peer) &&
+                    peer is not null)
+                    found[peer.DeviceId] = peer;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -134,23 +167,40 @@ internal static class WifiTransport
     }
 
     internal static async Task RespondToDiscoveryAsync(
-        UdpClient server, string deviceName, CancellationToken cancellationToken)
+        UdpClient server, string deviceName, string deviceId, CancellationToken cancellationToken)
     {
-        var response = CreateDiscoveryResponse(deviceName);
+        var response = CreateDiscoveryResponse(deviceName, deviceId);
         while (!cancellationToken.IsCancellationRequested)
         {
             UdpReceiveResult request;
-            try
-            {
-                request = await server.ReceiveAsync(cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                break;
-            }
+            try { request = await server.ReceiveAsync(cancellationToken); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
             if (!IsDiscoveryRequest(request.Buffer, request.Buffer.Length)) continue;
-            await server.SendAsync(
-                response, request.RemoteEndPoint, cancellationToken);
+            await server.SendAsync(response, request.RemoteEndPoint, cancellationToken);
         }
+    }
+
+    private static string Encode(string value)
+    {
+        var safe = string.IsNullOrWhiteSpace(value) ? "Swift Share" : value[..Math.Min(value.Length, 80)];
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(safe))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    }
+
+    private static string Decode(string value)
+    {
+        var normalized = value.Replace('-', '+').Replace('_', '/');
+        normalized += new string('=', (4 - normalized.Length % 4) % 4);
+        return Encoding.UTF8.GetString(Convert.FromBase64String(normalized));
+    }
+
+    private static bool IsValidDeviceId(string value) =>
+        value.Length == 32 && value.All(character =>
+            character is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    private static void ValidateDeviceId(string value)
+    {
+        if (!IsValidDeviceId(value))
+            throw new ArgumentException("A 32-character lowercase device ID is required.", nameof(value));
     }
 }

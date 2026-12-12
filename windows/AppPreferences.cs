@@ -11,6 +11,7 @@ internal sealed class AppPreferences
     internal DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;
     internal bool UpdateAvailable { get; set; }
     internal string SaveFolder { get; set; } = DefaultSaveFolder;
+    internal string WifiDeviceId { get; set; } = Guid.NewGuid().ToString("N");
 
     internal static string DefaultSaveFolder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),

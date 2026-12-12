@@ -12,7 +12,8 @@ namespace SwiftShare;
 
 /// <summary>
 /// Ephemeral P-256 ECDH plus AES-256-GCM record protection for Wi-Fi.
-/// Both users must compare the eight-digit verification code before approving.
+/// First-time unpaired sessions expose a verification code; stored pairing keys
+/// authenticate subsequent sessions without repeating the code prompt.
 /// </summary>
 internal sealed class SecureWifiSession : IDisposable
 {
@@ -31,9 +32,12 @@ internal sealed class SecureWifiSession : IDisposable
         VerificationCode = verificationCode;
     }
 
-    internal static SecureWifiSession Establish(Stream networkStream, bool initiator)
+    internal static SecureWifiSession Establish(
+        Stream networkStream, bool initiator, byte[]? pairingSecret = null)
     {
         ArgumentNullException.ThrowIfNull(networkStream);
+        if (pairingSecret is not null && pairingSecret.Length != 32)
+            throw new CryptographicException("A paired Wi-Fi key must contain exactly 256 bits.");
         using var localKey = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         var localNonce = RandomNumberGenerator.GetBytes(32);
         var localPublicKey = localKey.ExportSubjectPublicKeyInfo();
@@ -66,9 +70,34 @@ internal sealed class SecureWifiSession : IDisposable
             remoteParameters.Curve.Oid.Value != "1.2.840.10045.3.1.7")
             throw new CryptographicException("The peer public key is not a valid NIST P-256 key.");
 
+        if (pairingSecret is not null)
+        {
+            var clientPublicKey = initiator ? localPublicKey : peerPublicKey;
+            var serverPublicKey = initiator ? peerPublicKey : localPublicKey;
+            var transcript = Encoding.ASCII.GetBytes("SwiftShare-PairAuth-v1|")
+                .Concat(clientNonce).Concat(serverNonce)
+                .Concat(clientPublicKey).Concat(serverPublicKey).ToArray();
+            var localRole = initiator ? "client" : "server";
+            var remoteRole = initiator ? "server" : "client";
+            var localProof = Hmac(pairingSecret,
+                transcript.Concat(Encoding.ASCII.GetBytes("|" + localRole)).ToArray());
+            networkStream.Write(localProof);
+            networkStream.Flush();
+            var remoteProof = ReadExactly(networkStream, 32);
+            var expectedProof = Hmac(pairingSecret,
+                transcript.Concat(Encoding.ASCII.GetBytes("|" + remoteRole)).ToArray());
+            if (!CryptographicOperations.FixedTimeEquals(remoteProof, expectedProof))
+                throw new CryptographicException("The paired device could not be authenticated.");
+        }
+
         var sharedSecret = localKey.DeriveRawSecretAgreement(remoteKey.PublicKey);
         var salt = clientNonce.Concat(serverNonce).ToArray();
-        var pseudoRandomKey = Hmac(salt, sharedSecret);
+        var inputKeyMaterial = pairingSecret is null
+            ? sharedSecret
+            : sharedSecret.Concat(pairingSecret).ToArray();
+        var pseudoRandomKey = Hmac(salt, inputKeyMaterial);
+        if (!ReferenceEquals(inputKeyMaterial, sharedSecret))
+            CryptographicOperations.ZeroMemory(inputKeyMaterial);
         var material = HkdfExpand(pseudoRandomKey, Info, 72);
 
         var clientToServerKey = material[..32];
@@ -79,7 +108,7 @@ internal sealed class SecureWifiSession : IDisposable
         var verificationInput = VerifyLabel.Concat(clientNonce).Concat(serverNonce).ToArray();
         var verificationHash = Hmac(pseudoRandomKey, verificationInput);
         var number = BinaryPrimitives.ReadUInt32BigEndian(verificationHash.AsSpan(0, 4)) % 100_000_000U;
-        var code = number.ToString("D8", CultureInfo.InvariantCulture);
+        var code = pairingSecret is null ? number.ToString("D8", CultureInfo.InvariantCulture) : "";
 
         var outgoingKey = initiator ? clientToServerKey : serverToClientKey;
         var incomingKey = initiator ? serverToClientKey : clientToServerKey;

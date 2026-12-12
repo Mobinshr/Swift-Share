@@ -17,12 +17,10 @@ import java.security.interfaces.RSAPublicKey
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-import javax.crypto.SecretKey
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.SSLServerSocket
-import javax.net.ssl.SSLServerSocketFactory
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509TrustManager
@@ -32,7 +30,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
-import java.security.cert.Certificate
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
@@ -92,6 +89,7 @@ internal object WifiSecurity {
         context: Context,
         host: String,
         port: Int,
+        onSocketReady: (SSLSocket) -> Unit = {},
         onConfirmPairing: suspend (SecureWifiPeer) -> Boolean
     ): SecureWifiSession = withContext(Dispatchers.IO) {
         val raw = Socket()
@@ -103,6 +101,7 @@ internal object WifiSecurity {
                 .createSocket(raw, host, port, true) as SSLSocket
             configure(secure)
             secure.useClientMode = true
+            onSocketReady(secure)
             secure.soTimeout = HANDSHAKE_TIMEOUT_MS
             secure.startHandshake()
             ensureStrongTls(secure)

@@ -5,10 +5,8 @@ import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
-import java.math.BigInteger
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -16,6 +14,7 @@ import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.AlgorithmParameters
 import java.security.SecureRandom
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
@@ -76,8 +75,15 @@ internal class WifiSecureSession private constructor(
             val remoteKey = KeyFactory.getInstance("EC")
                 .generatePublic(X509EncodedKeySpec(peerPublicKey)) as? ECPublicKey
                 ?: throw SecurityException("کلید دستگاه مقابل از نوع معتبر نیست.")
-            require(remoteKey.params.curve.field.fieldSize == 256 &&
-                remoteKey.params.order.bitLength() == 256) {
+            val expectedParameters = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(java.security.spec.ECParameterSpec::class.java)
+            require(
+                remoteKey.params.curve == expectedParameters.curve &&
+                    remoteKey.params.generator == expectedParameters.generator &&
+                    remoteKey.params.order == expectedParameters.order &&
+                    remoteKey.params.cofactor == expectedParameters.cofactor
+            ) {
                 "فقط کلید ECDH منحنی P-256 پذیرفته می‌شود."
             }
 

@@ -33,9 +33,17 @@ public partial class UpdateWindow : Window
 
     private void Download_Click(object sender, RoutedEventArgs e)
     {
-        DownloadButton.IsEnabled = false;
-        LaterButton.IsEnabled = false;
-        DownloadRequested?.Invoke(this, EventArgs.Empty);
+        if (DownloadRequested is null)
+        {
+            SetUpdateState(
+                AppLocalization.T("امکان شروع دانلود وجود ندارد؛ پنجره را ببندید و دوباره تلاش کنید.", "The download could not be started. Close this window and try again."),
+                busy: false,
+                progress: 0d);
+            return;
+        }
+
+        // The download handler disables the controls only after it has acquired the update lock.
+        DownloadRequested.Invoke(this, EventArgs.Empty);
     }
 
     private void Later_Click(object sender, RoutedEventArgs e)
@@ -49,11 +57,19 @@ public partial class UpdateWindow : Window
         StatusText.Text = status;
         DownloadButton.IsEnabled = !busy;
         LaterButton.IsEnabled = !busy;
-        if (progress is not null)
+
+        if (progress is null)
         {
-            var value = Math.Clamp(progress.Value, 0d, 1d);
-            DownloadProgress.Value = value * 100d;
-            ProgressPercent.Text = value.ToString("P0");
+            DownloadProgress.IsIndeterminate = busy;
+            ProgressPercent.Text = busy
+                ? AppLocalization.T("در حال دریافت…", "Downloading…")
+                : DownloadProgress.Value.ToString("P0");
+            return;
         }
+
+        DownloadProgress.IsIndeterminate = false;
+        var value = Math.Clamp(progress.Value, 0d, 1d);
+        DownloadProgress.Value = value * 100d;
+        ProgressPercent.Text = value.ToString("P0");
     }
 }

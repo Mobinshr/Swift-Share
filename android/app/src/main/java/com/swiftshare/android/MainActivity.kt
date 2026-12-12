@@ -1358,7 +1358,7 @@ class MainActivity : ComponentActivity() {
         if (updateBusy) return
         lifecycleScope.launch {
             updateBusy = true
-            updateProgress = 0f
+            updateProgress = -1f
             updateStatus = "در حال دریافت و بررسی فایل نسخهٔ " + update.version + "…"
             try {
                 val apk = withContext(Dispatchers.IO) {
@@ -1972,17 +1972,30 @@ private fun UpdatePromptDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 if (busy) {
-                    LinearProgressIndicator(
-                        progress = progress.coerceIn(0f, 1f),
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                        color = SharePalette.Primary,
-                        trackColor = SharePalette.SurfaceSoft
-                    )
-                    Text(
-                        (progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪",
-                        color = SharePalette.Muted,
-                        style = MaterialTheme.typography.labelMedium
-                    )
+                    if (progress < 0f) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                            color = SharePalette.Primary,
+                            trackColor = SharePalette.SurfaceSoft
+                        )
+                        Text(
+                            "در حال دریافت…",
+                            color = SharePalette.Muted,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = progress.coerceIn(0f, 1f),
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                            color = SharePalette.Primary,
+                            trackColor = SharePalette.SurfaceSoft
+                        )
+                        Text(
+                            (progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪",
+                            color = SharePalette.Muted,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
                 }
                 if (status.isNotBlank()) {
                     Text(status, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
@@ -2179,13 +2192,22 @@ private fun UpdatePanel(
             }
             Text(status, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
             if (busy) {
-                LinearProgressIndicator(
-                    progress = progress.coerceIn(0f, 1f),
-                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
-                    color = SharePalette.Primary,
-                    trackColor = SharePalette.SurfaceSoft
-                )
-                Text((progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪", color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall)
+                if (progress < 0f) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                        color = SharePalette.Primary,
+                        trackColor = SharePalette.SurfaceSoft
+                    )
+                    Text("در حال دریافت…", color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall)
+                } else {
+                    LinearProgressIndicator(
+                        progress = progress.coerceIn(0f, 1f),
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                        color = SharePalette.Primary,
+                        trackColor = SharePalette.SurfaceSoft
+                    )
+                    Text((progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪", color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall)
+                }
             }
             Button(
                 onClick = onCheck,

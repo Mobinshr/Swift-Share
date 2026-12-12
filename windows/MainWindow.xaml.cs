@@ -1119,7 +1119,14 @@ public partial class MainWindow : Window
             RefreshSettingsUpdateUi(busy: false);
 
             if (showPrompt)
-                await ShowUpdatePromptAsync(_availableUpdate, _settingsWindow is { IsLoaded: true } ? _settingsWindow : this);
+            {
+                // Release the metadata-check lock before waiting for a modal update prompt.
+                _updateBusy = false;
+                RefreshSettingsUpdateUi(busy: false);
+                await ShowUpdatePromptAsync(
+                    _availableUpdate,
+                    _settingsWindow is { IsLoaded: true } ? _settingsWindow : this);
+            }
         }
         catch (Exception error)
         {
@@ -1177,8 +1184,8 @@ public partial class MainWindow : Window
         _updateButtonText = AppLocalization.T("در حال دریافت…", "Downloading…");
         _updateStatus = AppLocalization.T("در حال دانلود و بررسی صحت فایل نسخه ", "Downloading and verifying v")
             + update.Version + "…";
-        window.SetUpdateState(_updateStatus, busy: true, progress: 0d);
-        RefreshSettingsUpdateUi(busy: true, progress: 0d);
+        window.SetUpdateState(_updateStatus, busy: true);
+        RefreshSettingsUpdateUi(busy: true);
 
         try
         {
@@ -1209,7 +1216,7 @@ public partial class MainWindow : Window
             _availableUpdate = null;
             _preferences.UpdateAvailable = false;
             _preferences.Save();
-            window.SetUpdateState(_updateStatus, busy: false);
+            window.SetUpdateState(_updateStatus, busy: false, progress: 0d);
             MessageBox.Show(window, _updateStatus,
                 AppLocalization.T("خطای به‌روزرسانی", "Update error"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);

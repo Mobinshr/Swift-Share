@@ -153,15 +153,13 @@ internal static class UpdateManager
             line.Trim().Equals("## تغییرات", StringComparison.OrdinalIgnoreCase));
 
         if (changesIndex < 0)
-            return "No release notes have been added to this version.";
+            return string.Empty;
 
         var changes = string.Join("\n", lines.Skip(changesIndex + 1)
             .TakeWhile(line => !line.TrimStart().StartsWith("#", StringComparison.Ordinal)))
             .Trim();
 
-        return string.IsNullOrWhiteSpace(changes)
-            ? "No release notes have been added to this version."
-            : changes;
+        return changes;
     }
 
     internal static AppUpdate? SelectWindowsUpdate(

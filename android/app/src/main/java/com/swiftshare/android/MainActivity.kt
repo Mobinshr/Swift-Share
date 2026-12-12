@@ -44,7 +44,9 @@ import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -93,6 +95,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
@@ -146,7 +149,10 @@ private object SharePalette {
     val Muted = Color(0xFFA8B7CC)
 }
 
-private data class PairedDevice(val device: BluetoothDevice, val name: String, val address: String)
+private data class PairedDevice(val device: BluetoothDevice, val name: String, val address: String) {
+    val isPaired: Boolean
+        get() = device.bondState == BluetoothDevice.BOND_BONDED
+}
 private data class PreparedTransferFile(val file: File, val name: String, val size: Long, val sha256: ByteArray)
 
 
@@ -173,7 +179,13 @@ class UpdateCleanupReceiver : BroadcastReceiver() {
 }
 
 class MainActivity : ComponentActivity() {
+    // Devices discovered in the current Bluetooth inquiry. Unpaired entries are visible but cannot send.
+    private val nearbyDevices = mutableStateListOf<PairedDevice>()
+    // Bonded devices not seen during the current inquiry remain selectable in this separate list.
     private val pairedDevices = mutableStateListOf<PairedDevice>()
+    private var bluetoothDiscoveryReceiver: BroadcastReceiver? = null
+    private var bluetoothDiscoveryReceiverRegistered = false
+    private var bluetoothDiscoveryTimeoutJob: Job? = null
     private val wifiPeers = mutableStateListOf<WifiPeer>()
     private var selectedWifiHost by mutableStateOf("")
     private var wifiStatus by mutableStateOf("هم‌اکنون دستگاهی جست‌وجو نشده است.")
@@ -210,6 +222,11 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) refreshPairedDevices()
             else status = "برای استفاده از بلوتوث، مجوز اتصال لازم است."
+        }
+    private val scanPermissionRequest =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) beginBluetoothDiscovery()
+            else status = "برای جست‌وجوی دستگاه‌های اطراف، مجوز اسکن بلوتوث لازم است."
         }
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -265,7 +282,8 @@ class MainActivity : ComponentActivity() {
                         )
                     } else {
                         MainScreen(
-                            devices = pairedDevices,
+                            devices = nearbyDevices,
+                            pairedHistory = pairedDevices,
                             selectedAddress = selectedAddress,
                             status = status,
                             progress = progress,
@@ -356,8 +374,11 @@ class MainActivity : ComponentActivity() {
                 return@withBluetoothPermission
             }
             if (!adapter.isEnabled) {
-                status = "بلوتوث خاموش است؛ آن را از تنظیمات روشن کنید."
+                stopBluetoothDiscovery()
+                nearbyDevices.clear()
                 pairedDevices.clear()
+                selectedAddress = ""
+                status = "بلوتوث خاموش است؛ آن را از تنظیمات روشن کنید."
                 return@withBluetoothPermission
             }
             lifecycleScope.launch {
@@ -375,10 +396,144 @@ class MainActivity : ComponentActivity() {
                 if (found.none { it.address == selectedAddress })
                     selectedAddress = found.firstOrNull()?.address.orEmpty()
                 status = if (found.isEmpty())
-                    "دستگاه جفت‌شده‌ای پیدا نشد؛ ابتدا از تنظیمات بلوتوث Pair کنید."
+                    "دستگاه جفت‌شده‌ای پیدا نشد؛ دستگاه‌ها را پس از Pair در فهرست انتخاب کنید."
                 else "بلوتوث آماده است · " + found.size + " دستگاه جفت‌شده"
+                startBluetoothDiscovery()
             }
         }
+    }
+
+    private fun startBluetoothDiscovery() {
+        withBluetoothPermission {
+            val adapter = bluetoothAdapter
+            if (adapter == null || !adapter.isEnabled) {
+                status = "ابتدا بلوتوث را از تنظیمات روشن کنید."
+                return@withBluetoothPermission
+            }
+
+            val scanPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Manifest.permission.BLUETOOTH_SCAN
+            } else {
+                Manifest.permission.ACCESS_FINE_LOCATION
+            }
+            if (checkSelfPermission(scanPermission) != PackageManager.PERMISSION_GRANTED) {
+                scanPermissionRequest.launch(scanPermission)
+                return@withBluetoothPermission
+            }
+
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R &&
+                getSystemService(LocationManager::class.java)?.isLocationEnabled != true
+            ) {
+                status = "برای اسکن بلوتوث در Android 10 و 11، سرویس مکان‌یابی گوشی را نیز روشن کنید."
+                return@withBluetoothPermission
+            }
+
+            beginBluetoothDiscovery()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun beginBluetoothDiscovery() {
+        val adapter = bluetoothAdapter ?: return
+        if (!adapter.isEnabled) {
+            status = "ابتدا بلوتوث را از تنظیمات روشن کنید."
+            return
+        }
+
+        stopBluetoothDiscovery()
+        nearbyDevices.clear()
+        status = "در حال جست‌وجوی دستگاه‌های بلوتوث حاضر در اطراف…"
+
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+        }
+        val receiver = object : BroadcastReceiver() {
+            @SuppressLint("MissingPermission")
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    BluetoothDevice.ACTION_FOUND -> {
+                        val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            intent.getParcelableExtra(
+                                BluetoothDevice.EXTRA_DEVICE,
+                                BluetoothDevice::class.java
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) as? BluetoothDevice
+                        } ?: return
+
+                        val found = PairedDevice(
+                            device,
+                            device.name?.takeIf { it.isNotBlank() } ?: "دستگاه بدون نام",
+                            device.address
+                        )
+                        nearbyDevices.removeAll { it.address == found.address }
+                        nearbyDevices.add(found)
+                        if (found.isPaired) {
+                            pairedDevices.removeAll { it.address == found.address }
+                            if (selectedAddress.isBlank()) selectedAddress = found.address
+                        }
+                    }
+                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> finishBluetoothDiscovery()
+                }
+            }
+        }
+
+        bluetoothDiscoveryReceiver = receiver
+        ContextCompat.registerReceiver(
+            this,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        bluetoothDiscoveryReceiverRegistered = true
+
+        if (!adapter.startDiscovery()) {
+            finishBluetoothDiscovery()
+            status = "شروع اسکن بلوتوث ناموفق بود؛ مجوزها و وضعیت آداپتور را بررسی کنید."
+            return
+        }
+
+        bluetoothDiscoveryTimeoutJob = lifecycleScope.launch {
+            delay(15_000L)
+            if (adapter.isDiscovering) adapter.cancelDiscovery()
+            finishBluetoothDiscovery()
+        }
+    }
+
+    private fun finishBluetoothDiscovery() {
+        bluetoothDiscoveryTimeoutJob?.cancel()
+        bluetoothDiscoveryTimeoutJob = null
+        unregisterBluetoothDiscoveryReceiver()
+        val nearbyCount = nearbyDevices.size
+        status = when {
+            nearbyCount > 0 ->
+                "جست‌وجو تمام شد · " + nearbyCount + " دستگاه نزدیک پیدا شد؛ برای ارسال، دستگاه باید Pair شده باشد."
+            pairedDevices.isNotEmpty() ->
+                "دستگاه نزدیک تازه‌ای پیدا نشد؛ دستگاه‌های Pair‌شده در فهرست جداگانه هستند."
+            else -> "دستگاه بلوتوثی پیدا نشد؛ بلوتوث و حالت قابل‌شناسایی دستگاه مقصد را روشن کنید."
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopBluetoothDiscovery() {
+        bluetoothDiscoveryTimeoutJob?.cancel()
+        bluetoothDiscoveryTimeoutJob = null
+        unregisterBluetoothDiscoveryReceiver()
+        try {
+            val adapter = bluetoothAdapter
+            if (adapter?.isDiscovering == true) adapter.cancelDiscovery()
+        } catch (_: Exception) { }
+    }
+
+    private fun unregisterBluetoothDiscoveryReceiver() {
+        val receiver = bluetoothDiscoveryReceiver
+        if (receiver != null && bluetoothDiscoveryReceiverRegistered) {
+            try { unregisterReceiver(receiver) } catch (_: Exception) { }
+        }
+        bluetoothDiscoveryReceiver = null
+        bluetoothDiscoveryReceiverRegistered = false
     }
 
     private fun chooseFile() {
@@ -1043,6 +1198,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         try { activeSendSocket?.close() } catch (_: Exception) { }
+        stopBluetoothDiscovery()
         stopReceiving()
         stopWifiReceiving()
         super.onDestroy()
@@ -1052,6 +1208,7 @@ class MainActivity : ComponentActivity() {
 @androidx.compose.runtime.Composable
 private fun MainScreen(
     devices: List<PairedDevice>,
+    pairedHistory: List<PairedDevice>,
     selectedAddress: String,
     status: String,
     progress: Float,
@@ -1079,7 +1236,10 @@ private fun MainScreen(
     val wifiMode = preferredTransport == "wifi"
     val activeReceive = if (wifiMode) wifiReceiving else receiving
     val currentStatus = if (wifiMode) wifiStatus else status
-    val canSend = if (wifiMode) selectedWifiHost.isNotBlank() else selectedAddress.isNotBlank()
+    val bluetoothTargetIsPaired =
+        devices.any { it.address == selectedAddress && it.isPaired } ||
+            pairedHistory.any { it.address == selectedAddress && it.isPaired }
+    val canSend = if (wifiMode) selectedWifiHost.isNotBlank() else bluetoothTargetIsPaired
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1145,9 +1305,9 @@ private fun MainScreen(
         } else {
             item {
                 SectionHeader(
-                    title = "دستگاه‌های جفت‌شده",
-                    subtitle = "ابتدا گوشی و رایانه را در تنظیمات Bluetooth جفت کنید.",
-                    action = "تازه‌سازی",
+                    title = "دستگاه‌های نزدیک",
+                    subtitle = "اسکن فعال بلوتوث؛ برای ارسال، دستگاه باید از قبل Pair شده باشد.",
+                    action = "جست‌وجوی نزدیک",
                     onAction = onRefresh
                 )
             }
@@ -1155,12 +1315,30 @@ private fun MainScreen(
                 item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Bluetooth,
-                        title = "هنوز دستگاهی جفت نشده",
-                        message = "پس از Pair کردن دستگاه‌ها، آن‌ها در این بخش نمایش داده می‌شوند."
+                        title = "دستگاه نزدیکی پیدا نشد",
+                        message = "بلوتوث و حالت قابل‌شناسایی دستگاه مقصد را روشن کنید و دوباره جست‌وجو کنید."
                     )
                 }
             } else {
                 items(devices, key = { it.address }) { device ->
+                    DeviceItem(
+                        name = device.name,
+                        detail = if (device.isPaired) device.address else "برای ارسال، ابتدا در تنظیمات Bluetooth جفت کنید",
+                        selected = selectedAddress == device.address && device.isPaired,
+                        enabled = device.isPaired,
+                        icon = Icons.Rounded.Bluetooth,
+                        onClick = { if (device.isPaired) onSelect(device.address) }
+                    )
+                }
+            }
+            if (pairedHistory.isNotEmpty()) {
+                item {
+                    SectionHeader(
+                        title = "دستگاه‌های Pair‌شده در فهرست جداگانه",
+                        subtitle = "این دستگاه‌ها در اسکن فعلی دیده نشدند، اما همچنان قابل انتخاب هستند."
+                    )
+                }
+                items(pairedHistory, key = { "history-" + it.address }) { device ->
                     DeviceItem(
                         name = device.name,
                         detail = device.address,
@@ -1421,10 +1599,18 @@ private fun EmptyStateCard(icon: ImageVector, title: String, message: String) {
 }
 
 @androidx.compose.runtime.Composable
-private fun DeviceItem(name: String, detail: String, selected: Boolean, icon: ImageVector, onClick: () -> Unit) {
+private fun DeviceItem(
+    name: String,
+    detail: String,
+    selected: Boolean,
+    icon: ImageVector,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
+        enabled = enabled,
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = if (selected) SharePalette.PrimaryDeep.copy(alpha = 0.65f) else SharePalette.Surface)
     ) {

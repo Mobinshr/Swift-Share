@@ -7,6 +7,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Collections;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -94,20 +96,18 @@ public partial class MainWindow : Window
                     .ToArray();
 
                 var pairedAddresses = paired.Select(device => device.Address).ToHashSet();
-                var nearby = client.DiscoverDevices(255)
+                var nearby = DiscoverCurrentlyVisibleBluetoothDevices(client)
+                    .Where(device => !pairedAddresses.Contains(device.Address))
                     .Select(device => new DeviceItem(
-                        device.DeviceName,
-                        device.DeviceAddress,
-                        isPaired: pairedAddresses.Contains(device.DeviceAddress)))
+                        device.Name,
+                        device.Address,
+                        isPaired: false))
                     .OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
                     .ToArray();
 
-                var nearbyAddresses = nearby.Select(device => device.Address).ToHashSet();
-                var history = paired
-                    .Where(device => !nearbyAddresses.Contains(device.Address))
-                    .ToArray();
-
-                return (Nearby: nearby, Paired: history);
+                // Keep every bonded device in the separate list. Windows discovery APIs can
+                // merge remembered devices into inquiry results, so do not label them "nearby".
+                return (Nearby: nearby, Paired: paired);
             });
 
             _devices.Clear();
@@ -122,11 +122,11 @@ public partial class MainWindow : Window
                 : "(" + results.Paired.Length + ")";
 
             BluetoothStatus.Text = results.Nearby.Length == 0
-                ? AppLocalization.T("دستگاه بلوتوثی در برد پیدا نشد.", "No Bluetooth devices are currently in range.")
-                : results.Nearby.Length + AppLocalization.T(" دستگاه در برد پیدا شد.", " device(s) currently in range.");
-            StatusText.Text = results.Nearby.Length == 0
-                ? AppLocalization.T("دستگاه‌های Pairشده در بخش تاریخچه نگهداری می‌شوند.", "Previously paired devices are kept in the history section.")
-                : AppLocalization.T("برای ارسال به دستگاه جدید، ابتدا آن را در تنظیمات ویندوز Pair کنید.", "Pair a new device in Windows Settings before sending to it.");
+                ? AppLocalization.T("دستگاه قابل‌شناسایی جدیدی پیدا نشد.", "No new discoverable Bluetooth devices found.")
+                : results.Nearby.Length + AppLocalization.T(" دستگاه جدید برای Pair پیدا شد.", " new device(s) found to pair.");
+            StatusText.Text = AppLocalization.T(
+                "دستگاه‌های Pair‌شده همیشه در فهرست جداگانه باقی می‌مانند. برای ارسال به دستگاه جدید، ابتدا آن را در تنظیمات ویندوز Pair کنید.",
+                "Bonded devices remain in the separate paired list. Pair a new device in Windows Settings before sending.");
             UpdateSendButtonState();
         }
         catch (Exception error)
@@ -134,6 +134,69 @@ public partial class MainWindow : Window
             BluetoothStatus.Text = AppLocalization.T("وضعیت نامشخص", "Status unavailable");
             StatusText.Text = AppLocalization.T("جست‌وجوی دستگاه‌ها ناموفق بود: ", "Device discovery failed: ") + error.Message;
         }
+    }
+
+    private static IEnumerable<(string? Name, BluetoothAddress Address)> DiscoverCurrentlyVisibleBluetoothDevices(
+        BluetoothClient client)
+    {
+        var clientType = typeof(BluetoothClient);
+        object? result = null;
+
+        // Prefer the 32feet in-range/discoverable-only API when present. Reflection keeps
+        // this compatible with package builds that expose only the simpler overload.
+        var inRangeMethod = clientType.GetMethod(
+            "DiscoverDevicesInRange",
+            BindingFlags.Public | BindingFlags.Instance,
+            binder: null,
+            types: Type.EmptyTypes,
+            modifiers: null);
+        if (inRangeMethod is not null)
+        {
+            result = inRangeMethod.Invoke(client, null);
+        }
+        else
+        {
+            var discoverableOnlyMethod = clientType.GetMethod(
+                "DiscoverDevices",
+                BindingFlags.Public | BindingFlags.Instance,
+                binder: null,
+                types: new[] { typeof(int), typeof(bool), typeof(bool), typeof(bool), typeof(bool) },
+                modifiers: null);
+            if (discoverableOnlyMethod is not null)
+            {
+                result = discoverableOnlyMethod.Invoke(client, new object[] { 255, false, false, false, true });
+            }
+            else
+            {
+                var unknownDevicesMethod = clientType.GetMethod(
+                    "DiscoverDevices",
+                    BindingFlags.Public | BindingFlags.Instance,
+                    binder: null,
+                    types: new[] { typeof(int), typeof(bool), typeof(bool), typeof(bool) },
+                    modifiers: null);
+                if (unknownDevicesMethod is not null)
+                    result = unknownDevicesMethod.Invoke(client, new object[] { 255, false, false, true });
+            }
+        }
+
+        if (result is IEnumerable filteredResults)
+        {
+            foreach (var item in filteredResults)
+            {
+                if (item is null) continue;
+                var itemType = item.GetType();
+                if (itemType.GetProperty("DeviceAddress")?.GetValue(item) is not BluetoothAddress address)
+                    continue;
+                var name = itemType.GetProperty("DeviceName")?.GetValue(item) as string;
+                yield return (name, address);
+            }
+            yield break;
+        }
+
+        // Compatibility fallback for the simplified API: caller filters bonded entries,
+        // and the UI deliberately avoids claiming that every returned item is in range.
+        foreach (var device in client.DiscoverDevices(255))
+            yield return (device.DeviceName, device.DeviceAddress);
     }
 
     private void BluetoothSelection_Changed(object sender, SelectionChangedEventArgs e)

@@ -334,12 +334,12 @@ class MainActivity : ComponentActivity() {
                                 if (preferredTransport == "wifi") chooseWifiFile() else chooseFile()
                             },
                             onReceive = {
-                                if (preferredTransport == "wifi") toggleWifiReceiving() else toggleReceiving()
+                                if (preferredTransport != "wifi") toggleReceiving()
                             },
                             onDiscoverWifi = { discoverWifiPeers() },
                             onSelectWifi = { selectWifiPeer(it) },
                             onSendWifi = { chooseWifiFile() },
-                            onWifiReceive = { toggleWifiReceiving() },
+                            onWifiReceive = { },
                             onScanWifiQr = { requestWifiQrScan() },
                             onOpenSettings = { showSettings = true },
                             onAcceptIncoming = { answerIncoming(true) },
@@ -379,6 +379,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         refreshPairedDevices()
+        if (preferredTransport == "wifi") {
+            startWifiReceiving()
+            discoverWifiPeers()
+        }
         val lastCheck = appPreferences.getLong("last_update_check", 0L)
         val updateWasAvailable = appPreferences.getBoolean("update_available", false)
         if (updateWasAvailable || System.currentTimeMillis() - lastCheck >= UPDATE_CHECK_INTERVAL_MS) {
@@ -602,22 +606,47 @@ class MainActivity : ComponentActivity() {
 
     private fun handleWifiQrInvitation(payload: String) {
         val peer = WifiTransport.parseConnectionInvitation(payload)
-        if (peer == null) {
-            wifiStatus = "کد QR معتبر Swift Share نیست؛ کد نمایش‌داده‌شده در نسخه ویندوز را اسکن کنید."
+        if (peer == null || peer.pairingSecret == null) {
+            wifiStatus = "کد QR جفت‌سازی معتبر نیست؛ کد تازه برنامه ویندوز را اسکن کنید."
             showQrScanner = false
             return
         }
-        wifiPeers.removeAll { it.host == peer.host }
-        wifiPeers.add(0, peer)
-        selectedWifiHost = peer.host
         showQrScanner = false
-        wifiStatus = "رایانه \"${peer.name}\" از طریق QR انتخاب شد؛ اتصال هنگام ارسال برقرار می‌شود."
-        if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
-            val queued = pendingWifiUris
-            sendWifiFiles(queued)
+        wifiStatus = "در حال جفت‌سازی امن با \"\${peer.name}\"…"
+        lifecycleScope.launch {
+            try {
+                val localId = WifiPairingStore.localDeviceId(this@MainActivity)
+                val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                withContext(Dispatchers.IO) {
+                    Socket().use { socket ->
+                        socket.connect(InetSocketAddress(peer.host, peer.port), 12_000)
+                        socket.soTimeout = 20_000
+                        WifiTransport.writePeerIdentity(socket.getOutputStream(), localId, localName)
+                        WifiSecureSession.establish(
+                            socket, initiator = true, pairingSecret = peer.pairingSecret
+                        ).use { session ->
+                            session.output.write(WifiTransport.COMMAND_PAIR)
+                            session.output.flush()
+                            check(session.input.read() == WifiTransport.COMMAND_PAIR_ACCEPTED) {
+                                "رایانه جفت‌سازی را تأیید نکرد."
+                            }
+                        }
+                    }
+                }
+                WifiPairingStore.save(this@MainActivity, peer)
+                wifiPeers.removeAll { it.deviceId == peer.deviceId }
+                wifiPeers.add(0, peer)
+                selectedWifiHost = peer.host
+                wifiStatus = "اتصال با \"\${peer.name}\" جفت شد؛ از این به بعد هر دو دستگاه می‌توانند فایل بفرستند."
+                if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
+                    val queued = pendingWifiUris
+                    sendWifiFiles(queued)
+                }
+            } catch (error: Exception) {
+                wifiStatus = "جفت‌سازی با رایانه ناموفق بود: ${error.message ?: "خطای اتصال"}"
+            }
         }
     }
-
     private fun selectWifiPeer(host: String) {
         selectedWifiHost = host
         if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
@@ -627,9 +656,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun savePreferredTransport(value: String) {
-        preferredTransport = value
+        preferredTransport = if (value == "bluetooth") "bluetooth" else "wifi"
         getSharedPreferences("swift_share_settings", MODE_PRIVATE)
-            .edit().putString("preferred_transport", value).apply()
+            .edit().putString("preferred_transport", preferredTransport).apply()
+        if (preferredTransport == "wifi") {
+            startWifiReceiving()
+            discoverWifiPeers()
+        } else {
+            stopWifiReceiving()
+        }
     }
 
     private fun saveLanguage(value: String) {
@@ -641,17 +676,24 @@ class MainActivity : ComponentActivity() {
 
     private fun discoverWifiPeers() {
         lifecycleScope.launch {
-            wifiStatus = "در حال جست‌وجوی دستگاه‌های موجود در همین شبکه…"
+            wifiStatus = "در حال پیدا کردن دستگاه جفت‌شده در شبکه…"
             try {
-                val found = WifiTransport.discover()
-                wifiPeers.clear()
-                wifiPeers.addAll(found)
-                if (found.none { it.host == selectedWifiHost }) {
-                    selectedWifiHost = found.firstOrNull()?.host.orEmpty()
+                val discovered = WifiTransport.discover()
+                val paired = withContext(Dispatchers.IO) {
+                    discovered.mapNotNull { candidate ->
+                        val trusted = WifiPairingStore.find(this@MainActivity, candidate.deviceId)
+                            ?: return@mapNotNull null
+                        candidate.copy(pairingSecret = trusted.pairingSecret)
+                    }
                 }
-                wifiStatus = if (found.isEmpty())
-                    "دستگاهی پیدا نشد؛ هر دو دستگاه باید روی یک شبکه Wi-Fi باشند و دریافت مقصد روشن باشد."
-                else "${found.size} دستگاه در شبکه پیدا شد."
+                wifiPeers.clear()
+                wifiPeers.addAll(paired)
+                if (paired.none { it.host == selectedWifiHost }) {
+                    selectedWifiHost = paired.firstOrNull()?.host.orEmpty()
+                }
+                wifiStatus = if (paired.isEmpty())
+                    "هنوز دستگاه جفت‌شده‌ای پیدا نشد؛ QR رایانه را یک‌بار اسکن کنید و هر دو دستگاه را به یک شبکه وصل نگه دارید."
+                else "${paired.size} دستگاه جفت‌شده آماده ارسال است."
             } catch (error: Exception) {
                 wifiStatus = "جست‌وجوی Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
             }
@@ -716,13 +758,21 @@ class MainActivity : ComponentActivity() {
             socket = connected
             activeWifiSendSocket = connected
             withContext(Dispatchers.IO) {
+                val pairingSecret = target.pairingSecret
+                    ?: throw SecurityException("این رایانه هنوز جفت نشده است؛ کد QR را اسکن کنید.")
                 connected.connect(InetSocketAddress(target.host, target.port), 12_000)
                 connected.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
-                val session = WifiSecureSession.establish(connected, initiator = true)
+                WifiTransport.writePeerIdentity(
+                    connected.getOutputStream(),
+                    WifiPairingStore.localDeviceId(this@MainActivity),
+                    Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                )
+                val session = WifiSecureSession.establish(
+                    connected, initiator = true, pairingSecret = pairingSecret
+                )
                 secureSession = session
-                check(confirmWifiPeer(target.name, session.verificationCode)) {
-                    "تأیید کد امنیتی لغو شد؛ هیچ فایلی ارسال نشد."
-                }
+                session.output.write(WifiTransport.COMMAND_TRANSFER)
+                session.output.flush()
                 val output = DataOutputStream(BufferedOutputStream(session.output))
                 TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
                 val digest = MessageDigest.getInstance("SHA-256")
@@ -811,13 +861,10 @@ class MainActivity : ComponentActivity() {
         status = message
     }
 
-    private fun toggleWifiReceiving() {
-        if (wifiReceiving) stopWifiReceiving() else startWifiReceiving()
-    }
-
     private fun startWifiReceiving() {
+        if (wifiReceiveJob?.isActive == true) return
         wifiReceiving = true
-        wifiStatus = "در حال آماده‌سازی دریافت Wi-Fi…"
+        wifiStatus = "Wi-Fi آماده است؛ دریافت خودکار فعال است و پس از جفت‌سازی هر دو طرف می‌توانند ارسال کنند."
         wifiReceiveJob = lifecycleScope.launch {
             var tcp: ServerSocket? = null
             var udp: DatagramSocket? = null
@@ -837,7 +884,7 @@ class MainActivity : ComponentActivity() {
                 }
                 wifiServerSocket = tcp
                 wifiDiscoverySocket = udp
-                wifiStatus = "دریافت Wi-Fi فعال است؛ جست‌وجوی دستگاه‌ها را در رایانه یا گوشی مقابل بزنید."
+                wifiStatus = "Wi-Fi آماده است؛ دریافت خودکار فعال است."
                 val discoverySocket = requireNotNull(udp)
                 discoveryJob = launch(Dispatchers.IO) {
                     val buffer = ByteArray(1500)
@@ -847,7 +894,9 @@ class MainActivity : ComponentActivity() {
                             discoverySocket.receive(request)
                             if (WifiTransport.isDiscoveryRequest(request.data, request.length)) {
                                 val name = android.os.Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
-                                val response = WifiTransport.createDiscoveryResponse(name)
+                                val response = WifiTransport.createDiscoveryResponse(
+                                    name, WifiPairingStore.localDeviceId(this@MainActivity)
+                                )
                                 discoverySocket.send(DatagramPacket(
                                     response, response.size, request.address, request.port
                                 ))
@@ -870,12 +919,25 @@ class MainActivity : ComponentActivity() {
                             wifiStatus = "یک درخواست دیگر در حال بررسی است؛ اتصال جدید رد شد."
                             continue
                         }
+                        val identity = withContext(Dispatchers.IO) {
+                            WifiTransport.readPeerIdentity(client.getInputStream())
+                        }
+                        val trustedPeer = withContext(Dispatchers.IO) {
+                            WifiPairingStore.find(this@MainActivity, identity.deviceId)
+                        } ?: throw SecurityException("این دستگاه جفت نشده است؛ ابتدا QR رایانه را اسکن کنید.")
+                        val pairingSecret = requireNotNull(trustedPeer.pairingSecret)
                         val session = withContext(Dispatchers.IO) {
-                            WifiSecureSession.establish(client, initiator = false)
+                            WifiSecureSession.establish(
+                                client, initiator = false, pairingSecret = pairingSecret
+                            )
                         }
                         secureSession = session
-                        incomingDeviceName = "دستگاه Wi-Fi · ${client.inetAddress.hostAddress}"
-                        incomingVerificationCode = requireNotNull(secureSession).verificationCode
+                        val command = session.input.read()
+                        if (command != WifiTransport.COMMAND_TRANSFER) {
+                            throw SecurityException("درخواست انتقال فایل معتبر نیست.")
+                        }
+                        incomingDeviceName = identity.name
+                        incomingVerificationCode = null
                         val approval = CompletableDeferred<Boolean>()
                         incomingApproval = approval
                         val approved = try {
@@ -1491,13 +1553,15 @@ private fun MainScreen(
                     enabled = canSend && !sending,
                     onClick = onSend
                 )
-                ActionButton(
-                    modifier = Modifier.weight(1f),
-                    label = if (activeReceive) "توقف" else "دریافت",
-                    icon = if (activeReceive) Icons.Rounded.Close else Icons.Rounded.Download,
-                    accent = SharePalette.Mint,
-                    onClick = onReceive
-                )
+                if (!wifiMode) {
+                    ActionButton(
+                        modifier = Modifier.weight(1f),
+                        label = if (activeReceive) "توقف" else "دریافت",
+                        icon = if (activeReceive) Icons.Rounded.Close else Icons.Rounded.Download,
+                        accent = SharePalette.Mint,
+                        onClick = onReceive
+                    )
+                }
             }
         }
         if (wifiMode) {

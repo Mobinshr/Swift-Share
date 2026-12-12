@@ -2,14 +2,17 @@ using InTheHand.Net;
 using InTheHand.Net.Bluetooth;
 using InTheHand.Net.Sockets;
 using Microsoft.Win32;
+using QRCoder;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace SwiftShare;
@@ -19,6 +22,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<DeviceItem> _devices = new();
     private readonly ObservableCollection<DeviceItem> _pairedDevices = new();
     private readonly ObservableCollection<WifiPeer> _wifiDevices = new();
+    private string[] _pendingWifiFiles = Array.Empty<string>();
     private readonly AppPreferences _preferences = AppPreferences.Load();
     private TcpListener? _wifiListener;
     private UdpClient? _wifiDiscoveryServer;
@@ -257,7 +261,8 @@ public partial class MainWindow : Window
         }
         if (_preferences.PreferredTransport == "wifi")
         {
-            SendButton.IsEnabled = WifiDevicesList.SelectedItem is WifiPeer;
+            // File selection is independent of pairing; a chosen batch can wait for a target.
+            SendButton.IsEnabled = true;
             return;
         }
 
@@ -687,22 +692,45 @@ public partial class MainWindow : Window
 
     private async Task SendWifiAsync()
     {
-        if (WifiDevicesList.SelectedItem is not WifiPeer target)
+        var target = WifiDevicesList.SelectedItem as WifiPeer;
+        string[] files;
+
+        if (_pendingWifiFiles.Length > 0)
         {
-            WifiStatusText.Text = AppLocalization.T("ابتدا یک دستگاه Wi-Fi را انتخاب کنید.", "Select a Wi-Fi device first.");
+            files = _pendingWifiFiles;
+        }
+        else
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title = AppLocalization.T("انتخاب یک یا چند فایل برای ارسال از طریق Wi-Fi", "Choose one or more files to send over Wi-Fi"),
+                CheckFileExists = true,
+                Multiselect = true
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            files = dialog.FileNames;
+            if (target is null)
+            {
+                _pendingWifiFiles = files;
+                WifiStatusText.Text = AppLocalization.T(
+                    "فایل‌ها انتخاب شدند و در صف انتظارند؛ دریافت Wi-Fi را در گوشی مقصد روشن کنید، جست‌وجو کنید و دستگاه را انتخاب کنید.",
+                    "Files are selected and queued. Start Wi-Fi receiving on the phone, discover it, and select the device.");
+                StatusText.Text = AppLocalization.T("فایل‌ها تا انتخاب دستگاه مقصد در صف می‌مانند.", "Files will stay queued until a destination is selected.");
+                return;
+            }
+        }
+
+        if (target is null)
+        {
+            WifiStatusText.Text = AppLocalization.T(
+                "فایل‌ها در صف هستند؛ ابتدا دستگاه مقصد را جست‌وجو و انتخاب کنید.",
+                "Files are queued. Discover and select a destination first.");
             return;
         }
 
-        var dialog = new OpenFileDialog
-        {
-            Title = AppLocalization.T("انتخاب یک یا چند فایل برای ارسال از طریق Wi-Fi", "Choose one or more files to send over Wi-Fi"),
-            CheckFileExists = true,
-            Multiselect = true
-        };
-        if (dialog.ShowDialog(this) != true) return;
-
-        var files = dialog.FileNames;
         var token = BeginSendOperation();
+        var transferSucceeded = false;
         TransferProgress.Value = 0;
         var progress = new ProgressUpdateThrottle(
             new Progress<double>(value => TransferProgress.Value = value * 100));
@@ -768,6 +796,7 @@ public partial class MainWindow : Window
             WifiStatusText.Text = summary;
             StatusText.Text = AppLocalization.T("ارسال Wi-Fi کامل شد: ", "Wi-Fi transfer completed: ")
                 + files.Length + AppLocalization.T(" فایل", " file(s)");
+            transferSucceeded = true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -785,8 +814,85 @@ public partial class MainWindow : Window
         }
         finally
         {
+            if (transferSucceeded) _pendingWifiFiles = Array.Empty<string>();
             FinishSendOperation();
         }
+    }
+
+    private void ShowWifiConnectionQr()
+    {
+        var address = GetPreferredLocalIpv4Address();
+        var payload = WifiTransport.CreateConnectionInvitation(Environment.MachineName, address);
+
+        using var generator = new QRCodeGenerator();
+        using var data = generator.CreateQrCode(payload, QRCodeGenerator.ECCLevel.Q);
+        var pngBytes = new PngByteQRCode(data).GetGraphic(10);
+        var bitmap = new BitmapImage();
+        using (var stream = new MemoryStream(pngBytes))
+        {
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+        }
+        bitmap.Freeze();
+
+        WifiQrImage.Source = bitmap;
+        WifiQrTitle.Text = AppLocalization.T(
+            "برای اتصال گوشی، این کد را با Swift Share اسکن کنید.",
+            "Scan this code with Swift Share on your phone.");
+        WifiQrInstructions.Text = AppLocalization.T(
+            "گوشی و رایانه باید به یک شبکه Wi-Fi وصل باشند. پس از اسکن، فایل را در گوشی انتخاب و ارسال کنید.",
+            "Both devices must use the same Wi-Fi network. After scanning, select files on your phone and send them.");
+        WifiQrAddress.Text = AppLocalization.T("نشانی رایانه: ", "Computer address: ") + address;
+        WifiQrPanel.Visibility = Visibility.Visible;
+    }
+
+    private static IPAddress GetPreferredLocalIpv4Address()
+    {
+        var candidates = new List<(IPAddress Address, bool HasGateway, int TypePriority)>();
+        foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (network.OperationalStatus != OperationalStatus.Up ||
+                network.NetworkInterfaceType is not (NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet))
+                continue;
+
+            try
+            {
+                var properties = network.GetIPProperties();
+                var hasGateway = properties.GatewayAddresses.Any(gateway =>
+                    gateway.Address.AddressFamily == AddressFamily.InterNetwork &&
+                    !IPAddress.Any.Equals(gateway.Address) &&
+                    !IPAddress.IsLoopback(gateway.Address));
+                var typePriority = network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? 0 : 1;
+
+                foreach (var entry in properties.UnicastAddresses)
+                {
+                    var candidate = entry.Address;
+                    if (candidate.AddressFamily != AddressFamily.InterNetwork ||
+                        IPAddress.IsLoopback(candidate))
+                        continue;
+
+                    var octets = candidate.GetAddressBytes();
+                    if (octets[0] == 0 || octets[0] == 127 || octets[0] >= 224 ||
+                        (octets[0] == 169 && octets[1] == 254))
+                        continue;
+
+                    candidates.Add((candidate, hasGateway, typePriority));
+                }
+            }
+            catch (NetworkInformationException)
+            {
+                // Skip interfaces that disappear or cannot be queried while the dialog is opened.
+            }
+        }
+
+        var selected = candidates
+            .OrderByDescending(candidate => candidate.HasGateway)
+            .ThenBy(candidate => candidate.TypePriority)
+            .FirstOrDefault();
+        return selected.Address ?? throw new InvalidOperationException(
+            "No active Wi-Fi or Ethernet IPv4 address was found. Connect the computer to the same Wi-Fi network as the phone.");
     }
 
     private async Task ReceiveWifiAsync()
@@ -812,7 +918,22 @@ public partial class MainWindow : Window
                 discoveryServer, Environment.MachineName, token);
 
             UpdateReceiveButtonText();
-            WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi فعال است؛ اکنون از دستگاه مقابل جست‌وجو را بزنید.", "Wi-Fi receiving is active. Discover this device from the other device.");
+            string receivingMessage;
+            try
+            {
+                ShowWifiConnectionQr();
+                receivingMessage = AppLocalization.T(
+                    "دریافت Wi-Fi فعال است؛ کد QR را با گوشی اسکن کنید.",
+                    "Wi-Fi receiving is active. Scan the QR code with your phone.");
+            }
+            catch (Exception qrError)
+            {
+                WifiQrPanel.Visibility = Visibility.Collapsed;
+                receivingMessage = AppLocalization.T(
+                    "دریافت فعال است، اما ساخت QR ممکن نشد: ",
+                    "Receiving is active, but the QR code could not be created: ") + qrError.Message;
+            }
+            WifiStatusText.Text = receivingMessage;
             StatusText.Text = AppLocalization.T("در انتظار اتصال Wi-Fi…", "Waiting for a Wi-Fi connection…");
             TransferProgress.Value = 0;
             await ReceiveWifiLoopAsync(listener, token);
@@ -915,6 +1036,11 @@ public partial class MainWindow : Window
         _wifiListener = null;
         try { _wifiDiscoveryServer?.Dispose(); } catch { }
         _wifiDiscoveryServer = null;
+        if (IsLoaded && WifiQrPanel is not null)
+        {
+            WifiQrPanel.Visibility = Visibility.Collapsed;
+            WifiQrImage.Source = null;
+        }
         UpdateReceiveButtonText();
         if (IsLoaded && WifiStatusText is not null)
             WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi آماده شروع است.", "Wi-Fi receiving is ready to start.");

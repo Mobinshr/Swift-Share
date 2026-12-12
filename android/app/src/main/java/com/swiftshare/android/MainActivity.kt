@@ -221,6 +221,7 @@ class MainActivity : ComponentActivity() {
     private var wifiServerSocket: ServerSocket? = null
     private var wifiDiscoverySocket: DatagramSocket? = null
     private var activeWifiSocket: Socket? = null
+    private var activeWifiSendSocket: Socket? = null
     private var wifiReceiveJob: Job? = null
 
     private val permissionRequest =
@@ -644,7 +645,7 @@ class MainActivity : ComponentActivity() {
             wifiStatus = "در حال اتصال به ${target.host} برای فایل ${queueIndex} از ${queueSize}…"
             val connected = Socket()
             socket = connected
-            activeWifiSocket = connected
+            activeWifiSendSocket = connected
             withContext(Dispatchers.IO) {
                 connected.connect(InetSocketAddress(target.host, target.port), 12_000)
                 connected.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
@@ -691,7 +692,7 @@ class MainActivity : ComponentActivity() {
             return false
         } finally {
             try { socket?.close() } catch (_: Exception) { }
-            if (activeWifiSocket === socket) activeWifiSocket = null
+            if (activeWifiSendSocket === socket) activeWifiSendSocket = null
             prepared?.file?.delete()
             if (activePreparedSendFile === prepared?.file) activePreparedSendFile = null
         }
@@ -701,8 +702,9 @@ class MainActivity : ComponentActivity() {
         val job = sendJob ?: return
         if (!sendInProgress || !job.isActive) return
         job.cancel()
-        try { activeWifiSocket?.close() } catch (_: Exception) { }
+        try { activeWifiSendSocket?.close() } catch (_: Exception) { }
         try { activeSendSocket?.close() } catch (_: Exception) { }
+        progress = 0f
         activePreparedSendFile?.delete()
         val message = "درخواست لغو ارسال انجام شد…"
         wifiStatus = message
@@ -1302,6 +1304,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         sendJob?.cancel()
         try { activeWifiSocket?.close() } catch (_: Exception) { }
+        try { activeWifiSendSocket?.close() } catch (_: Exception) { }
         try { activeSendSocket?.close() } catch (_: Exception) { }
         activePreparedSendFile?.delete()
         activePreparedSendFile = null

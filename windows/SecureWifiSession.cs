@@ -187,6 +187,22 @@ internal sealed class SecureWifiSession : IDisposable
         public override int Read(byte[] buffer, int offset, int count) =>
             Read(buffer.AsSpan(offset, count));
 
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (buffer.Length == 0) return 0;
+            if (_readOffset >= _readBuffer.Length &&
+                !await LoadRecordAsync(cancellationToken).ConfigureAwait(false))
+                return 0;
+
+            var count = Math.Min(buffer.Length, _readBuffer.Length - _readOffset);
+            _readBuffer.AsMemory(_readOffset, count).CopyTo(buffer);
+            _readOffset += count;
+            return count;
+        }
+
         public override int Read(Span<byte> buffer)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -205,14 +221,44 @@ internal sealed class SecureWifiSession : IDisposable
             Span<byte> rest = stackalloc byte[3];
             ReadExactly(_inner, rest);
             var length = (first << 24) | (rest[0] << 16) | (rest[1] << 8) | rest[2];
-            if (length is <= TagBytes or > MaximumRecordBytes + TagBytes)
-                throw new CryptographicException("An encrypted Wi-Fi record has an invalid length.");
+            ValidateRecordLength(length);
             if (_readSequence == ulong.MaxValue)
                 throw new CryptographicException("The encrypted Wi-Fi record counter was exhausted.");
 
             var encrypted = new byte[length];
             ReadExactly(_inner, encrypted);
-            var clearLength = length - TagBytes;
+            DecryptRecord(encrypted);
+            return true;
+        }
+
+        private async Task<bool> LoadRecordAsync(CancellationToken cancellationToken)
+        {
+            var first = new byte[1];
+            var firstRead = await _inner.ReadAsync(first.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (firstRead == 0) return false;
+
+            var rest = new byte[3];
+            await ReadExactlyAsync(_inner, rest, cancellationToken).ConfigureAwait(false);
+            var length = (first[0] << 24) | (rest[0] << 16) | (rest[1] << 8) | rest[2];
+            ValidateRecordLength(length);
+            if (_readSequence == ulong.MaxValue)
+                throw new CryptographicException("The encrypted Wi-Fi record counter was exhausted.");
+
+            var encrypted = new byte[length];
+            await ReadExactlyAsync(_inner, encrypted, cancellationToken).ConfigureAwait(false);
+            DecryptRecord(encrypted);
+            return true;
+        }
+
+        private static void ValidateRecordLength(int length)
+        {
+            if (length is <= TagBytes or > MaximumRecordBytes + TagBytes)
+                throw new CryptographicException("An encrypted Wi-Fi record has an invalid length.");
+        }
+
+        private void DecryptRecord(byte[] encrypted)
+        {
+            var clearLength = encrypted.Length - TagBytes;
             var clear = new byte[clearLength];
             using var aes = new AesGcm(_incomingKey, TagBytes);
             var nonce = CreateNonce(_incomingPrefix, _readSequence);
@@ -222,11 +268,59 @@ internal sealed class SecureWifiSession : IDisposable
             _readBuffer = clear;
             _readOffset = 0;
             _readSequence++;
-            return true;
+        }
+
+        private static async Task ReadExactlyAsync(
+            Stream stream, Memory<byte> buffer, CancellationToken cancellationToken)
+        {
+            var offset = 0;
+            while (offset < buffer.Length)
+            {
+                var count = await stream.ReadAsync(buffer[offset..], cancellationToken)
+                    .ConfigureAwait(false);
+                if (count <= 0)
+                    throw new EndOfStreamException("An encrypted Wi-Fi record was truncated.");
+                offset += count;
+            }
         }
 
         public override void Write(byte[] buffer, int offset, int count) =>
             Write(buffer.AsSpan(offset, count));
+
+        public override async ValueTask WriteAsync(
+            ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            while (!buffer.IsEmpty)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_writeSequence == ulong.MaxValue)
+                    throw new CryptographicException("The encrypted Wi-Fi record counter was exhausted.");
+
+                var count = Math.Min(MaximumRecordBytes, buffer.Length);
+                var clear = buffer[..count].ToArray();
+                var encrypted = new byte[count + TagBytes];
+                using (var aes = new AesGcm(_outgoingKey, TagBytes))
+                {
+                    aes.Encrypt(CreateNonce(_outgoingPrefix, _writeSequence),
+                        clear, encrypted.AsSpan(0, count),
+                        encrypted.AsSpan(count, TagBytes), CreateAad(_writeSequence));
+                }
+
+                var length = new byte[4];
+                BinaryPrimitives.WriteInt32BigEndian(length, encrypted.Length);
+                await _inner.WriteAsync(length.AsMemory(), cancellationToken).ConfigureAwait(false);
+                await _inner.WriteAsync(encrypted.AsMemory(), cancellationToken).ConfigureAwait(false);
+                _writeSequence++;
+                buffer = buffer[count..];
+            }
+        }
+
+        public override ValueTask FlushAsync(CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _inner.FlushAsync(cancellationToken);
+        }
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {

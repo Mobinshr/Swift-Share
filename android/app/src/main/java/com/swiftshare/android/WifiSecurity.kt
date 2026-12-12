@@ -63,6 +63,9 @@ internal object WifiSecurity {
     private const val ACCEPTED_DECISION = 0x41
     private const val REJECTED_DECISION = 0x40
     private const val HANDSHAKE_TIMEOUT_MS = 15_000
+    private const val PAIRING_TIMEOUT_MS = 60_000
+    private const val TRANSFER_IDLE_TIMEOUT_MS = 120_000
+    private const val APPLICATION_PROTOCOL_MARKER = "SWIFT-SHARE-WIFI/3"
     private const val CONNECT_TIMEOUT_MS = 12_000
 
     private val deviceIdPattern = Pattern.compile(
@@ -104,6 +107,7 @@ internal object WifiSecurity {
             onSocketReady(secure)
             secure.soTimeout = HANDSHAKE_TIMEOUT_MS
             secure.startHandshake()
+            secure.soTimeout = TRANSFER_IDLE_TIMEOUT_MS
             ensureStrongTls(secure)
             val remote = getRemoteCertificate(secure)
             val peer = establishMutualTrust(
@@ -271,7 +275,7 @@ internal object WifiSecurity {
         remoteCertificate: X509Certificate,
         context: Context,
         onConfirmPairing: suspend (SecureWifiPeer) -> Boolean
-    ): SecureWifiPeer {
+    ): SecureWifiPeer = kotlinx.coroutines.withTimeout(PAIRING_TIMEOUT_MS.toLong()) {
         val peerId = getDeviceIdOrNull(remoteCertificate)
             ?: throw SSLPeerUnverifiedException("The peer device identity could not be read.")
         val fingerprint = getFingerprint(remoteCertificate)
@@ -303,10 +307,36 @@ internal object WifiSecurity {
                     "Wi-Fi device pairing was rejected or the verification code did not match."
                 )
             }
+        }
+
+        verifyApplicationProtocol(socket)
+        // Do not permanently trust this fingerprint until the protocol-v3 marker also matches.
+        if (needsPairing) {
             preferences.edit().putString("peer_$peerId", fingerprint).apply()
         }
 
-        return peer
+        peer
+    }
+
+    private fun verifyApplicationProtocol(socket: SSLSocket) {
+        val marker = APPLICATION_PROTOCOL_MARKER.toByteArray(StandardCharsets.US_ASCII)
+        socket.outputStream.write(marker)
+        socket.outputStream.flush()
+
+        val remote = ByteArray(marker.size)
+        var offset = 0
+        while (offset < remote.size) {
+            val count = socket.inputStream.read(remote, offset, remote.size - offset)
+            if (count < 0) {
+                throw SSLPeerUnverifiedException("The secure Wi-Fi protocol negotiation was interrupted.")
+            }
+            offset += count
+        }
+        if (!MessageDigest.isEqual(marker, remote)) {
+            throw SSLPeerUnverifiedException(
+                "The peer does not support secure Swift Share Wi-Fi protocol v3."
+            )
+        }
     }
 
     private fun exchangeByte(socket: SSLSocket, value: Int) {
@@ -336,6 +366,10 @@ internal object WifiSecurity {
             if (getDeviceIdOrNull(certificate) == null) return false
             val publicKey = certificate.publicKey as? RSAPublicKey ?: return false
             if (publicKey.modulus.bitLength() < 2048) return false
+            if (certificate.sigAlgOID != "1.2.840.113549.1.1.11") return false
+            if (certificate.basicConstraints >= 0) return false
+            val keyUsage = certificate.keyUsage
+            if (keyUsage != null && (keyUsage.isEmpty() || !keyUsage[0])) return false
             certificate.verify(publicKey)
             true
         } catch (_: Exception) {

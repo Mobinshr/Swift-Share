@@ -1,6 +1,6 @@
 # Swift Share transport security
 
-## Implemented Wi-Fi protection (v2.11.0)
+## Implemented Wi-Fi protection (v3.0.0)
 
 Every Wi-Fi TCP connection begins with a mandatory secure handshake before the file header is sent or accepted. There is no plaintext fallback.
 

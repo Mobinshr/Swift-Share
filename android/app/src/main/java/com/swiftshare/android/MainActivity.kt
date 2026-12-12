@@ -1338,7 +1338,9 @@ private fun MainScreen(
                 item {
                     SectionHeader(
                         title = "دستگاه‌های Pair‌شده در فهرست جداگانه",
-                        subtitle = "این دستگاه‌ها در اسکن فعلی دیده نشدند، اما همچنان قابل انتخاب هستند."
+                        subtitle = "این دستگاه‌ها در اسکن فعلی دیده نشدند، اما همچنان قابل انتخاب هستند.",
+                        action = "تازه‌سازی",
+                        onAction = onRefresh
                     )
                 }
                 items(pairedHistory, key = { "history-" + it.address }) { device ->

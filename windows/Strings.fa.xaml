@@ -21,7 +21,7 @@
     <sys:String x:Key="SettingsButton">⚙  تنظیمات</sys:String>
     <sys:String x:Key="BluetoothTitle">Bluetooth</sys:String>
     <sys:String x:Key="BluetoothChecking">در حال بررسی دستگاه‌ها…</sys:String>
-    <sys:String x:Key="RefreshDevices">تازه‌سازی دستگاه‌های جفت‌شده</sys:String>
+    <sys:String x:Key="RefreshDevices">جست‌وجوی دستگاه‌های نزدیک</sys:String>
     <sys:String x:Key="NoPairedDevices">دستگاه جفت‌شده‌ای پیدا نشد.</sys:String>
     <sys:String x:Key="SendFile">انتخاب فایل و ارسال</sys:String>
     <sys:String x:Key="StartReceive">شروع دریافت</sys:String>
@@ -38,8 +38,8 @@
     <sys:String x:Key="UpdateProgram">به‌روزرسانی</sys:String>
     <sys:String x:Key="NearbyDevicesTitle">دستگاه‌های حاضر در اطراف</sys:String>
     <sys:String x:Key="PairFirstHint">برای ارسال، ابتدا Pair کنید</sys:String>
-    <sys:String x:Key="PreviouslyPairedTitle">دستگاه‌های قبلاً جفت‌شده</sys:String>
+    <sys:String x:Key="PreviouslyPairedTitle">دستگاه‌های Pair‌شده</sys:String>
     <sys:String x:Key="PairedLabel">جفت‌شده</sys:String>
-    <sys:String x:Key="NoNearbyDevices">دستگاه بلوتوثی تازه‌ای پیدا نشد. بلوتوث دستگاه مقابل را روشن و آن را قابل‌شناسایی کنید.</sys:String>
+    <sys:String x:Key="NoNearbyDevices">دستگاه قابل‌شناسایی جدیدی پیدا نشد. بلوتوث و حالت قابل‌شناسایی دستگاه مقابل را روشن کنید.</sys:String>
     <sys:String x:Key="TransferSecurityFooter">درخواست‌های ورودی باید تأیید شوند؛ انتقال Wi-Fi را فقط در شبکه خصوصی و مورد اعتماد انجام دهید.</sys:String>
 </ResourceDictionary>

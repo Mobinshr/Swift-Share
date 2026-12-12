@@ -382,12 +382,12 @@ class MainActivity : ComponentActivity() {
         if (preferredTransport == "wifi") {
             startWifiReceiving()
             discoverWifiPeers()
-            lifecycleScope.launch {
-                while (isActive) {
-                    delay(20_000L)
-                    if (preferredTransport == "wifi" && !sendInProgress && !showQrScanner) {
-                        discoverWifiPeers(silent = true)
-                    }
+        }
+        lifecycleScope.launch {
+            while (isActive) {
+                delay(20_000L)
+                if (preferredTransport == "wifi" && !sendInProgress && !showQrScanner) {
+                    discoverWifiPeers(silent = true)
                 }
             }
         }

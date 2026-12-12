@@ -180,10 +180,10 @@ jobs:
               if ($process.HasExited) {
                 throw ("Installed SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
               }
-              if ($diagnostics -notmatch 'Startup completed' -or $diagnostics -notmatch 'Version=2.9.1') {
-                throw ("The installed app did not complete startup as v2.9.1 in language '$language'." + [Environment]::NewLine + $diagnostics)
+              if ($diagnostics -notmatch 'Startup completed' -or $diagnostics -notmatch 'Version=2.9.2') {
+                throw ("The installed app did not complete startup as v2.9.2 in language '$language'." + [Environment]::NewLine + $diagnostics)
               }
-              Write-Host "Installed Swift Share v2.9.1 started successfully in '$language'."
+              Write-Host "Installed Swift Share v2.9.2 started successfully in '$language'."
             }
             finally {
               $process.Refresh()
@@ -429,7 +429,9 @@ jobs:
 
             ## Changes
             - Windows now shares the redesigned Android-style home dashboard with one Wi-Fi/Bluetooth selector and shared Send and Receive actions.
-            - Bluetooth discovery shows currently discovered devices, with paired devices not currently nearby kept in a separate collapsed history section.
+            - Android performs an active nearby Bluetooth scan; unpaired devices are visible but must be paired before sending.
+            - Windows uses native Bluetooth inquiry for current discovery results; all bonded devices remain in a separate selectable list.
+            - Wi-Fi protocol v2 remains unencrypted. Authenticated encryption and explicit device pairing are required before Wi-Fi can be recommended for sensitive files.
             - Android now supports Persian and English, with Persian as the default language.
             - Both apps use the Qandil-style update experience: six-hour checks, current/new version details, release notes, download progress, SHA-256 verification, and install only after user confirmation.
             - Both apps read the exact APK or Windows Setup filename from the stable GitHub Release metadata.

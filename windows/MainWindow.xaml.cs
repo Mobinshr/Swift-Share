@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -94,20 +95,18 @@ public partial class MainWindow : Window
                     .ToArray();
 
                 var pairedAddresses = paired.Select(device => device.Address).ToHashSet();
-                var nearby = client.DiscoverDevices(255)
+                var nearby = DiscoverCurrentlyVisibleBluetoothDevices()
+                    .Where(device => !pairedAddresses.Contains(device.Address))
                     .Select(device => new DeviceItem(
-                        device.DeviceName,
-                        device.DeviceAddress,
-                        isPaired: pairedAddresses.Contains(device.DeviceAddress)))
+                        device.Name,
+                        device.Address,
+                        isPaired: false))
                     .OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
                     .ToArray();
 
-                var nearbyAddresses = nearby.Select(device => device.Address).ToHashSet();
-                var history = paired
-                    .Where(device => !nearbyAddresses.Contains(device.Address))
-                    .ToArray();
-
-                return (Nearby: nearby, Paired: history);
+                // Keep every bonded device in the separate list. Windows discovery APIs can
+                // merge remembered devices into inquiry results, so do not label them "nearby".
+                return (Nearby: nearby, Paired: paired);
             });
 
             _devices.Clear();
@@ -122,11 +121,11 @@ public partial class MainWindow : Window
                 : "(" + results.Paired.Length + ")";
 
             BluetoothStatus.Text = results.Nearby.Length == 0
-                ? AppLocalization.T("دستگاه بلوتوثی در برد پیدا نشد.", "No Bluetooth devices are currently in range.")
-                : results.Nearby.Length + AppLocalization.T(" دستگاه در برد پیدا شد.", " device(s) currently in range.");
-            StatusText.Text = results.Nearby.Length == 0
-                ? AppLocalization.T("دستگاه‌های Pairشده در بخش تاریخچه نگهداری می‌شوند.", "Previously paired devices are kept in the history section.")
-                : AppLocalization.T("برای ارسال به دستگاه جدید، ابتدا آن را در تنظیمات ویندوز Pair کنید.", "Pair a new device in Windows Settings before sending to it.");
+                ? AppLocalization.T("دستگاه قابل‌شناسایی جدیدی پیدا نشد.", "No new discoverable Bluetooth devices found.")
+                : results.Nearby.Length + AppLocalization.T(" دستگاه جدید برای Pair پیدا شد.", " new device(s) found to pair.");
+            StatusText.Text = AppLocalization.T(
+                "دستگاه‌های Pair‌شده همیشه در فهرست جداگانه باقی می‌مانند. برای ارسال به دستگاه جدید، ابتدا آن را در تنظیمات ویندوز Pair کنید.",
+                "Bonded devices remain in the separate paired list. Pair a new device in Windows Settings before sending.");
             UpdateSendButtonState();
         }
         catch (Exception error)
@@ -135,6 +134,101 @@ public partial class MainWindow : Window
             StatusText.Text = AppLocalization.T("جست‌وجوی دستگاه‌ها ناموفق بود: ", "Device discovery failed: ") + error.Message;
         }
     }
+
+    private static IEnumerable<(string? Name, BluetoothAddress Address)> DiscoverCurrentlyVisibleBluetoothDevices()
+    {
+        var search = new NativeBluetoothDeviceSearchParameters
+        {
+            Size = (uint)Marshal.SizeOf<NativeBluetoothDeviceSearchParameters>(),
+            ReturnAuthenticated = false,
+            ReturnRemembered = false,
+            ReturnUnknown = true,
+            ReturnConnected = false,
+            IssueInquiry = true,
+            TimeoutMultiplier = 8,
+            Radio = IntPtr.Zero
+        };
+        var device = new NativeBluetoothDeviceInfo
+        {
+            Size = (uint)Marshal.SizeOf<NativeBluetoothDeviceInfo>()
+        };
+
+        // Ask the Windows Bluetooth stack for inquiry results, not its cached remembered-device list.
+        var findHandle = BluetoothFindFirstDevice(ref search, ref device);
+        if (findHandle == IntPtr.Zero) yield break;
+
+        try
+        {
+            do
+            {
+                yield return (device.Name, (BluetoothAddress)device.Address);
+                device = new NativeBluetoothDeviceInfo
+                {
+                    Size = (uint)Marshal.SizeOf<NativeBluetoothDeviceInfo>()
+                };
+            }
+            while (BluetoothFindNextDevice(findHandle, ref device));
+        }
+        finally
+        {
+            BluetoothFindDeviceClose(findHandle);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeBluetoothDeviceSearchParameters
+    {
+        public uint Size;
+        [MarshalAs(UnmanagedType.Bool)] public bool ReturnAuthenticated;
+        [MarshalAs(UnmanagedType.Bool)] public bool ReturnRemembered;
+        [MarshalAs(UnmanagedType.Bool)] public bool ReturnUnknown;
+        [MarshalAs(UnmanagedType.Bool)] public bool ReturnConnected;
+        [MarshalAs(UnmanagedType.Bool)] public bool IssueInquiry;
+        public byte TimeoutMultiplier;
+        public IntPtr Radio;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeSystemTime
+    {
+        public ushort Year;
+        public ushort Month;
+        public ushort DayOfWeek;
+        public ushort Day;
+        public ushort Hour;
+        public ushort Minute;
+        public ushort Second;
+        public ushort Milliseconds;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct NativeBluetoothDeviceInfo
+    {
+        public uint Size;
+        public ulong Address;
+        public uint ClassOfDevice;
+        [MarshalAs(UnmanagedType.Bool)] public bool Connected;
+        [MarshalAs(UnmanagedType.Bool)] public bool Remembered;
+        [MarshalAs(UnmanagedType.Bool)] public bool Authenticated;
+        public NativeSystemTime LastSeen;
+        public NativeSystemTime LastUsed;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 248)] public string Name;
+    }
+
+    [DllImport("bthprops.cpl", EntryPoint = "BluetoothFindFirstDevice", SetLastError = true)]
+    private static extern IntPtr BluetoothFindFirstDevice(
+        ref NativeBluetoothDeviceSearchParameters searchParameters,
+        ref NativeBluetoothDeviceInfo deviceInfo);
+
+    [DllImport("bthprops.cpl", EntryPoint = "BluetoothFindNextDevice", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool BluetoothFindNextDevice(
+        IntPtr findHandle,
+        ref NativeBluetoothDeviceInfo deviceInfo);
+
+    [DllImport("bthprops.cpl", EntryPoint = "BluetoothFindDeviceClose", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool BluetoothFindDeviceClose(IntPtr findHandle);
 
     private void BluetoothSelection_Changed(object sender, SelectionChangedEventArgs e)
     {

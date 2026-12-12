@@ -17,6 +17,8 @@ internal static class UpdateManager
     private const string ReleasesApi =
         "https://api.github.com/repos/Mobinshr/Swift-Share/releases/latest";
     private const long MaximumInstallerBytes = 400L * 1024L * 1024L;
+    internal const int DownloadBufferSizeBytes = 256 * 1024;
+    internal const int DownloadProgressIntervalMilliseconds = 150;
     internal const int DownloadTotalTimeoutMinutes = 15;
     internal const int DownloadIdleTimeoutMinutes = 3;
     private static readonly HttpClient Http = CreateHttpClient();
@@ -240,11 +242,22 @@ internal static class UpdateManager
                     throw new InvalidDataException("The update installer is unexpectedly large.");
 
                 await using var input = await response.Content.ReadAsStreamAsync(totalTimeout.Token);
+                using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                var throttledProgress = progress is null
+                    ? null
+                    : new ProgressUpdateThrottle(
+                        progress,
+                        TimeSpan.FromMilliseconds(DownloadProgressIntervalMilliseconds));
+
                 await using (var output = new FileStream(
-                    partialPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 64 * 1024,
-                    FileOptions.Asynchronous | FileOptions.WriteThrough))
+                    partialPath,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    DownloadBufferSizeBytes,
+                    FileOptions.Asynchronous | FileOptions.SequentialScan))
                 {
-                    var buffer = new byte[64 * 1024];
+                    var buffer = new byte[DownloadBufferSizeBytes];
                     long received = 0;
                     while (true)
                     {
@@ -266,15 +279,20 @@ internal static class UpdateManager
                         received += count;
                         if (received > MaximumInstallerBytes)
                             throw new InvalidDataException("The update installer exceeded the size limit.");
+
+                        // Hash received bytes in memory; avoid a second full disk read after download.
+                        hasher.AppendData(buffer, 0, count);
                         await output.WriteAsync(buffer.AsMemory(0, count), totalTimeout.Token);
+
                         if (contentLength is > 0)
-                            progress?.Report(GetDownloadProgress(received, contentLength.Value));
+                            throttledProgress?.Report(GetDownloadProgress(received, contentLength.Value));
                     }
                     await output.FlushAsync(totalTimeout.Token);
                 }
 
-                await FinalizeVerifiedDownloadAsync(
-                    partialPath, destinationPath, update.Sha256, totalTimeout.Token);
+                var actualHash = hasher.GetHashAndReset();
+                FinalizeVerifiedDownloadFromHash(
+                    partialPath, destinationPath, update.Sha256, actualHash);
                 progress?.Report(1);
                 return destinationPath;
             }
@@ -315,6 +333,20 @@ internal static class UpdateManager
         {
             actualHash = await SHA256.HashDataAsync(verifyStream, token);
         }
+
+        FinalizeVerifiedDownloadFromHash(
+            partialPath, destinationPath, expectedSha256, actualHash);
+    }
+
+    internal static void FinalizeVerifiedDownloadFromHash(
+        string partialPath,
+        string destinationPath,
+        string expectedSha256,
+        byte[] actualHash)
+    {
+        ArgumentNullException.ThrowIfNull(actualHash);
+        if (actualHash.Length != 32)
+            throw new InvalidDataException("The calculated SHA-256 value is invalid.");
 
         byte[] expectedHash;
         try

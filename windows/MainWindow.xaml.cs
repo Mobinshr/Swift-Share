@@ -123,8 +123,8 @@ public partial class MainWindow : Window
                 : "(" + results.Paired.Length + ")";
 
             BluetoothStatus.Text = results.Nearby.Length == 0
-                ? AppLocalization.T("دستگاه بلوتوث تازه‌ای پیدا نشد.", "No new Bluetooth devices found.")
-                : results.Nearby.Length + AppLocalization.T(" دستگاه نزدیک پیدا شد.", " nearby device(s) found.");
+                ? AppLocalization.T("دستگاه بلوتوثی در برد پیدا نشد.", "No Bluetooth devices are currently in range.")
+                : results.Nearby.Length + AppLocalization.T(" دستگاه در برد پیدا شد.", " device(s) currently in range.");
             StatusText.Text = results.Nearby.Length == 0
                 ? AppLocalization.T("دستگاه‌های Pairشده در بخش تاریخچه نگهداری می‌شوند.", "Previously paired devices are kept in the history section.")
                 : AppLocalization.T("برای ارسال به دستگاه جدید، ابتدا آن را در تنظیمات ویندوز Pair کنید.", "Pair a new device in Windows Settings before sending to it.");
@@ -203,7 +203,11 @@ public partial class MainWindow : Window
 
     private void WifiMode_Click(object sender, RoutedEventArgs e) => SetPreferredTransport("wifi");
 
-    private void BluetoothMode_Click(object sender, RoutedEventArgs e) => SetPreferredTransport("bluetooth");
+    private async void BluetoothMode_Click(object sender, RoutedEventArgs e)
+    {
+        SetPreferredTransport("bluetooth");
+        await RefreshDevicesAsync();
+    }
 
     private async void Send_Click(object sender, RoutedEventArgs e)
     {

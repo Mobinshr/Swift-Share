@@ -3,6 +3,7 @@ package com.swiftshare.android
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
@@ -36,7 +37,15 @@ internal class WifiSecureSession private constructor(
     val input: InputStream,
     val output: OutputStream,
     val verificationCode: String
-) {
+) : Closeable {
+    override fun close() {
+        try {
+            input.close()
+        } finally {
+            output.close()
+        }
+    }
+
     companion object {
         private val MAGIC = byteArrayOf(83, 87, 70, 83) // SWFS
         private const val VERSION = 1
@@ -233,6 +242,13 @@ internal class WifiSecureSession private constructor(
                 position = 0
                 return true
             }
+
+            override fun close() {
+                key.fill(0)
+                noncePrefix.fill(0)
+                clear.fill(0)
+                source.close()
+            }
         }
 
         private class AeadOutput(
@@ -272,6 +288,12 @@ internal class WifiSecureSession private constructor(
 
             override fun flush() {
                 destination.flush()
+            }
+
+            override fun close() {
+                key.fill(0)
+                noncePrefix.fill(0)
+                destination.close()
             }
         }
     }

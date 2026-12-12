@@ -369,6 +369,7 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
                             <Grid Grid.Row="0">
@@ -397,7 +398,39 @@
                                     Click="WifiDiscover_Click"
                                     Style="{StaticResource QuietButton}"
                                     HorizontalAlignment="Stretch" Margin="0,13,0,12"/>
-                            <Grid Grid.Row="2" MinHeight="130">
+                            <Border x:Name="WifiQrPanel" Grid.Row="2"
+                                    Background="#101F31" BorderBrush="#36536F"
+                                    BorderThickness="1" CornerRadius="14"
+                                    Padding="10" Margin="0,0,0,10"
+                                    Visibility="Collapsed">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="148"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Background="#FFFFFF" CornerRadius="8"
+                                            Padding="5" Width="138" Height="138"
+                                            HorizontalAlignment="Left">
+                                        <Image x:Name="WifiQrImage" Stretch="Uniform"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center"
+                                                Margin="12,0,0,0">
+                                        <TextBlock x:Name="WifiQrTitle"
+                                                   FontSize="14" FontWeight="SemiBold"
+                                                   Foreground="#F4F7FC"
+                                                   TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="WifiQrInstructions"
+                                                   Margin="0,7,0,0" FontSize="11"
+                                                   Foreground="#A8B7CC"
+                                                   TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="WifiQrAddress"
+                                                   Margin="0,7,0,0" FontSize="11"
+                                                   Foreground="#75E2C3"
+                                                   TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Grid Grid.Row="3" MinHeight="110">
                                 <ListBox x:Name="WifiDevicesList"
                                          Background="Transparent" BorderThickness="0"
                                          Foreground="{StaticResource AppPrimaryTextBrush}"

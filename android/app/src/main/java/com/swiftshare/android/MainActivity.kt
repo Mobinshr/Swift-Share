@@ -51,6 +51,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -232,6 +233,7 @@ class MainActivity : ComponentActivity() {
     private var activeWifiSocket: Socket? = null
     private var activeWifiSendSocket: Socket? = null
     private var wifiReceiveJob: Job? = null
+    private var wifiMulticastLock: WifiManager.MulticastLock? = null
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -873,6 +875,17 @@ class MainActivity : ComponentActivity() {
 
     private fun startWifiReceiving() {
         if (wifiReceiveJob?.isActive == true) return
+        try {
+            val manager = applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager
+            if (manager != null && wifiMulticastLock?.isHeld != true) {
+                wifiMulticastLock = manager.createMulticastLock("SwiftShare-WiFi-Discovery").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+        } catch (_: Exception) {
+            // Wi-Fi transport continues; some vendors do not expose multicast lock support.
+        }
         wifiReceiving = true
         wifiStatus = "Wi-Fi آماده است؛ دریافت خودکار فعال است و پس از جفت‌سازی هر دو طرف می‌توانند ارسال کنند."
         wifiReceiveJob = lifecycleScope.launch {
@@ -989,6 +1002,10 @@ class MainActivity : ComponentActivity() {
                 wifiDiscoverySocket = null
                 wifiServerSocket = null
                 activeWifiSocket = null
+                try {
+                    wifiMulticastLock?.let { if (it.isHeld) it.release() }
+                } catch (_: Exception) { }
+                wifiMulticastLock = null
                 wifiReceiving = false
             }
         }
@@ -1001,6 +1018,10 @@ class MainActivity : ComponentActivity() {
         try { wifiServerSocket?.close() } catch (_: Exception) { }
         wifiReceiveJob?.cancel()
         wifiReceiveJob = null
+        try {
+            wifiMulticastLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) { }
+        wifiMulticastLock = null
         wifiStatus = "دریافت Wi-Fi متوقف شد."
     }
 

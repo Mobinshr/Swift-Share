@@ -7,7 +7,7 @@ Protocol version 2 defines the file frame shared by Bluetooth Classic and local 
 - **Bluetooth Classic:** RFCOMM using service UUID `A2B4C6D8-E0F1-4A23-9B5C-7D8E9F001122`. Android only accepts paired devices; Windows outgoing connections request authentication and encryption.
 - **Wi-Fi/LAN:** TCP on port `43821`. Both devices must be reachable on the same local network. Automatic receiver discovery uses UDP broadcast on port `43820` with the discovery messages implemented by `WifiTransport`.
 
-The Wi-Fi TCP stream is not end-to-end encrypted by this protocol. User approval and SHA-256 integrity checks do not authenticate the sender or provide confidentiality. Use Wi-Fi mode only on a trusted private network. Do not send sensitive files over public or untrusted Wi-Fi. Authenticated Wi-Fi encryption is a protocol-v3 requirement; it must include an explicit device-pairing/trust step and must not silently fall back to plaintext.
+Wi-Fi uses a mandatory secure session handshake before the file frame. The peers exchange ephemeral P-256 ECDH public keys and 32-byte nonces, derive directional AES-256-GCM keys using HKDF-SHA-256, and protect the TCP stream as ordered authenticated records. Both apps display an eight-digit short authentication string derived from the session secret. Users must compare all eight digits on both devices before proceeding; otherwise they must cancel. There is no plaintext fallback. The verification is per connection, so each file in a multi-file queue requires a new comparison. The protocol is a custom application-level construction, not TLS, and has not received an independent security audit.
 
 ## Frame layout
 
@@ -40,8 +40,8 @@ After the verified file has been committed to storage, the receiver sends one by
 
 ## Security roadmap
 
-Protocol v2 deliberately does not claim Wi-Fi confidentiality or peer authentication. A secure Wi-Fi revision must negotiate a mutually authenticated encrypted session after a one-time device trust step (for example, certificate/public-key pinning with a short authentication-string comparison). It must verify peer identity before file metadata or payload is sent, reject downgrade attempts, and fail closed when authentication fails. Merely wrapping TCP in TLS while accepting every certificate, or relying on SHA-256 file integrity, is not sufficient.
+Wi-Fi secure-session revision 1 is mandatory before the protocol-v2 file frame. Its handshake is described above. The eight-digit code comparison is the human authentication step; if the code is not compared or does not match, users must reject the transfer. The app rejects old plaintext peers and never downgrades. Persistent public-key pinning and remembered device trust are future improvements.
 
 ## Compatibility
 
-Protocol v2 is not wire-compatible with v1. Both devices must run Swift Share v0.2.0 or newer for Bluetooth transfer. Wi-Fi discovery and transfer are included starting with Swift Share v0.3.0.
+Protocol v2 is not wire-compatible with v1. Both devices must run Swift Share v2.11.0 or newer for the secure Wi-Fi session. Bluetooth file transfer remains compatible with prior protocol-v2 versions.

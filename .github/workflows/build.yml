@@ -144,6 +144,60 @@ jobs:
           $setup = Join-Path $outputDir "Swift-Share-v$version-win-x64-Setup.exe"
           if (!(Test-Path $setup)) { throw 'The Windows setup installer was not produced.' }
           if ((Get-Item $setup).Length -lt 1048576) { throw 'The Windows setup installer is unexpectedly small.' }
+      - name: Install and launch the packaged Windows Setup in Persian and English
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path (Get-ChildItem 'artifacts/installer/Swift-Share-v*-win-x64-Setup.exe' | Select-Object -First 1).FullName).Path
+          $install = Join-Path $env:LOCALAPPDATA 'Programs/Swift Share'
+          $exe = Join-Path $install 'SwiftShare.exe'
+          $settingsDirectory = Join-Path $env:APPDATA 'Swift Share'
+          $settingsFile = Join-Path $settingsDirectory 'settings.json'
+          $diagnosticFile = Join-Path $env:LOCALAPPDATA 'Swift Share\startup.log'
+          New-Item -ItemType Directory -Path $settingsDirectory -Force | Out-Null
+
+          $installer = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
+          if ($installer.ExitCode -ne 0) {
+            throw "The packaged Setup installer failed with exit code $($installer.ExitCode)."
+          }
+          if (!(Test-Path $exe) -or !(Test-Path (Join-Path $install '.swiftshare-installed'))) {
+            throw "The Setup installer did not place the app and its installation marker in the expected per-user folder."
+          }
+
+          foreach ($language in @('fa', 'en')) {
+            if (Test-Path $diagnosticFile) { Remove-Item $diagnosticFile -Force }
+            @{ Language = $language } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+            Write-Host "Launching the installed Swift Share app with language '$language'."
+            $process = Start-Process -FilePath $exe -WorkingDirectory $install -PassThru
+            try {
+              Start-Sleep -Seconds 8
+              $process.Refresh()
+              $diagnostics = if (Test-Path $diagnosticFile) {
+                Get-Content $diagnosticFile -Raw
+              } else {
+                '<No startup diagnostic file was created.>'
+              }
+
+              if ($process.HasExited) {
+                throw ("Installed SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
+              }
+              if ($diagnostics -notmatch 'Startup completed' -or $diagnostics -notmatch 'Version=2.9.1') {
+                throw ("The installed app did not complete startup as v2.9.1 in language '$language'." + [Environment]::NewLine + $diagnostics)
+              }
+              Write-Host "Installed Swift Share v2.9.1 started successfully in '$language'."
+            }
+            finally {
+              $process.Refresh()
+              if (!$process.HasExited) {
+                Stop-Process -Id $process.Id -Force
+                Wait-Process -Id $process.Id -Timeout 10 -ErrorAction SilentlyContinue
+              }
+            }
+          }
+
+          $uninstaller = Get-ChildItem $install -Filter 'unins*.exe' | Select-Object -First 1
+          if ($null -ne $uninstaller) {
+            Start-Process -FilePath $uninstaller.FullName -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait
+          }
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:

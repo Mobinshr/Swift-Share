@@ -685,6 +685,35 @@ public partial class MainWindow : Window
         }
     }
 
+    private Task<bool> ConfirmWifiPairingAsync(
+        SecureWifiPeer peer,
+        CancellationToken cancellationToken)
+    {
+        var completion = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                completion.TrySetCanceled(cancellationToken);
+                return;
+            }
+
+            var code = peer.PairingCode.Insert(4, " ");
+            var message = AppLocalization.T(
+                $"این دستگاه هنوز جفت نشده است. کد امنیتی را در هر دو دستگاه مقایسه کن:\n\n{code}\n\nفقط در صورت یکسان بودن کد، اتصال را تأیید کن. در غیر این صورت رد کن.",
+                $"This device is not paired yet. Compare the security code on both devices:\n\n{code}\n\nAccept only when the code is identical on both screens. Otherwise reject.");
+            var result = MessageBox.Show(
+                this,
+                message,
+                AppLocalization.T("جفت‌سازی امن Wi-Fi", "Secure Wi-Fi pairing"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            completion.TrySetResult(result == MessageBoxResult.Yes);
+        });
+        return completion.Task.WaitAsync(cancellationToken);
+    }
+
     private async Task SendWifiAsync()
     {
         if (WifiDevicesList.SelectedItem is not WifiPeer target)
@@ -713,9 +742,9 @@ public partial class MainWindow : Window
                 token.ThrowIfCancellationRequested();
                 var filePath = files[index];
                 WifiStatusText.Text = AppLocalization.T(
-                    $"در حال ارسال فایل {index + 1} از {files.Length}: {Path.GetFileName(filePath)}",
-                    $"Sending file {index + 1} of {files.Length}: {Path.GetFileName(filePath)}");
-                StatusText.Text = AppLocalization.T("در حال اتصال به ", "Connecting to ") + target.Name + "…";
+                    $"در حال ارسال فایل امن {index + 1} از {files.Length}: {Path.GetFileName(filePath)}",
+                    $"Securely sending file {index + 1} of {files.Length}: {Path.GetFileName(filePath)}");
+                StatusText.Text = AppLocalization.T("در حال برقراری اتصال رمزنگاری‌شده با ", "Establishing an encrypted connection to ") + target.Name + "…";
                 TransferProgress.Value = 0;
                 await Task.Run(async () =>
                 {
@@ -728,8 +757,9 @@ public partial class MainWindow : Window
                         connectionTimeout.CancelAfter(TimeSpan.FromSeconds(20));
                         await client.ConnectAsync(target.Address, target.Port, connectionTimeout.Token);
                         token.ThrowIfCancellationRequested();
-                        using var stream = client.GetStream();
-                        await TransferProtocol.SendFileAsync(stream, filePath, progress, token);
+                        await using var secure = await WifiSecurity.AuthenticateClientAsync(
+                            client, _preferences, ConfirmWifiPairingAsync, token);
+                        await TransferProtocol.SendFileAsync(secure.Stream, filePath, progress, token);
                     }
                     finally
                     {
@@ -741,13 +771,13 @@ public partial class MainWindow : Window
 
             var summary = AppLocalization.T(
                 files.Length == 1
-                    ? "فایل با Wi-Fi ارسال شد و مقصد صحت آن را تأیید کرد."
-                    : $"{files.Length} فایل با Wi-Fi ارسال شد و مقصد صحت همه را تأیید کرد.",
+                    ? "فایل امن با Wi-Fi ارسال شد و مقصد صحت آن را تأیید کرد."
+                    : $"{files.Length} فایل امن با Wi-Fi ارسال شد و صحت همه در مقصد تأیید شد.",
                 files.Length == 1
-                    ? "File sent over Wi-Fi and verified by the receiver."
-                    : $"{files.Length} files sent over Wi-Fi and verified by the receiver.");
+                    ? "The encrypted Wi-Fi transfer completed and the receiver verified the file."
+                    : $"{files.Length} encrypted Wi-Fi transfers completed and every file was verified.");
             WifiStatusText.Text = summary;
-            StatusText.Text = AppLocalization.T("ارسال Wi-Fi کامل شد: ", "Wi-Fi transfer completed: ")
+            StatusText.Text = AppLocalization.T("ارسال امن Wi-Fi کامل شد: ", "Secure Wi-Fi send completed: ")
                 + files.Length + AppLocalization.T(" فایل", " file(s)");
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -760,8 +790,8 @@ public partial class MainWindow : Window
         }
         catch (Exception error)
         {
-            WifiStatusText.Text = AppLocalization.T("ارسال Wi-Fi ناموفق بود: ", "Wi-Fi send failed: ") + error.Message;
-            MessageBox.Show(this, error.Message, AppLocalization.T("ارسال Wi-Fi", "Wi-Fi send"),
+            WifiStatusText.Text = AppLocalization.T("ارسال امن Wi-Fi ناموفق بود: ", "Secure Wi-Fi send failed: ") + error.Message;
+            MessageBox.Show(this, error.Message, AppLocalization.T("ارسال امن Wi-Fi", "Secure Wi-Fi send"),
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
@@ -844,11 +874,15 @@ public partial class MainWindow : Window
             {
                 try
                 {
-                    var remote = client.Client.RemoteEndPoint?.ToString() ?? AppLocalization.T("دستگاه شبکه", "Network device");
+                    await using var secure = await WifiSecurity.AuthenticateServerAsync(
+                        client, _preferences, ConfirmWifiPairingAsync, token);
+                    var remote = AppLocalization.T(
+                        "دستگاه جفت‌شده " + secure.Peer.DeviceId[..8],
+                        "Paired device " + secure.Peer.DeviceId[..8]);
                     var approval = MessageBox.Show(
                         this,
                         remote + AppLocalization.T(" درخواست ارسال فایل دارد. فقط در صورت اعتماد به این دستگاه دریافت را تأیید کنید.", " wants to send a file. Accept only if you trust this device."),
-                        AppLocalization.T("درخواست دریافت Wi-Fi", "Incoming Wi-Fi transfer"),
+                        AppLocalization.T("درخواست دریافت امن Wi-Fi", "Secure Wi-Fi transfer request"),
                         MessageBoxButton.YesNo,
                         MessageBoxImage.Question);
                     if (approval != MessageBoxResult.Yes)
@@ -857,12 +891,11 @@ public partial class MainWindow : Window
                         continue;
                     }
 
-                    WifiStatusText.Text = AppLocalization.T("در حال دریافت و بررسی فایل از طریق Wi-Fi…", "Receiving and verifying file over Wi-Fi…");
-                    using var stream = client.GetStream();
-                    var path = await Task.Run(
-                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token, _preferences.SaveFolder), token);
-                    WifiStatusText.Text = AppLocalization.T("فایل دریافت و صحت آن تأیید شد: ", "File received and verified: ") + Path.GetFileName(path);
-                    StatusText.Text = AppLocalization.T("دریافت Wi-Fi کامل شد.", "Wi-Fi receiving completed.");
+                    WifiStatusText.Text = AppLocalization.T("در حال دریافت فایل روی کانال رمزنگاری‌شده و بررسی SHA-256…", "Receiving over an encrypted channel and verifying SHA-256…");
+                    var path = await TransferProtocol.ReceiveFileAsync(
+                        secure.Stream, progress, token, _preferences.SaveFolder);
+                    WifiStatusText.Text = AppLocalization.T("فایل امن دریافت و صحت آن تأیید شد: ", "Secure file received and verified: ") + Path.GetFileName(path);
+                    StatusText.Text = AppLocalization.T("دریافت امن Wi-Fi کامل شد.", "Secure Wi-Fi receiving completed.");
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -870,7 +903,7 @@ public partial class MainWindow : Window
                 }
                 catch (Exception error) when (!token.IsCancellationRequested)
                 {
-                    WifiStatusText.Text = AppLocalization.T("دریافت فایل ناموفق بود: ", "File receive failed: ") + error.Message;
+                    WifiStatusText.Text = AppLocalization.T("دریافت امن Wi-Fi ناموفق بود: ", "Secure Wi-Fi receive failed: ") + error.Message;
                 }
                 finally
                 {

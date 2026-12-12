@@ -5,6 +5,7 @@ namespace SwiftShare;
 internal static class AppLocalization
 {
     private static string _language = "fa";
+    internal static string CurrentLanguage => _language;
 
     internal static void Apply(string language)
     {

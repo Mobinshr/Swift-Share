@@ -233,7 +233,7 @@ public sealed class TransferProtocolTests
               "tag_name": "v1.0.3",
               "draft": false,
               "prerelease": false,
-              "body": "App version: 1.0.3\nPackage: com.swiftshare.android\nVersion code: 1000301\n\n## Changes\n- Unified updater.",
+              "body": "App version: 1.0.3\nPackage: com.swiftshare.android\nVersion code: 1000301\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe\n\n## Changes\n- Unified updater.",
               "assets": [
                 {
                   "name": "Swift-Share-v1.0.3-win-x64.exe",
@@ -281,7 +281,7 @@ public sealed class TransferProtocolTests
               "tag_name": "v1.0.3",
               "draft": {{draft.ToString().ToLowerInvariant()}},
               "prerelease": {{prerelease.ToString().ToLowerInvariant()}},
-              "body": "App version: 1.0.3",
+              "body": "App version: 1.0.3\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe",
               "assets": []
             }
             """);
@@ -298,7 +298,7 @@ public sealed class TransferProtocolTests
               "tag_name": "v1.0.3",
               "draft": false,
               "prerelease": false,
-              "body": "App version: 1.0.3",
+              "body": "App version: 1.0.3\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe",
               "assets": [
                 {
                   "name": "Swift-Share-v1.0.3-win-x64.exe",
@@ -322,7 +322,7 @@ public sealed class TransferProtocolTests
               "tag_name": "v1.0.3",
               "draft": false,
               "prerelease": false,
-              "body": "App version: 1.0.3",
+              "body": "App version: 1.0.3\nWindows Setup file: Swift-Share-v1.0.3-win-x64-Setup.exe",
               "assets": [
                 {
                   "name": "Swift-Share-v1.0.3-win-x64-Setup.exe",
@@ -339,6 +339,29 @@ public sealed class TransferProtocolTests
         Assert.NotNull(update);
         Assert.True(update.IsInstaller);
         Assert.True(update.IsMigration);
+    }
+
+    [Fact]
+    public void WindowsUpdaterExtractsOnlyTheChangesSection()
+    {
+        const string body = """
+            App version: 2.9.0
+            Package: com.swiftshare.android
+            APK file: Swift-Share-v2.9.0.apk
+            Windows Setup file: Swift-Share-v2.9.0-win-x64-Setup.exe
+
+            ## Changes
+            - Windows transfer dashboard updated.
+            - Android Persian and English language support.
+
+            ## Included
+            - Android APK.
+            - Windows installer.
+            """;
+
+        Assert.Equal(
+            "- Windows transfer dashboard updated.\n- Android Persian and English language support.",
+            UpdateManager.ExtractReleaseNotes(body));
     }
 
     [Fact]

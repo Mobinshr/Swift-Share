@@ -52,16 +52,19 @@ Bluetooth uses Classic RFCOMM (not Bluetooth LE). Android only accepts paired Bl
 
 ## Settings and interface
 
-Both apps include a separate Settings screen/window and a saved preferred transport setting. The home screen focuses on Bluetooth/Wi-Fi send and receive actions, device discovery, and transfer status.
+- **Android:** The v2.8.0 Material 3 design is the baseline. The next update adds Persian and English UI, with Persian selected by default.
+- **Windows:** The next update aligns the home screen with the Android design using a single Wi-Fi/Bluetooth selector and shared Send/Receive actions.
+- **Bluetooth device list:** Currently discovered devices appear in the main list. Paired devices that are not currently discovered remain in a separate collapsed history section. A newly discovered, unpaired device must first be paired in Windows settings before sending.
+- Both apps keep a saved preferred transport and dedicated settings.
 
 ## In-app updates
 
-Both apps check the latest stable GitHub Release directly, read the version metadata from the release description, select the exact versioned package, and verify the SHA-256 digest published by GitHub before installation.
+Both apps follow the same Qandil-style update contract. They check for stable updates every six hours, read the exact version and package filenames from the GitHub Release description, present installed/new version details and only the release's `## Changes` section, then wait for the user to choose Download and Install. Download progress is shown while the GitHub-published SHA-256 digest is verified before installation. A user can defer an update without downloading it. The next release also records the last check time so the six-hour interval is respected across app restarts.
 
 - **Android:** The user confirms package installation through Android's system installer. Android may require enabling "Install unknown apps" for Swift Share.
 - **Windows installed edition:** The downloaded Setup installer is SHA-256 verified, then a separate helper waits for the app to close and runs a silent per-user update. The installer updates `%LOCALAPPDATA%\\Programs\\Swift Share`; a previous executable is kept for rollback and diagnostics are written to `%LOCALAPPDATA%\\Swift Share\\update.log`.
 - **Windows:** The only Windows package in new releases is the versioned per-user Setup installer. Windows updates verify that exact Setup asset, then run it silently while retaining rollback protection.
-- **No separate update manifest:** Releases now contain only the versioned Android APK and Windows Setup installer. Both current apps read version details from the GitHub Release description and verify the platform file using the SHA-256 digest supplied by GitHub.
+- **No separate update manifest:** Releases contain only the versioned Android APK and Windows Setup installer. Both apps read the exact platform filename from the GitHub Release description and verify the file using the SHA-256 digest supplied by GitHub.
 - **One-time upgrade from v1.0.2 and earlier:** Those already-published app builds still expect the old JSON manifest and cannot discover this manifest-free release through their in-app updater. Install v2.7.0 manually once; subsequent updates use the direct GitHub Release method.
 - **Release integrity:** Both platforms require a GitHub-published SHA-256 digest. Draft and prerelease releases are ignored.
 - **Performance:** Transfer progress is throttled to reduce UI-thread overhead while hashing and file transfer continue for every block.
@@ -85,6 +88,13 @@ Never commit the keystore or its passwords to this public repository, put them i
 - To prepare the next release, update only the root `VERSION` file to the next semantic version and merge the change to `main`. Do not create tags manually.
 
 Starting with v1.0.0, releases are published as standard stable GitHub Releases after the automated Android and Windows test/build jobs pass.
+
+## Next release v2.9.0
+
+- Windows dashboard redesigned to match the Android layout, with shared Send/Receive buttons and a Wi-Fi/Bluetooth mode selector.
+- Bluetooth devices currently discovered nearby are separated from the collapsed list of paired devices not currently in range.
+- Android language options: Persian and English.
+- Both platforms use the same six-hour, release-metadata-based updater experience.
 
 ## Compatibility
 

@@ -80,7 +80,12 @@ internal static class UpdateManager
         if (!isNewer && !isMigration)
             return null;
 
+        var declaredSetupName = ReadReleaseField(body, "Windows Setup file:");
         var expectedAssetName = $"Swift-Share-v{version}-win-x64-Setup.exe";
+        if (string.IsNullOrWhiteSpace(declaredSetupName) ||
+            !string.Equals(declaredSetupName, expectedAssetName, StringComparison.Ordinal))
+            throw new InvalidDataException("The Windows Setup filename in release metadata is missing or inconsistent.");
+
         if (!release.TryGetProperty("assets", out var assets) ||
             assets.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("The latest release does not contain a Windows Setup installer.");
@@ -90,7 +95,7 @@ internal static class UpdateManager
         foreach (var asset in assets.EnumerateArray())
         {
             if (asset.TryGetProperty("name", out var name) &&
-                string.Equals(name.GetString(), expectedAssetName, StringComparison.Ordinal))
+                string.Equals(name.GetString(), declaredSetupName, StringComparison.Ordinal))
             {
                 setupAsset = asset;
                 found = true;
@@ -145,16 +150,16 @@ internal static class UpdateManager
             line.Trim().Equals("## What's changed", StringComparison.OrdinalIgnoreCase) ||
             line.Trim().Equals("## تغییرات", StringComparison.OrdinalIgnoreCase));
 
-        if (changesIndex >= 0)
-        {
-            var changes = string.Join("\n", lines.Skip(changesIndex + 1)
-                .TakeWhile(line => !line.TrimStart().StartsWith("#", StringComparison.Ordinal)))
-                .Trim();
-            if (!string.IsNullOrWhiteSpace(changes))
-                return changes;
-        }
+        if (changesIndex < 0)
+            return "No release notes have been added to this version.";
 
-        return body.Trim();
+        var changes = string.Join("\n", lines.Skip(changesIndex + 1)
+            .TakeWhile(line => !line.TrimStart().StartsWith("#", StringComparison.Ordinal)))
+            .Trim();
+
+        return string.IsNullOrWhiteSpace(changes)
+            ? "No release notes have been added to this version."
+            : changes;
     }
 
     internal static AppUpdate? SelectWindowsUpdate(

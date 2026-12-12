@@ -8,12 +8,15 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace SwiftShare;
 
 public partial class MainWindow : Window
 {
     private readonly ObservableCollection<DeviceItem> _devices = new();
+    private readonly ObservableCollection<DeviceItem> _pairedDevices = new();
     private readonly ObservableCollection<WifiPeer> _wifiDevices = new();
     private readonly AppPreferences _preferences = AppPreferences.Load();
     private TcpListener? _wifiListener;
@@ -28,66 +31,215 @@ public partial class MainWindow : Window
     private string _updateStatus = "";
     private string _updateButtonText = "";
     private SettingsWindow? _settingsWindow;
+    private UpdateWindow? _updateWindow;
+    private readonly DispatcherTimer _updateTimer = new()
+    {
+        Interval = TimeSpan.FromHours(6)
+    };
 
     public MainWindow()
     {
         InitializeComponent();
+        AppLocalization.Apply(_preferences.Language);
         FlowDirection = _preferences.Language == "fa"
             ? FlowDirection.RightToLeft
             : FlowDirection.LeftToRight;
         DevicesList.ItemsSource = _devices;
+        PairedDevicesList.ItemsSource = _pairedDevices;
         WifiDevicesList.ItemsSource = _wifiDevices;
         _updateStatus = AppLocalization.T("نسخه فعلی: ", "Current version: ") + UpdateManager.CurrentVersion;
         _updateButtonText = AppLocalization.T("بررسی به‌روزرسانی", "Check for updates");
         Loaded += async (_, _) =>
         {
-            UpdateDefaultSendButtonText();
+            UpdateTransportUi();
             await RefreshDevicesAsync();
-            if (_preferences.AutoCheckUpdates)
-                await CheckUpdatesAsync();
+            if (_preferences.AutoCheckUpdates &&
+                (_preferences.UpdateAvailable ||
+                 DateTime.UtcNow - _preferences.LastUpdateCheckUtc >= TimeSpan.FromHours(6)))
+            {
+                await CheckUpdatesAsync(showPrompt: false);
+            }
+            _updateTimer.Tick += async (_, _) =>
+            {
+                if (_preferences.AutoCheckUpdates &&
+                    !_updateBusy &&
+                    DateTime.UtcNow - _preferences.LastUpdateCheckUtc >= TimeSpan.FromHours(6))
+                {
+                    await CheckUpdatesAsync(showPrompt: false);
+                }
+            };
+            _updateTimer.Start();
         };
-        Closed += (_, _) => { StopReceiving(); StopWifiReceiving(); };
+        Closed += (_, _) =>
+        {
+            _updateTimer.Stop();
+            StopReceiving();
+            StopWifiReceiving();
+        };
     }
 
     private async void RefreshDevices_Click(object sender, RoutedEventArgs e) => await RefreshDevicesAsync();
 
     private async Task RefreshDevicesAsync()
     {
-        BluetoothStatus.Text = AppLocalization.T("در حال خواندن دستگاه‌های جفت‌شده…", "Loading paired devices…");
-        StatusText.Text = AppLocalization.T("در حال بررسی دستگاه‌های بلوتوث…", "Checking Bluetooth devices…");
+        BluetoothStatus.Text = AppLocalization.T("در حال جست‌وجوی دستگاه‌های حاضر در اطراف…", "Discovering nearby Bluetooth devices…");
+        StatusText.Text = AppLocalization.T("در حال بررسی دستگاه‌های بلوتوث…", "Scanning for Bluetooth devices…");
         try
         {
-            var found = await Task.Run(() =>
+            var results = await Task.Run(() =>
             {
                 using var client = new BluetoothClient();
-                return client.PairedDevices
-                    .Select(device => new DeviceItem(device.DeviceName, device.DeviceAddress))
+                var paired = client.PairedDevices
+                    .Select(device => new DeviceItem(device.DeviceName, device.DeviceAddress, isPaired: true))
                     .OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
                     .ToArray();
+
+                var pairedAddresses = paired.Select(device => device.Address).ToHashSet();
+                var nearby = client.DiscoverDevices(255)
+                    .Select(device => new DeviceItem(
+                        device.DeviceName,
+                        device.DeviceAddress,
+                        isPaired: pairedAddresses.Contains(device.DeviceAddress)))
+                    .OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .ToArray();
+
+                var nearbyAddresses = nearby.Select(device => device.Address).ToHashSet();
+                var history = paired
+                    .Where(device => !nearbyAddresses.Contains(device.Address))
+                    .ToArray();
+
+                return (Nearby: nearby, Paired: history);
             });
+
             _devices.Clear();
-            foreach (var device in found) _devices.Add(device);
-            EmptyDevicesText.Visibility = found.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            BluetoothStatus.Text = found.Length == 0 ? AppLocalization.T("دستگاه جفت‌شده‌ای وجود ندارد.", "No paired devices found.") : found.Length + AppLocalization.T(" دستگاه جفت‌شده", " paired devices");
-            StatusText.Text = found.Length == 0
-                ? AppLocalization.T("ابتدا گوشی و رایانه را از تنظیمات بلوتوث Pair کنید.", "Pair your phone and PC in Bluetooth settings first.")
-                : AppLocalization.T("بلوتوث آماده است. یک دستگاه را برای ارسال انتخاب کنید.", "Bluetooth is ready. Select a device to send a file.");
+            foreach (var device in results.Nearby) _devices.Add(device);
+            _pairedDevices.Clear();
+            foreach (var device in results.Paired) _pairedDevices.Add(device);
+
+            EmptyDevicesText.Visibility = results.Nearby.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            EmptyPairedDevicesText.Visibility = results.Paired.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            PairedDevicesCount.Text = results.Paired.Length == 0
+                ? string.Empty
+                : "(" + results.Paired.Length + ")";
+
+            BluetoothStatus.Text = results.Nearby.Length == 0
+                ? AppLocalization.T("دستگاه بلوتوثی در برد پیدا نشد.", "No Bluetooth devices are currently in range.")
+                : results.Nearby.Length + AppLocalization.T(" دستگاه در برد پیدا شد.", " device(s) currently in range.");
+            StatusText.Text = results.Nearby.Length == 0
+                ? AppLocalization.T("دستگاه‌های Pairشده در بخش تاریخچه نگهداری می‌شوند.", "Previously paired devices are kept in the history section.")
+                : AppLocalization.T("برای ارسال به دستگاه جدید، ابتدا آن را در تنظیمات ویندوز Pair کنید.", "Pair a new device in Windows Settings before sending to it.");
+            UpdateSendButtonState();
         }
         catch (Exception error)
         {
             BluetoothStatus.Text = AppLocalization.T("وضعیت نامشخص", "Status unavailable");
-            StatusText.Text = AppLocalization.T("خواندن دستگاه‌ها ناموفق بود: ", "Could not read devices: ") + error.Message;
+            StatusText.Text = AppLocalization.T("جست‌وجوی دستگاه‌ها ناموفق بود: ", "Device discovery failed: ") + error.Message;
         }
+    }
+
+    private void BluetoothSelection_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, DevicesList) && DevicesList.SelectedItem is not null)
+            PairedDevicesList.SelectedItem = null;
+        else if (ReferenceEquals(sender, PairedDevicesList) && PairedDevicesList.SelectedItem is not null)
+            DevicesList.SelectedItem = null;
+        UpdateSendButtonState();
+    }
+
+    private void WifiSelection_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateSendButtonState();
+    }
+
+    private void UpdateSendButtonState()
+    {
+        if (_preferences.PreferredTransport == "wifi")
+        {
+            SendButton.IsEnabled = WifiDevicesList.SelectedItem is WifiPeer;
+            return;
+        }
+
+        var selectedDevice = DevicesList.SelectedItem as DeviceItem
+            ?? PairedDevicesList.SelectedItem as DeviceItem;
+        SendButton.IsEnabled = selectedDevice?.IsPaired == true;
+    }
+
+    private void UpdateTransportUi()
+    {
+        var wifi = _preferences.PreferredTransport == "wifi";
+        WifiPanel.Visibility = wifi ? Visibility.Visible : Visibility.Collapsed;
+        BluetoothPanel.Visibility = wifi ? Visibility.Collapsed : Visibility.Visible;
+
+        WifiModeButton.Background = wifi ? (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(35, 75, 120)) : (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(23, 38, 58));
+        WifiModeButton.Foreground = new System.Windows.Media.SolidColorBrush(
+            wifi ? System.Windows.Media.Color.FromRgb(244, 247, 252) : System.Windows.Media.Color.FromRgb(168, 183, 204));
+        BluetoothModeButton.Background = !wifi ? (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(35, 75, 120)) : (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromRgb(23, 38, 58));
+        BluetoothModeButton.Foreground = new System.Windows.Media.SolidColorBrush(
+            !wifi ? System.Windows.Media.Color.FromRgb(244, 247, 252) : System.Windows.Media.Color.FromRgb(168, 183, 204));
+
+        UpdateSendButtonState();
+        UpdateReceiveButtonText();
+    }
+
+    private void SetPreferredTransport(string transport)
+    {
+        var next = transport == "bluetooth" ? "bluetooth" : "wifi";
+        if (next != _preferences.PreferredTransport)
+        {
+            if (next == "wifi" && _listener is not null) StopReceiving();
+            if (next == "bluetooth" && _wifiListener is not null) StopWifiReceiving();
+        }
+        _preferences.PreferredTransport = next;
+        _preferences.Save();
+        UpdateTransportUi();
+        StatusText.Text = _preferences.PreferredTransport == "wifi"
+            ? AppLocalization.T("روش انتقال Wi-Fi انتخاب شد.", "Wi-Fi transfer selected.")
+            : AppLocalization.T("روش انتقال Bluetooth انتخاب شد.", "Bluetooth transfer selected.");
+    }
+
+    private void WifiMode_Click(object sender, RoutedEventArgs e) => SetPreferredTransport("wifi");
+
+    private async void BluetoothMode_Click(object sender, RoutedEventArgs e)
+    {
+        SetPreferredTransport("bluetooth");
+        await RefreshDevicesAsync();
     }
 
     private async void Send_Click(object sender, RoutedEventArgs e)
     {
-        if (DevicesList.SelectedItem is not DeviceItem target)
+        if (_preferences.PreferredTransport == "wifi")
+            await SendWifiAsync();
+        else
+            await SendBluetoothAsync();
+    }
+
+    private async Task SendBluetoothAsync()
+    {
+        var target = PairedDevicesList.SelectedItem as DeviceItem
+            ?? DevicesList.SelectedItem as DeviceItem;
+        if (target is null)
         {
-            StatusText.Text = AppLocalization.T("ابتدا یک دستگاه جفت‌شده را انتخاب کنید.", "Select a paired device first.");
+            StatusText.Text = AppLocalization.T("ابتدا یک دستگاه را انتخاب کنید.", "Select a device first.");
             return;
         }
-        var dialog = new OpenFileDialog { Title = AppLocalization.T("انتخاب فایل برای ارسال", "Choose a file to send"), CheckFileExists = true, Multiselect = false };
+        if (!target.IsPaired)
+        {
+            StatusText.Text = AppLocalization.T(
+                "این دستگاه هنوز Pair نشده است. ابتدا آن را در تنظیمات Bluetooth ویندوز جفت کنید.",
+                "This device is not paired yet. Pair it in Windows Bluetooth settings first.");
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = AppLocalization.T("انتخاب فایل برای ارسال", "Choose a file to send"),
+            CheckFileExists = true,
+            Multiselect = false
+        };
         if (dialog.ShowDialog(this) != true) return;
 
         SendButton.IsEnabled = false;
@@ -115,10 +267,21 @@ public partial class MainWindow : Window
             StatusText.Text = AppLocalization.T("ارسال ناموفق بود: ", "Send failed: ") + error.Message;
             MessageBox.Show(this, error.Message, "Swift Share", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        finally { SendButton.IsEnabled = true; }
+        finally
+        {
+            UpdateSendButtonState();
+        }
     }
 
     private async void Receive_Click(object sender, RoutedEventArgs e)
+    {
+        if (_preferences.PreferredTransport == "wifi")
+            await ReceiveWifiAsync();
+        else
+            await ReceiveBluetoothAsync();
+    }
+
+    private async Task ReceiveBluetoothAsync()
     {
         if (_listener is not null)
         {
@@ -132,7 +295,7 @@ public partial class MainWindow : Window
             listener.Start();
             _listener = listener;
             _receiveCancellation = new CancellationTokenSource();
-            ReceiveButton.Content = AppLocalization.T("توقف دریافت", "Stop receiving");
+            UpdateReceiveButtonText();
             StatusText.Text = AppLocalization.T("در انتظار اتصال امن دستگاه جفت‌شده…", "Waiting for a paired device to connect securely…");
             BluetoothStatus.Text = AppLocalization.T("آماده دریافت", "Ready to receive");
             TransferProgress.Value = 0;
@@ -226,23 +389,8 @@ public partial class MainWindow : Window
         _activeClient = null;
         try { _listener?.Stop(); _listener?.Dispose(); } catch { }
         _listener = null;
-        ReceiveButton.Content = AppLocalization.T("شروع دریافت", "Start receiving");
+        UpdateReceiveButtonText();
         if (IsLoaded) BluetoothStatus.Text = AppLocalization.T("آماده", "Ready");
-    }
-
-    private void UpdateDefaultSendButtonText()
-    {
-        DefaultSendButton.Content = _preferences.PreferredTransport == "wifi"
-            ? AppLocalization.T("ارسال با Wi-Fi", "Send over Wi-Fi")
-            : AppLocalization.T("ارسال با Bluetooth", "Send over Bluetooth");
-    }
-
-    private void DefaultSend_Click(object sender, RoutedEventArgs e)
-    {
-        if (_preferences.PreferredTransport == "wifi")
-            WifiSend_Click(sender, e);
-        else
-            Send_Click(sender, e);
     }
 
     private void Settings_Click(object sender, RoutedEventArgs e)
@@ -253,13 +401,13 @@ public partial class MainWindow : Window
         };
         _settingsWindow = dialog;
         dialog.SetUpdateState(_updateStatus, _updateButtonText, _updateBusy);
-        dialog.CheckUpdatesRequested += async (_, _) => await CheckUpdatesAsync();
+        dialog.CheckUpdatesRequested += async (_, _) => await CheckUpdatesAsync(showPrompt: true);
 
         try
         {
             if (dialog.ShowDialog() != true) return;
             AppLocalization.Apply(_preferences.Language);
-            UpdateDefaultSendButtonText();
+            UpdateTransportUi();
             StatusText.Text = AppLocalization.T("تنظیمات ذخیره شد.", "Settings saved.");
         }
         finally
@@ -285,6 +433,7 @@ public partial class MainWindow : Window
             WifiStatusText.Text = found.Count == 0
                 ? AppLocalization.T("دستگاهی پیدا نشد؛ دریافت Wi-Fi را در دستگاه مقصد روشن کنید و هر دو را به یک شبکه وصل کنید.", "No device found. Enable Wi-Fi receiving on the destination and connect both devices to the same network.")
                 : found.Count + AppLocalization.T(" دستگاه در شبکه پیدا شد.", " device(s) found on the network.");
+            UpdateSendButtonState();
         }
         catch (Exception error)
         {
@@ -296,7 +445,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void WifiSend_Click(object sender, RoutedEventArgs e)
+    private async Task SendWifiAsync()
     {
         if (WifiDevicesList.SelectedItem is not WifiPeer target)
         {
@@ -312,7 +461,7 @@ public partial class MainWindow : Window
         };
         if (dialog.ShowDialog(this) != true) return;
 
-        WifiSendButton.IsEnabled = false;
+        SendButton.IsEnabled = false;
         TransferProgress.Value = 0;
         WifiStatusText.Text = AppLocalization.T("در حال اتصال به ", "Connecting to ") + target.Name + "…";
         var progress = new ProgressUpdateThrottle(
@@ -338,11 +487,11 @@ public partial class MainWindow : Window
         }
         finally
         {
-            WifiSendButton.IsEnabled = true;
+            UpdateSendButtonState();
         }
     }
 
-    private async void WifiReceive_Click(object sender, RoutedEventArgs e)
+    private async Task ReceiveWifiAsync()
     {
         if (_wifiListener is not null)
         {
@@ -364,7 +513,7 @@ public partial class MainWindow : Window
             _ = WifiTransport.RespondToDiscoveryAsync(
                 discoveryServer, Environment.MachineName, token);
 
-            WifiReceiveButton.Content = AppLocalization.T("توقف دریافت Wi-Fi", "Stop Wi-Fi receiving");
+            UpdateReceiveButtonText();
             WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi فعال است؛ اکنون از دستگاه مقابل جست‌وجو را بزنید.", "Wi-Fi receiving is active. Discover this device from the other device.");
             StatusText.Text = AppLocalization.T("در انتظار اتصال Wi-Fi…", "Waiting for a Wi-Fi connection…");
             TransferProgress.Value = 0;
@@ -461,18 +610,43 @@ public partial class MainWindow : Window
         _wifiListener = null;
         try { _wifiDiscoveryServer?.Dispose(); } catch { }
         _wifiDiscoveryServer = null;
-        WifiReceiveButton.Content = AppLocalization.T("شروع دریافت Wi-Fi", "Start Wi-Fi receiving");
+        UpdateReceiveButtonText();
         if (IsLoaded && WifiStatusText is not null)
             WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi آماده شروع است.", "Wi-Fi receiving is ready to start.");
+    }
+
+    private void UpdateReceiveButtonText()
+    {
+        var active = _preferences.PreferredTransport == "wifi"
+            ? _wifiListener is not null
+            : _listener is not null;
+        ReceiveButton.Content = active
+            ? AppLocalization.T("توقف دریافت", "Stop receiving")
+            : AppLocalization.T("شروع دریافت", "Start receiving");
+    }
+
+    private async void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if (_availableUpdate is not null)
+            await ShowUpdatePromptAsync(_availableUpdate, this);
+        else
+            await CheckUpdatesAsync(showPrompt: true);
     }
 
     private void RefreshSettingsUpdateUi(bool busy, double? progress = null)
     {
         if (_settingsWindow is { IsLoaded: true } window)
             window.SetUpdateState(_updateStatus, _updateButtonText, busy, progress);
+        if (_updateWindow is { IsLoaded: true } updateWindow)
+            updateWindow.SetUpdateState(_updateStatus, busy, progress);
+        UpdateButton.Content = _updateBusy
+            ? AppLocalization.T("در حال بررسی…", "Checking…")
+            : _availableUpdate is null
+                ? AppLocalization.T("به‌روزرسانی", "Updates")
+                : AppLocalization.T("نسخه جدید", "Update available");
     }
 
-    private async Task CheckUpdatesAsync()
+    private async Task CheckUpdatesAsync(bool showPrompt)
     {
         if (_updateBusy) return;
         _updateBusy = true;
@@ -486,63 +660,128 @@ public partial class MainWindow : Window
                 _updateStatus = AppLocalization.T("در حال بررسی نسخه جدید در گیت‌هاب…", "Checking GitHub for updates…");
                 RefreshSettingsUpdateUi(busy: true);
 
-                var update = await UpdateManager.CheckForUpdateAsync(UpdateManager.CurrentVersion, UpdateManager.IsInstalled);
+                var update = await UpdateManager.CheckForUpdateAsync(
+                    UpdateManager.CurrentVersion, UpdateManager.IsInstalled);
+
+                _preferences.LastUpdateCheckUtc = DateTime.UtcNow;
+                _preferences.UpdateAvailable = update is not null;
+                _preferences.Save();
+
                 if (update is null)
                 {
-                    _updateStatus = AppLocalization.T("برنامه به‌روز است · نسخه ", "App is up to date · version ") + UpdateManager.CurrentVersion;
+                    _updateStatus = AppLocalization.T("برنامه به‌روز است · نسخه ", "App is up to date · version ")
+                        + UpdateManager.CurrentVersion;
                     _updateButtonText = AppLocalization.T("بررسی به‌روزرسانی", "Check for updates");
+                    if (showPrompt)
+                        MessageBox.Show(this, _updateStatus,
+                            AppLocalization.T("به‌روزرسانی Swift Share", "Swift Share updates"),
+                            MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
 
                 _availableUpdate = update;
-                if (update.IsMigration)
-                {
-                    _updateStatus = AppLocalization.T(
-                        "نسخه نصب‌شونده Swift Share آماده است. با نصب آن، بروزرسانی‌های بعدی بدون جایگزینی مستقیم فایل Portable انجام می‌شوند.",
-                        "The standard Swift Share installer is ready. Installing it moves the app out of portable mode and enables reliable future updates.");
-                    _updateButtonText = AppLocalization.T("نصب نسخه استاندارد", "Install standard edition");
-                }
-                else
-                {
-                    _updateStatus = AppLocalization.T("نسخه ", "Version ") + update.Version
-                        + AppLocalization.T(" موجود است. ", " is available. ") + update.Notes;
-                    _updateButtonText = AppLocalization.T("دانلود و نصب نسخه ", "Download and install v") + update.Version;
-                }
-                return;
             }
 
-            var updateVersion = _availableUpdate.Version;
-            _updateStatus = AppLocalization.T("در حال دانلود و بررسی صحت فایل نسخه ", "Downloading and verifying v")
-                + updateVersion + "…";
-            _updateButtonText = AppLocalization.T("در حال دریافت…", "Downloading…");
-            RefreshSettingsUpdateUi(busy: true, progress: 0d);
+            _updateStatus = AppLocalization.T("نسخه ", "Version ") + _availableUpdate!.Version
+                + AppLocalization.T(" موجود است.", " is available.");
+            _updateButtonText = AppLocalization.T("دانلود و نصب", "Download and install");
+            RefreshSettingsUpdateUi(busy: false);
 
+            if (showPrompt)
+                await ShowUpdatePromptAsync(_availableUpdate, _settingsWindow is { IsLoaded: true } ? _settingsWindow : this);
+        }
+        catch (Exception error)
+        {
+            _updateStatus = AppLocalization.T("بررسی به‌روزرسانی ناموفق بود: ", "Update check failed: ") + error.Message;
+            _availableUpdate = null;
+            _preferences.UpdateAvailable = false;
+            _preferences.LastUpdateCheckUtc = DateTime.UtcNow;
+            _preferences.Save();
+            _updateButtonText = AppLocalization.T("تلاش دوباره", "Try again");
+            if (showPrompt)
+                MessageBox.Show(this, _updateStatus,
+                    AppLocalization.T("خطای به‌روزرسانی", "Update error"),
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _updateBusy = false;
+            RefreshSettingsUpdateUi(busy: false);
+        }
+    }
+
+    private async Task ShowUpdatePromptAsync(AppUpdate update, Window owner)
+    {
+        if (_updateWindow is { IsLoaded: true })
+        {
+            _updateWindow.Activate();
+            return;
+        }
+
+        var dialog = new UpdateWindow(
+            UpdateManager.CurrentVersion,
+            update.Version,
+            update.Notes)
+        {
+            Owner = owner
+        };
+        _updateWindow = dialog;
+        dialog.DownloadRequested += async (_, _) => await DownloadAndInstallUpdateAsync(update, dialog);
+        dialog.SetUpdateState(_updateStatus, busy: _updateBusy);
+        try
+        {
+            dialog.ShowDialog();
+        }
+        finally
+        {
+            if (ReferenceEquals(_updateWindow, dialog))
+                _updateWindow = null;
+        }
+    }
+
+    private async Task DownloadAndInstallUpdateAsync(AppUpdate update, UpdateWindow window)
+    {
+        if (_updateBusy) return;
+        _updateBusy = true;
+        _updateButtonText = AppLocalization.T("در حال دریافت…", "Downloading…");
+        _updateStatus = AppLocalization.T("در حال دانلود و بررسی صحت فایل نسخه ", "Downloading and verifying v")
+            + update.Version + "…";
+        window.SetUpdateState(_updateStatus, busy: true, progress: 0d);
+        RefreshSettingsUpdateUi(busy: true, progress: 0d);
+
+        try
+        {
             var progress = new Progress<double>(value =>
             {
-                if (_availableUpdate?.Version != updateVersion) return;
                 _updateStatus = AppLocalization.T("دانلود و بررسی صحت فایل: ", "Downloading and verifying: ")
                     + (value * 100).ToString("0") + "%";
+                window.SetUpdateState(_updateStatus, busy: true, progress: value);
                 RefreshSettingsUpdateUi(busy: true, progress: value);
             });
+
             var folder = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Swift Share", "Updates");
             var installer = Path.Combine(folder, "SwiftShare-update.exe");
-            await UpdateManager.DownloadVerifiedAsync(_availableUpdate, installer, progress);
+            await UpdateManager.DownloadVerifiedAsync(update, installer, progress);
 
-            _updateStatus = AppLocalization.T("دانلود و بررسی صحت کامل شد؛ در حال آماده‌سازی نصب…", "Download verified; preparing installation…");
-            RefreshSettingsUpdateUi(busy: true, progress: 1d);
-            if (_availableUpdate.IsInstaller)
-                UpdateManager.LaunchWindowsInstallerUpdater(installer);
-            else
-                UpdateManager.LaunchWindowsUpdater(installer);
+            _updateStatus = AppLocalization.T(
+                "دانلود کامل شد؛ صحت SHA-256 تأیید شد و نصب در حال آماده‌سازی است.",
+                "Download complete. SHA-256 verified; preparing installation.");
+            window.SetUpdateState(_updateStatus, busy: true, progress: 1d);
+            UpdateManager.LaunchWindowsInstallerUpdater(installer);
             Application.Current.Shutdown();
         }
         catch (Exception error)
         {
             _updateStatus = AppLocalization.T("به‌روزرسانی ناموفق بود: ", "Update failed: ") + error.Message;
             _availableUpdate = null;
-            _updateButtonText = AppLocalization.T("تلاش دوباره برای به‌روزرسانی", "Retry update");
+            _preferences.UpdateAvailable = false;
+            _preferences.Save();
+            window.SetUpdateState(_updateStatus, busy: false);
+            MessageBox.Show(window, _updateStatus,
+                AppLocalization.T("خطای به‌روزرسانی", "Update error"),
+                MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         finally
         {
@@ -553,14 +792,20 @@ public partial class MainWindow : Window
 
     private sealed class DeviceItem
     {
-        internal DeviceItem(string? name, BluetoothAddress address)
+        internal DeviceItem(string? name, BluetoothAddress address, bool isPaired)
         {
             Name = string.IsNullOrWhiteSpace(name) ? AppLocalization.T("دستگاه بدون نام", "Unnamed device") : name;
             Address = address;
             AddressText = address.ToString();
+            IsPaired = isPaired;
+            PairingStatus = isPaired
+                ? AppLocalization.T("جفت‌شده", "Paired")
+                : AppLocalization.T("ابتدا Pair کنید", "Pair first");
         }
         public string Name { get; }
         public string AddressText { get; }
+        public bool IsPaired { get; }
+        public string PairingStatus { get; }
         internal BluetoothAddress Address { get; }
     }
 }

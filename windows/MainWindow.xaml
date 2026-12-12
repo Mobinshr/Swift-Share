@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Icon="Assets/SwiftShare.ico"
         Title="Swift Share"
-        Width="1060" Height="700" MinWidth="820" MinHeight="600"
+        Width="1000" Height="740" MinWidth="820" MinHeight="620"
         WindowStyle="SingleBorderWindow" ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource AppBackgroundBrush}"
@@ -14,32 +14,45 @@
     <Window.Resources>
         <Style x:Key="PrimaryButton" TargetType="{x:Type Button}"
                BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Height" Value="44"/>
-            <Setter Property="MinWidth" Value="116"/>
-            <Setter Property="Background" Value="#78B8FF"/>
-            <Setter Property="Foreground" Value="#071629"/>
-            <Setter Property="BorderBrush" Value="#78B8FF"/>
+            <Setter Property="Height" Value="46"/>
+            <Setter Property="MinWidth" Value="132"/>
+            <Setter Property="Background" Value="#8EB9FF"/>
+            <Setter Property="Foreground" Value="#0A1020"/>
+            <Setter Property="BorderBrush" Value="#8EB9FF"/>
             <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
         <Style x:Key="SecondaryButton" TargetType="{x:Type Button}"
                BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Height" Value="44"/>
-            <Setter Property="MinWidth" Value="112"/>
-            <Setter Property="Background" Value="#263E5A"/>
+            <Setter Property="Height" Value="46"/>
+            <Setter Property="MinWidth" Value="126"/>
+            <Setter Property="Background" Value="#203A55"/>
             <Setter Property="Foreground" Value="#F4F7FC"/>
+            <Setter Property="BorderBrush" Value="#39536F"/>
+            <Setter Property="BorderThickness" Value="1"/>
         </Style>
         <Style x:Key="QuietButton" TargetType="{x:Type Button}"
                BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Height" Value="38"/>
-            <Setter Property="MinWidth" Value="112"/>
-            <Setter Property="Background" Value="#1A2E47"/>
+            <Setter Property="MinWidth" Value="106"/>
+            <Setter Property="Background" Value="#1B2B40"/>
             <Setter Property="Foreground" Value="#DCE8F6"/>
             <Setter Property="BorderBrush" Value="#304A68"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+        <Style x:Key="ModeButton" TargetType="{x:Type Button}"
+               BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="MinWidth" Value="150"/>
+            <Setter Property="Background" Value="#17263A"/>
+            <Setter Property="Foreground" Value="#A8B7CC"/>
+            <Setter Property="BorderBrush" Value="#293A53"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
         <Style x:Key="DeviceListItemContainer" TargetType="{x:Type ListBoxItem}">
             <Setter Property="Padding" Value="0"/>
-            <Setter Property="Margin" Value="0,0,0,8"/>
+            <Setter Property="Margin" Value="0,0,0,7"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -57,357 +70,399 @@
     <Grid Margin="22">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" Margin="0,0,0,18">
+        <Grid Grid.Row="0" Margin="0,0,0,16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="16"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-
             <Grid VerticalAlignment="Center">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="5"/>
                     <ColumnDefinition Width="14"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <Border Grid.Column="0" Height="44" Background="#78B8FF" CornerRadius="3"/>
+                <Border Grid.Column="0" Height="44" Background="#8EB9FF" CornerRadius="3"/>
                 <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                    <TextBlock Text="{DynamicResource MainTitle}" FontSize="27" FontWeight="SemiBold"/>
+                    <TextBlock Text="{DynamicResource MainTitle}" FontSize="26" FontWeight="SemiBold"/>
                     <TextBlock Text="{DynamicResource TransportSubtitle}"
                                Foreground="{StaticResource AppMutedBrush}"
                                FontSize="12" Margin="0,4,0,0"/>
                 </StackPanel>
             </Grid>
-
-            <Grid Grid.Column="2" VerticalAlignment="Center">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="10"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <Button x:Name="DefaultSendButton"
-                        Grid.Column="0"
-                        Content="{DynamicResource DefaultSend}"
-                        Click="DefaultSend_Click"
-                        Style="{StaticResource PrimaryButton}"/>
-                <Button Grid.Column="2"
-                        Content="{DynamicResource SettingsButton}"
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="UpdateButton"
+                        Content="{DynamicResource UpdateProgram}"
+                        Click="Update_Click"
+                        Style="{StaticResource QuietButton}"
+                        MinWidth="124" Margin="0,0,9,0"/>
+                <Button Content="{DynamicResource SettingsButton}"
                         Click="Settings_Click"
-                        Style="{StaticResource SecondaryButton}"/>
-            </Grid>
+                        Style="{StaticResource SecondaryButton}"
+                        MinWidth="116"/>
+            </StackPanel>
         </Grid>
 
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="16"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <Border Grid.Column="0"
-                    Background="{StaticResource AppPanelBrush}"
-                    BorderBrush="{StaticResource AppPanelBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="20"
-                    Padding="18">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="42"/>
-                            <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.Column="0" Width="42" Height="42"
-                                Background="#203B59" CornerRadius="12"
-                                VerticalAlignment="Top">
-                            <TextBlock Text="BT" Foreground="#A9D3FF"
-                                       FontSize="13" FontWeight="Bold"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"/>
-                        </Border>
-                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                            <TextBlock Text="{DynamicResource BluetoothTitle}"
-                                       FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="BluetoothStatus"
-                                       Text="{DynamicResource BluetoothChecking}"
-                                       Foreground="{StaticResource AppMutedBrush}"
-                                       FontSize="12" Margin="0,4,0,0"
-                                       TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Grid>
-
-                    <Button Grid.Row="1"
-                            Content="{DynamicResource RefreshDevices}"
-                            Click="RefreshDevices_Click"
-                            Style="{StaticResource QuietButton}"
-                            HorizontalAlignment="Stretch"
-                            Margin="0,16,0,12"/>
-
-                    <Grid Grid.Row="2" MinHeight="150">
-                        <ListBox x:Name="DevicesList"
-                                 Background="Transparent"
-                                 BorderThickness="0"
-                                 Foreground="{StaticResource AppPrimaryTextBrush}"
-                                 ItemContainerStyle="{StaticResource DeviceListItemContainer}"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                 ScrollViewer.VerticalScrollBarVisibility="Auto">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Border x:Name="DeviceCard"
-                                            Background="{StaticResource AppPanelRaisedBrush}"
-                                            BorderBrush="#2C4562"
-                                            BorderThickness="1"
-                                            CornerRadius="12"
-                                            Padding="12">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="38"/>
-                                                <ColumnDefinition Width="12"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0"
-                                                    Width="38" Height="38"
-                                                    Background="#223D5A"
-                                                    CornerRadius="10"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Text="BT" FontSize="10"
-                                                           FontWeight="Bold"
-                                                           Foreground="#B8D9FA"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Name}"
-                                                           FontSize="13"
-                                                           FontWeight="SemiBold"
-                                                           TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding AddressText}"
-                                                           Foreground="{StaticResource AppMutedBrush}"
-                                                           FontSize="10"
-                                                           Margin="0,3,0,0"
-                                                           TextTrimming="CharacterEllipsis"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-                                    <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}, Path=IsSelected}" Value="True">
-                                            <Setter TargetName="DeviceCard" Property="Background" Value="#1B3D60"/>
-                                            <Setter TargetName="DeviceCard" Property="BorderBrush" Value="#78B8FF"/>
-                                        </DataTrigger>
-                                    </DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                        <TextBlock x:Name="EmptyDevicesText"
-                                   Text="{DynamicResource NoPairedDevices}"
-                                   Foreground="{StaticResource AppMutedBrush}"
-                                   FontSize="13"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap"
-                                   MaxWidth="230"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   IsHitTestVisible="False"/>
-                    </Grid>
-
-                    <Grid Grid.Row="3" Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="10"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Button x:Name="SendButton"
-                                Content="{DynamicResource SendFile}"
-                                Click="Send_Click"
-                                Style="{StaticResource PrimaryButton}"/>
-                        <Button x:Name="ReceiveButton"
-                                Grid.Column="2"
-                                Content="{DynamicResource StartReceive}"
-                                Click="Receive_Click"
-                                Style="{StaticResource SecondaryButton}"/>
-                    </Grid>
-                </Grid>
-            </Border>
-
-            <Border Grid.Column="2"
-                    Background="{StaticResource AppPanelBrush}"
-                    BorderBrush="{StaticResource AppPanelBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="20"
-                    Padding="18">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="42"/>
-                            <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.Column="0" Width="42" Height="42"
-                                Background="#1D4351" CornerRadius="12"
-                                VerticalAlignment="Top">
-                            <TextBlock Text="Wi" Foreground="#A5E8DB"
-                                       FontSize="13" FontWeight="Bold"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"/>
-                        </Border>
-                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                            <TextBlock Text="{DynamicResource WifiTitle}"
-                                       FontSize="18" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="WifiStatusText"
-                                       Text="{DynamicResource WifiIntro}"
-                                       Foreground="{StaticResource AppMutedBrush}"
-                                       FontSize="12" Margin="0,4,0,0"
-                                       TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Grid>
-
-                    <Button x:Name="WifiDiscoverButton"
-                            Grid.Row="1"
-                            Content="{DynamicResource DiscoverWifi}"
-                            Click="WifiDiscover_Click"
-                            Style="{StaticResource QuietButton}"
-                            HorizontalAlignment="Stretch"
-                            Margin="0,16,0,12"/>
-
-                    <Grid Grid.Row="2" MinHeight="150">
-                        <ListBox x:Name="WifiDevicesList"
-                                 Background="Transparent"
-                                 BorderThickness="0"
-                                 Foreground="{StaticResource AppPrimaryTextBrush}"
-                                 ItemContainerStyle="{StaticResource DeviceListItemContainer}"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                 ScrollViewer.VerticalScrollBarVisibility="Auto">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Border x:Name="WifiDeviceCard"
-                                            Background="{StaticResource AppPanelRaisedBrush}"
-                                            BorderBrush="#2C4562"
-                                            BorderThickness="1"
-                                            CornerRadius="12"
-                                            Padding="12">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="38"/>
-                                                <ColumnDefinition Width="12"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0"
-                                                    Width="38" Height="38"
-                                                    Background="#20444D"
-                                                    CornerRadius="10"
-                                                    VerticalAlignment="Center">
-                                                <TextBlock Text="Wi" FontSize="10"
-                                                           FontWeight="Bold"
-                                                           Foreground="#A5E8DB"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding Name}"
-                                                           FontSize="13"
-                                                           FontWeight="SemiBold"
-                                                           TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding AddressText}"
-                                                           Foreground="{StaticResource AppMutedBrush}"
-                                                           FontSize="10"
-                                                           Margin="0,3,0,0"
-                                                           TextTrimming="CharacterEllipsis"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-                                    <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}, Path=IsSelected}" Value="True">
-                                            <Setter TargetName="WifiDeviceCard" Property="Background" Value="#1B3D60"/>
-                                            <Setter TargetName="WifiDeviceCard" Property="BorderBrush" Value="#78B8FF"/>
-                                        </DataTrigger>
-                                    </DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                        <TextBlock x:Name="EmptyWifiDevicesText"
-                                   Text="{DynamicResource NoWifiDevices}"
-                                   Foreground="{StaticResource AppMutedBrush}"
-                                   FontSize="13"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap"
-                                   MaxWidth="230"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   IsHitTestVisible="False"/>
-                    </Grid>
-
-                    <Grid Grid.Row="3" Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="10"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Button x:Name="WifiSendButton"
-                                Content="{DynamicResource SendFileShort}"
-                                Click="WifiSend_Click"
-                                Style="{StaticResource PrimaryButton}"/>
-                        <Button x:Name="WifiReceiveButton"
-                                Grid.Column="2"
-                                Content="{DynamicResource StartWifiReceive}"
-                                Click="WifiReceive_Click"
-                                Style="{StaticResource SecondaryButton}"/>
-                    </Grid>
-                </Grid>
-            </Border>
-        </Grid>
-
-        <Border Grid.Row="2"
+        <Border Grid.Row="1" Margin="0,0,0,14"
                 Background="{StaticResource AppPanelBrush}"
                 BorderBrush="{StaticResource AppPanelBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="16"
-                Padding="16"
-                Margin="0,16,0,0">
+                BorderThickness="1" CornerRadius="18" Padding="15">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="12"/>
-                    <ColumnDefinition Width="12"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <Ellipse Grid.Column="0" Width="8" Height="8"
-                         Fill="#78B8FF" VerticalAlignment="Top"
-                         Margin="0,5,0,0"/>
-                <StackPanel Grid.Column="2">
-                    <TextBlock Text="{DynamicResource TransferStatus}"
-                               FontSize="14" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="StatusText"
-                               Text="{DynamicResource SelectDeviceHint}"
-                               Foreground="{StaticResource AppMutedBrush}"
-                               FontSize="12" Margin="0,5,0,10"
-                               TextWrapping="Wrap"/>
-                </StackPanel>
-                <ProgressBar x:Name="TransferProgress"
-                             Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                             Height="7" Minimum="0" Maximum="100"
-                             Value="0" Margin="0,4,0,0"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource TransferStatus}"
+                                   Foreground="#75E2C3" FontWeight="SemiBold" FontSize="13"/>
+                        <TextBlock x:Name="StatusText"
+                                   Text="{DynamicResource SelectDeviceHint}"
+                                   Foreground="{StaticResource AppPrimaryTextBrush}"
+                                   FontSize="12" Margin="0,4,12,0"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="●"
+                               Foreground="#75E2C3" FontSize="13"
+                               VerticalAlignment="Center" Margin="0,0,2,0"/>
+                </Grid>
+                <ProgressBar x:Name="TransferProgress" Grid.Row="1"
+                             Height="6" Minimum="0" Maximum="100" Value="0"
+                             Margin="0,12,0,0"/>
             </Grid>
         </Border>
+
+        <Border Grid.Row="2"
+                Background="{StaticResource AppPanelBrush}"
+                BorderBrush="{StaticResource AppPanelBorderBrush}"
+                BorderThickness="1" CornerRadius="22" Padding="18">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Background="#0F1A2A" CornerRadius="15" Padding="5"
+                        HorizontalAlignment="Left" Margin="0,0,0,16">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="WifiModeButton"
+                                Content="Wi-Fi"
+                                Click="WifiMode_Click"
+                                Style="{StaticResource ModeButton}"
+                                MinWidth="150" Height="42"/>
+                        <Button x:Name="BluetoothModeButton"
+                                Content="Bluetooth"
+                                Click="BluetoothMode_Click"
+                                Style="{StaticResource ModeButton}"
+                                MinWidth="150" Height="42" Margin="5,0,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <Grid Grid.Row="1">
+                    <Border x:Name="BluetoothPanel"
+                            Background="{StaticResource AppPanelRaisedBrush}"
+                            BorderBrush="#293F59" BorderThickness="1"
+                            CornerRadius="18" Padding="16">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0" Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="42"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="42" Height="42"
+                                        Background="#203B59" CornerRadius="12">
+                                    <TextBlock Text="BT" Foreground="#A9D3FF"
+                                               FontSize="13" FontWeight="Bold"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource NearbyDevicesTitle}"
+                                               FontSize="17" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="BluetoothStatus"
+                                               Text="{DynamicResource BluetoothChecking}"
+                                               Foreground="{StaticResource AppMutedBrush}"
+                                               FontSize="11" Margin="0,3,0,0"
+                                               TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <Button Grid.Column="3"
+                                        Content="{DynamicResource RefreshDevices}"
+                                        Click="RefreshDevices_Click"
+                                        Style="{StaticResource QuietButton}"
+                                        MinWidth="96" Height="38"/>
+                            </Grid>
+
+                            <Grid Grid.Row="1" MinHeight="140">
+                                <ListBox x:Name="DevicesList"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Foreground="{StaticResource AppPrimaryTextBrush}"
+                                         ItemContainerStyle="{StaticResource DeviceListItemContainer}"
+                                         SelectionChanged="BluetoothSelection_Changed"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border x:Name="DeviceCard"
+                                                    Background="#16263A"
+                                                    BorderBrush="#2C4562"
+                                                    BorderThickness="1"
+                                                    CornerRadius="12" Padding="12">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="38"/>
+                                                        <ColumnDefinition Width="12"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Grid.Column="0" Width="38" Height="38"
+                                                            Background="#223D5A" CornerRadius="10">
+                                                        <TextBlock Text="BT" FontSize="10" FontWeight="Bold"
+                                                                   Foreground="#B8D9FA"
+                                                                   HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" FontSize="13"
+                                                                   FontWeight="SemiBold"
+                                                                   TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock Text="{Binding AddressText}"
+                                                                   Foreground="{StaticResource AppMutedBrush}"
+                                                                   FontSize="10" Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="3" Text="{Binding PairingStatus}"
+                                                               FontSize="10"
+                                                               VerticalAlignment="Center" Margin="10,0,0,0">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="{x:Type TextBlock}">
+                                                                <Setter Property="Foreground" Value="#F6C66A"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsPaired}" Value="True">
+                                                                        <Setter Property="Foreground" Value="#75E2C3"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                            </Border>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}, Path=IsSelected}" Value="True">
+                                                    <Setter TargetName="DeviceCard" Property="Background" Value="#1B3D60"/>
+                                                    <Setter TargetName="DeviceCard" Property="BorderBrush" Value="#8EB9FF"/>
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock x:Name="EmptyDevicesText"
+                                           Text="{DynamicResource NoNearbyDevices}"
+                                           Foreground="{StaticResource AppMutedBrush}"
+                                           FontSize="13" TextAlignment="Center" TextWrapping="Wrap"
+                                           MaxWidth="300" HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" IsHitTestVisible="False"/>
+                            </Grid>
+
+                            <Expander x:Name="PairedDevicesExpander" Grid.Row="2"
+                                      IsExpanded="False" Margin="0,12,0,0"
+                                      Foreground="{StaticResource AppPrimaryTextBrush}">
+                                <Expander.Header>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{DynamicResource PreviouslyPairedTitle}"
+                                                   FontWeight="SemiBold" FontSize="12"/>
+                                        <TextBlock x:Name="PairedDevicesCount"
+                                                   Foreground="{StaticResource AppMutedBrush}"
+                                                   FontSize="11" Margin="7,0,0,0"/>
+                                    </StackPanel>
+                                </Expander.Header>
+                                <Grid MinHeight="80" MaxHeight="150" Margin="0,9,0,0">
+                                    <ListBox x:Name="PairedDevicesList"
+                                             Background="Transparent" BorderThickness="0"
+                                             Foreground="{StaticResource AppPrimaryTextBrush}"
+                                             ItemContainerStyle="{StaticResource DeviceListItemContainer}"
+                                             SelectionChanged="BluetoothSelection_Changed"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border x:Name="PairedCard"
+                                                        Background="#142238"
+                                                        BorderBrush="#29425D"
+                                                        BorderThickness="1"
+                                                        CornerRadius="11" Padding="10">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="36"/>
+                                                            <ColumnDefinition Width="10"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Grid.Column="0" Width="36" Height="36"
+                                                                Background="#223F50" CornerRadius="10">
+                                                            <TextBlock Text="BT" FontSize="10" FontWeight="Bold"
+                                                                       Foreground="#9BE2D4"
+                                                                       HorizontalAlignment="Center"
+                                                                       VerticalAlignment="Center"/>
+                                                        </Border>
+                                                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"/>
+                                                            <TextBlock Text="{Binding AddressText}" FontSize="10"
+                                                                       Foreground="{StaticResource AppMutedBrush}"/>
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="3" Text="{DynamicResource PairedLabel}"
+                                                                   Foreground="#75E2C3" FontSize="10"
+                                                                   VerticalAlignment="Center"/>
+                                                    </Grid>
+                                                </Border>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}, Path=IsSelected}" Value="True">
+                                                        <Setter TargetName="PairedCard" Property="Background" Value="#1B3D60"/>
+                                                        <Setter TargetName="PairedCard" Property="BorderBrush" Value="#8EB9FF"/>
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <TextBlock x:Name="EmptyPairedDevicesText"
+                                               Text="{DynamicResource NoPairedDevices}"
+                                               Foreground="{StaticResource AppMutedBrush}"
+                                               FontSize="11" TextAlignment="Center"
+                                               VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Expander>
+                        </Grid>
+                    </Border>
+
+                    <Border x:Name="WifiPanel"
+                            Background="{StaticResource AppPanelRaisedBrush}"
+                            BorderBrush="#293F59" BorderThickness="1"
+                            CornerRadius="18" Padding="16"
+                            Visibility="Collapsed">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="42"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="42" Height="42"
+                                        Background="#1D4351" CornerRadius="12">
+                                    <TextBlock Text="Wi" Foreground="#A5E8DB"
+                                               FontSize="13" FontWeight="Bold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource WifiTitle}"
+                                               FontSize="17" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="WifiStatusText"
+                                               Text="{DynamicResource WifiIntro}"
+                                               Foreground="{StaticResource AppMutedBrush}"
+                                               FontSize="11" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Grid>
+                            <Button x:Name="WifiDiscoverButton" Grid.Row="1"
+                                    Content="{DynamicResource DiscoverWifi}"
+                                    Click="WifiDiscover_Click"
+                                    Style="{StaticResource QuietButton}"
+                                    HorizontalAlignment="Stretch" Margin="0,13,0,12"/>
+                            <Grid Grid.Row="2" MinHeight="130">
+                                <ListBox x:Name="WifiDevicesList"
+                                         Background="Transparent" BorderThickness="0"
+                                         Foreground="{StaticResource AppPrimaryTextBrush}"
+                                         ItemContainerStyle="{StaticResource DeviceListItemContainer}"
+                                         SelectionChanged="WifiSelection_Changed"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border x:Name="WifiDeviceCard"
+                                                    Background="#16263A" BorderBrush="#2C4562"
+                                                    BorderThickness="1" CornerRadius="12" Padding="12">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="38"/>
+                                                        <ColumnDefinition Width="12"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Grid.Column="0" Width="38" Height="38"
+                                                            Background="#20444D" CornerRadius="10">
+                                                        <TextBlock Text="Wi" FontSize="10" FontWeight="Bold"
+                                                                   Foreground="#A5E8DB"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="{Binding AddressText}" Foreground="{StaticResource AppMutedBrush}"
+                                                                   FontSize="10" Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}, Path=IsSelected}" Value="True">
+                                                    <Setter TargetName="WifiDeviceCard" Property="Background" Value="#1B3D60"/>
+                                                    <Setter TargetName="WifiDeviceCard" Property="BorderBrush" Value="#8EB9FF"/>
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock x:Name="EmptyWifiDevicesText"
+                                           Text="{DynamicResource NoWifiDevices}"
+                                           Foreground="{StaticResource AppMutedBrush}"
+                                           FontSize="13" TextAlignment="Center"
+                                           TextWrapping="Wrap" MaxWidth="300"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           IsHitTestVisible="False"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <Grid Grid.Row="2" Margin="0,14,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="SendButton"
+                            Grid.Column="0"
+                            Content="{DynamicResource SendFile}"
+                            Click="Send_Click"
+                            Style="{StaticResource PrimaryButton}"
+                            IsEnabled="False"/>
+                    <Button x:Name="ReceiveButton"
+                            Grid.Column="2"
+                            Content="{DynamicResource StartReceive}"
+                            Click="Receive_Click"
+                            Style="{StaticResource SecondaryButton}"/>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <TextBlock Grid.Row="3"
+                   Text="{DynamicResource TransferSecurityFooter}"
+                   Foreground="{StaticResource AppMutedBrush}"
+                   FontSize="10" TextAlignment="Center"
+                   Margin="0,12,0,0" TextWrapping="Wrap"/>
     </Grid>
 </Window>

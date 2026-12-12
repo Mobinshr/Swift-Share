@@ -332,13 +332,16 @@ jobs:
             Minimum Android: 10
             Release tag: ${{ needs.prepare-release.outputs.release_tag }}
             APK file: Swift-Share-v${{ needs.prepare-release.outputs.app_version }}.apk
+            Windows Setup file: Swift-Share-v${{ needs.prepare-release.outputs.app_version }}-win-x64-Setup.exe
             Commit: ${{ github.sha }}
 
             ## Changes
-            - Unified Android and Windows in-app update checks around the latest stable GitHub Release.
-            - Both apps read update metadata directly from the latest stable GitHub Release and verify the GitHub-provided SHA-256 digest.
-            - No separate JSON update manifest is generated or published.
-            - Windows releases contain only the standard per-user Setup installer.
+            - Windows now shares the redesigned Android-style home dashboard with one Wi-Fi/Bluetooth selector and shared Send and Receive actions.
+            - Bluetooth discovery shows currently discovered devices, with paired devices not currently nearby kept in a separate collapsed history section.
+            - Android now supports Persian and English, with Persian as the default language.
+            - Both apps use the Qandil-style update experience: six-hour checks, current/new version details, release notes, download progress, SHA-256 verification, and install only after user confirmation.
+            - Both apps read the exact APK or Windows Setup filename from the stable GitHub Release metadata.
+            - No separate JSON update manifest is generated or published; Windows releases contain only the standard per-user Setup installer.
 
             ## Included
             - Android 10+ APK, signed with the shared permanent signing key.

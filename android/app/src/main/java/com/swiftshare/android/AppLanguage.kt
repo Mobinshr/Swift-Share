@@ -27,7 +27,7 @@ internal object AppLanguage {
         "تأیید درخواست پیش از دریافت" to "Approve before receiving",
         "کد امنیتی: " to "Security code: ",
         "کد باید با دستگاه فرستنده یکسان باشد." to "The code must match the sender.",
-        "درخواست ارسال فایل دارد." to "is requesting to send files.",
+        "درخواست ارسال فایل دارد." to "Wants to send files.",
         "بررسی" to "Check",
         "نصب" to "Install",
         "در حال ارسال" to "Sending",

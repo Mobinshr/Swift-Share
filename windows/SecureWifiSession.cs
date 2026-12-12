@@ -203,7 +203,7 @@ internal sealed class SecureWifiSession : IDisposable
             Span<byte> rest = stackalloc byte[3];
             ReadExactly(_inner, rest);
             var length = (first << 24) | (rest[0] << 16) | (rest[1] << 8) | rest[2];
-            if (length is < TagBytes or > MaximumRecordBytes + TagBytes)
+            if (length is <= TagBytes or > MaximumRecordBytes + TagBytes)
                 throw new CryptographicException("An encrypted Wi-Fi record has an invalid length.");
             if (_readSequence == ulong.MaxValue)
                 throw new CryptographicException("The encrypted Wi-Fi record counter was exhausted.");

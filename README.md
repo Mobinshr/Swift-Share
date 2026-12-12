@@ -2,7 +2,7 @@
 
 Direct file transfer between Android and Windows over Bluetooth or a shared local Wi-Fi network.
 
-> **Current development target:** v2.10.1
+> **Current development target:** v3.0.0
 
 ## Platforms
 
@@ -95,12 +95,12 @@ Never commit the keystore or its passwords to this public repository, put them i
 
 Starting with v1.0.0, releases are published as standard stable GitHub Releases after the automated Android and Windows test/build jobs pass.
 
-## Current development target v2.10.1
+## Current development target v3.0.0
 
 - Android Bluetooth now requests the required runtime scan permission and performs an active nearby-device inquiry.
 - Android shows unpaired nearby devices as visible but not sendable until the user pairs them in system settings.
 - Windows uses the native Bluetooth inquiry API to request current unknown-device discovery results; bonded devices are kept in a dedicated collapsed list and remain sendable.
-- Wi-Fi remains unencrypted in protocol v2. A future protocol revision must add explicit device pairing and authenticated encryption before Wi-Fi can be considered suitable for sensitive files.
+- Wi-Fi transfers now require the encrypted, verified session described in `protocol/SECURITY.md`; users must compare the eight-digit code on both devices for every file.
 - Multi-file selection is available over both Wi-Fi and Bluetooth. Every selected file is sent as an independent transfer with a separate receiver approval and SHA-256 acknowledgement.
 - An active outgoing transfer can be cancelled on either platform. Cancellation closes the active connection and stops the rest of the selected-file queue; receiver-side incomplete temporary files are cleaned up. A file already committed by the receiver just before cancellation may remain saved.
 - Physical phone-to-PC transfer tests are still required before calling Bluetooth discovery and file transfer hardware-verified.

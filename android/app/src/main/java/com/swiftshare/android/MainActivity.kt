@@ -1520,10 +1520,19 @@ private fun MainScreen(
                 }
             }
             item {
-                SectionHeader(
-                    title = "اتصال به رایانه",
-                    subtitle = "کد QR ویندوز را اسکن کنید یا از جست‌وجوی دستی استفاده کنید."
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MaterialText(
+                        "اتصال به رایانه",
+                        color = SharePalette.Text,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    MaterialText(
+                        "کد QR ویندوز را اسکن کنید یا از جست‌وجوی دستی استفاده کنید.",
+                        color = SharePalette.Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
             if (wifiDevices.isEmpty()) {
                 item {

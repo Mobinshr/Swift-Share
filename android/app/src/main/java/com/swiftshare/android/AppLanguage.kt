@@ -93,7 +93,7 @@ internal object AppLanguage {
         "دانلود و نصب" to "Download and Install",
         "بعداً" to "Later",
         "زبان برنامه" to "App language",
-        "هنوز انتقالی انجام نشده است" to "No transfers yet"
+        "هنوز انتقالی انجام نشده است" to "No transfers yet",
         "نسخه فعلی: " to "Current version: ",
         "برای استفاده از بلوتوث، مجوز اتصال لازم است." to "Bluetooth connection permission is required.",
         "این دستگاه از بلوتوث پشتیبانی نمی‌کند." to "This device does not support Bluetooth.",

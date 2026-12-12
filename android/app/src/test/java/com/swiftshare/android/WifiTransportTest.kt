@@ -24,6 +24,29 @@ class WifiTransportTest {
     }
 
     @Test
+    fun connectionInvitationParsesWindowsHostAndPort() {
+        val peer = WifiTransport.parseConnectionInvitation(
+            "SWIFT-SHARE-CONNECT/1|43821|U3dpZnQgU2hhcmU|192.168.1.25"
+        )
+        assertEquals("Swift Share", peer?.name)
+        assertEquals("192.168.1.25", peer?.host)
+        assertEquals(WifiTransport.TCP_PORT, peer?.port)
+    }
+
+    @Test
+    fun malformedConnectionInvitationsAreRejected() {
+        assertNull(WifiTransport.parseConnectionInvitation(
+            "SWIFT-SHARE-CONNECT/1|9999|UEM|192.168.1.25"
+        ))
+        assertNull(WifiTransport.parseConnectionInvitation(
+            "SWIFT-SHARE-CONNECT/1|43821|UEM|127.0.0.1"
+        ))
+        assertNull(WifiTransport.parseConnectionInvitation(
+            "SWIFT-SHARE-CONNECT/1|43821|???|not-an-ip"
+        ))
+    }
+
+    @Test
     fun discoveryRequestIsMatchedExactly() {
         val request = "SWIFT-SHARE-DISCOVER/1".toByteArray()
         assertTrue(WifiTransport.isDiscoveryRequest(request, request.size))

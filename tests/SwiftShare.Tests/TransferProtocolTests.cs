@@ -448,4 +448,27 @@ public sealed class TransferProtocolTests
     {
         Assert.Equal(expected, TransferProtocol.SanitizeFileName(input));
     }
+    [Fact]
+    public async Task SendFileAsyncHonorsCancellationBeforeSendingData()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"swift-share-cancel-{Guid.NewGuid():N}.bin");
+        await File.WriteAllBytesAsync(path, new byte[] { 1, 2, 3, 4 });
+        try
+        {
+            using var stream = new MemoryStream();
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => TransferProtocol.SendFileAsync(stream, path, null, cancellation.Token));
+
+            Assert.Equal(0, stream.Length);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+
 }

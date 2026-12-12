@@ -108,6 +108,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -197,6 +199,9 @@ class MainActivity : ComponentActivity() {
     private var selectedAddress by mutableStateOf("")
     private var status by mutableStateOf("در حال آماده‌سازی بلوتوث")
     private var progress by mutableFloatStateOf(0f)
+    private var sendInProgress by mutableStateOf(false)
+    private var sendJob: Job? = null
+    @Volatile private var activePreparedSendFile: File? = null
     private var receiving by mutableStateOf(false)
     private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
     private var incomingDeviceName by mutableStateOf<String?>(null)
@@ -287,6 +292,8 @@ class MainActivity : ComponentActivity() {
                             selectedAddress = selectedAddress,
                             status = status,
                             progress = progress,
+                            sending = sendInProgress,
+                            onCancelSend = { cancelSend() },
                             receiving = receiving,
                             history = history,
                             incomingDeviceName = incomingDeviceName,
@@ -590,20 +597,33 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendWifiFiles(uris: List<Uri>) {
+        if (sendInProgress || uris.isEmpty()) return
         val target = wifiPeers.firstOrNull { it.host == selectedWifiHost } ?: run {
             wifiStatus = "دستگاه انتخاب‌شده دیگر در دسترس نیست؛ دوباره جست‌وجو کنید."
             return
         }
-        lifecycleScope.launch {
+        sendJob = lifecycleScope.launch {
+            sendInProgress = true
             var completed = 0
-            for ((index, uri) in uris.withIndex()) {
-                wifiStatus = "در حال ارسال فایل ${index + 1} از ${uris.size} به ${target.name}…"
-                if (!sendWifiFileOnce(uri, target, index + 1, uris.size)) return@launch
-                completed++
-            }
-            if (completed > 1) {
-                wifiStatus = "${completed} فایل از طریق Wi-Fi ارسال و در مقصد تأیید شد."
-                history = "ارسال Wi-Fi به ${target.name}: ${completed} فایل"
+            try {
+                for ((index, uri) in uris.withIndex()) {
+                    currentCoroutineContext().ensureActive()
+                    wifiStatus = "در حال ارسال فایل ${index + 1} از ${uris.size} به ${target.name}…"
+                    if (!sendWifiFileOnce(uri, target, index + 1, uris.size)) return@launch
+                    completed++
+                }
+                if (completed > 1) {
+                    wifiStatus = "${completed} فایل از طریق Wi-Fi ارسال و در مقصد تأیید شد."
+                    history = "ارسال Wi-Fi به ${target.name}: ${completed} فایل"
+                }
+            } catch (cancelled: CancellationException) {
+                wifiStatus = "ارسال لغو شد؛ ممکن است فایل جاری درست پیش از لغو در مقصد کامل شده باشد."
+                throw cancelled
+            } finally {
+                activePreparedSendFile?.delete()
+                activePreparedSendFile = null
+                sendInProgress = false
+                sendJob = null
             }
         }
     }
@@ -636,6 +656,7 @@ class MainActivity : ComponentActivity() {
                     var sent = 0L
                     val limiter = ProgressUpdateLimiter()
                     while (true) {
+                        currentCoroutineContext().ensureActive()
                         val count = input.read(buffer)
                         if (count < 0) break
                         output.write(buffer, 0, count)
@@ -665,13 +686,27 @@ class MainActivity : ComponentActivity() {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
             wifiStatus = "ارسال فایل ${queueIndex} ناموفق بود: ${error.message ?: "خطای شبکه"}"
             return false
         } finally {
             try { socket?.close() } catch (_: Exception) { }
             if (activeWifiSocket === socket) activeWifiSocket = null
             prepared?.file?.delete()
+            if (activePreparedSendFile === prepared?.file) activePreparedSendFile = null
         }
+    }
+
+    private fun cancelSend() {
+        val job = sendJob ?: return
+        if (!sendInProgress || !job.isActive) return
+        job.cancel()
+        try { activeWifiSocket?.close() } catch (_: Exception) { }
+        try { activeSendSocket?.close() } catch (_: Exception) { }
+        activePreparedSendFile?.delete()
+        val message = "درخواست لغو ارسال انجام شد…"
+        wifiStatus = message
+        status = message
     }
 
     private fun toggleWifiReceiving() {
@@ -783,17 +818,30 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("MissingPermission")
     private fun sendBluetoothFiles(uris: List<Uri>) {
+        if (sendInProgress || uris.isEmpty()) return
         val target = pairedDevices.firstOrNull { it.address == selectedAddress } ?: return
-        lifecycleScope.launch {
+        sendJob = lifecycleScope.launch {
+            sendInProgress = true
             var completed = 0
-            for ((index, uri) in uris.withIndex()) {
-                status = "در حال ارسال فایل ${index + 1} از ${uris.size} به ${target.name}…"
-                if (!sendBluetoothFileOnce(uri, target, index + 1, uris.size)) return@launch
-                completed++
-            }
-            if (completed > 1) {
-                status = "${completed} فایل از طریق Bluetooth ارسال و در مقصد تأیید شد."
-                history = "ارسال به ${target.name}: ${completed} فایل"
+            try {
+                for ((index, uri) in uris.withIndex()) {
+                    currentCoroutineContext().ensureActive()
+                    status = "در حال ارسال فایل ${index + 1} از ${uris.size} به ${target.name}…"
+                    if (!sendBluetoothFileOnce(uri, target, index + 1, uris.size)) return@launch
+                    completed++
+                }
+                if (completed > 1) {
+                    status = "${completed} فایل از طریق Bluetooth ارسال و در مقصد تأیید شد."
+                    history = "ارسال به ${target.name}: ${completed} فایل"
+                }
+            } catch (cancelled: CancellationException) {
+                status = "ارسال لغو شد؛ ممکن است فایل جاری درست پیش از لغو در مقصد کامل شده باشد."
+                throw cancelled
+            } finally {
+                activePreparedSendFile?.delete()
+                activePreparedSendFile = null
+                sendInProgress = false
+                sendJob = null
             }
         }
     }
@@ -828,6 +876,7 @@ class MainActivity : ComponentActivity() {
                         var sent = 0L
                         val progressLimiter = ProgressUpdateLimiter()
                         while (true) {
+                            currentCoroutineContext().ensureActive()
                             val count = input.read(buffer)
                             if (count < 0) break
                             output.write(buffer, 0, count)
@@ -862,16 +911,19 @@ class MainActivity : ComponentActivity() {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
             status = "ارسال فایل ${queueIndex} ناموفق بود: ${error.message ?: "خطای بلوتوث"}"
             return false
         } finally {
             try { socket?.close() } catch (_: Exception) { }
             if (activeSendSocket === socket) activeSendSocket = null
             prepared?.file?.delete()
+            if (activePreparedSendFile === prepared?.file) activePreparedSendFile = null
         }
     }
 
-    private fun prepareTransferFile(uri: Uri): PreparedTransferFile {
+    private suspend fun prepareTransferFile(uri: Uri): PreparedTransferFile {
+        val coroutineContext = currentCoroutineContext()
         var name = "shared-file"
         contentResolver.query(
             uri,
@@ -884,7 +936,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        coroutineContext.ensureActive()
         val temp = File.createTempFile("swift-share-send-", ".tmp", cacheDir)
+        activePreparedSendFile = temp
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             var total = 0L
@@ -893,6 +947,7 @@ class MainActivity : ComponentActivity() {
                 FileOutputStream(temp).use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
+                        coroutineContext.ensureActive()
                         val count = input.read(buffer)
                         if (count < 0) break
                         total += count
@@ -903,6 +958,7 @@ class MainActivity : ComponentActivity() {
                     output.fd.sync()
                 }
             }
+            coroutineContext.ensureActive()
             return PreparedTransferFile(
                 temp,
                 TransferProtocol.sanitizeFileName(name),
@@ -911,6 +967,7 @@ class MainActivity : ComponentActivity() {
             )
         } catch (error: Exception) {
             temp.delete()
+            if (activePreparedSendFile === temp) activePreparedSendFile = null
             throw error
         }
     }
@@ -1243,7 +1300,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        sendJob?.cancel()
+        try { activeWifiSocket?.close() } catch (_: Exception) { }
         try { activeSendSocket?.close() } catch (_: Exception) { }
+        activePreparedSendFile?.delete()
+        activePreparedSendFile = null
         stopBluetoothDiscovery()
         stopReceiving()
         stopWifiReceiving()
@@ -1258,6 +1319,8 @@ private fun MainScreen(
     selectedAddress: String,
     status: String,
     progress: Float,
+    sending: Boolean,
+    onCancelSend: () -> Unit,
     receiving: Boolean,
     history: String,
     incomingDeviceName: String?,
@@ -1293,7 +1356,7 @@ private fun MainScreen(
         verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
         item { HomeTopBar(onOpenSettings) }
-        item { ConnectionCard(wifiMode, activeReceive, currentStatus, progress) }
+        item { ConnectionCard(wifiMode, activeReceive, currentStatus, progress, sending, onCancelSend) }
         item { TransportTabs(preferredTransport, onPreferredChange) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1304,7 +1367,7 @@ private fun MainScreen(
                     action = "انتخاب فایل",
                     icon = Icons.Rounded.Send,
                     accent = SharePalette.Primary,
-                    enabled = canSend,
+                    enabled = canSend && !sending,
                     onClick = onSend
                 )
                 MainActionCard(
@@ -1459,7 +1522,7 @@ private fun HomeTopBar(
 }
 
 @androidx.compose.runtime.Composable
-private fun ConnectionCard(wifiMode: Boolean, receiving: Boolean, status: String, progress: Float) {
+private fun ConnectionCard(wifiMode: Boolean, receiving: Boolean, status: String, progress: Float, sending: Boolean, onCancelSend: () -> Unit) {
     val accent = if (wifiMode) SharePalette.Primary else SharePalette.Mint
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1470,7 +1533,7 @@ private fun ConnectionCard(wifiMode: Boolean, receiving: Boolean, status: String
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
-                        if (receiving) "دریافت فعال است" else "آماده برای انتقال",
+                        if (sending) "در حال ارسال فایل" else if (receiving) "دریافت فعال است" else "آماده برای انتقال",
                         color = SharePalette.Text,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
@@ -1508,6 +1571,19 @@ private fun ConnectionCard(wifiMode: Boolean, receiving: Boolean, status: String
                     color = accent,
                     trackColor = Color.White.copy(alpha = 0.14f)
                 )
+            }
+            if (sending) {
+                Button(
+                    onClick = onCancelSend,
+                    modifier = Modifier.align(Alignment.End),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF5A2D3A),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Text("لغو انتقال")
+                }
             }
         }
     }

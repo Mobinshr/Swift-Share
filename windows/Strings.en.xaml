@@ -32,6 +32,7 @@
     <sys:String x:Key="SendFileShort">Send file</sys:String>
     <sys:String x:Key="StartWifiReceive">Start Wi-Fi receiving</sys:String>
     <sys:String x:Key="TransferStatus">Transfer status</sys:String>
+    <sys:String x:Key="CancelTransferLabel">Cancel transfer</sys:String>
     <sys:String x:Key="SelectDeviceHint">Select a device or enable receiving.</sys:String>
     
     <sys:String x:Key="CheckUpdates">Check for updates</sys:String>

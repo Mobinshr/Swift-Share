@@ -2,7 +2,7 @@
 
 Direct file transfer between Android and Windows over Bluetooth or a shared local Wi-Fi network.
 
-> **Current development target:** v2.10.0
+> **Current development target:** v2.10.1
 
 ## Platforms
 
@@ -54,7 +54,7 @@ Bluetooth uses Classic RFCOMM (not Bluetooth LE). Android only accepts paired Bl
 
 - **Android:** Material 3 dark interface with Wi-Fi/Bluetooth selection, nearby-device discovery, separate send/receive actions, Persian and English, and update management in Settings.
 - **Windows:** WPF interface aligned with the Android home-screen layout, with Wi-Fi/Bluetooth selection, separate send/receive actions, Persian and English, and update management in Settings.
-- **Multi-file sending:** Select multiple files in one picker on either platform. Swift Share sends them sequentially as separate transfers; each file is independently hashed and acknowledged, and the receiving device asks for approval for each incoming file.
+- **Multi-file sending:** Select multiple files in one picker on either platform. Swift Share sends them sequentially as separate transfers; each file is independently hashed and acknowledged, and the receiving device asks for approval for each incoming file. The sender can cancel the current transfer and stop the remaining queue; an incoming partial file is discarded. If the receiver had already committed the current file at the moment of cancellation, it may still be present.
 - **Android Bluetooth discovery:** The app actively scans nearby Classic Bluetooth devices. Android 12+ requires the Nearby devices scan permission; Android 10/11 requires location permission and Location Services for scanning. Unpaired devices are visible but cannot be selected for sending until paired in system settings.
 - **Windows Bluetooth discovery:** The app uses the Windows Bluetooth API with active inquiry enabled and cached authenticated/remembered-device results disabled. Bonded devices remain selectable in a separate collapsed list.
 - Both apps keep a saved preferred transport and dedicated settings.
@@ -91,13 +91,14 @@ Never commit the keystore or its passwords to this public repository, put them i
 
 Starting with v1.0.0, releases are published as standard stable GitHub Releases after the automated Android and Windows test/build jobs pass.
 
-## Current development target v2.10.0
+## Current development target v2.10.1
 
 - Android Bluetooth now requests the required runtime scan permission and performs an active nearby-device inquiry.
 - Android shows unpaired nearby devices as visible but not sendable until the user pairs them in system settings.
 - Windows uses the native Bluetooth inquiry API to request current unknown-device discovery results; bonded devices are kept in a dedicated collapsed list and remain sendable.
 - Wi-Fi remains unencrypted in protocol v2. A future protocol revision must add explicit device pairing and authenticated encryption before Wi-Fi can be considered suitable for sensitive files.
 - Multi-file selection is available over both Wi-Fi and Bluetooth. Every selected file is sent as an independent transfer with a separate receiver approval and SHA-256 acknowledgement.
+- An active outgoing transfer can be cancelled on either platform. Cancellation closes the active connection and stops the rest of the selected-file queue; receiver-side incomplete temporary files are cleaned up. A file already committed by the receiver just before cancellation may remain saved.
 - Physical phone-to-PC transfer tests are still required before calling Bluetooth discovery and file transfer hardware-verified.
 
 ## Compatibility

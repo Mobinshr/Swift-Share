@@ -825,6 +825,12 @@ class MainActivity : ComponentActivity() {
                             receiveOneFile(secureSession.input, secureSession.output)
                         }
                         wifiStatus = "فایل از طریق Wi-Fi دریافت و صحت آن تأیید شد."
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (wifiReceiving) {
+                            wifiStatus = "درخواست Wi-Fi ناامن یا نامعتبر رد شد: ${error.message ?: "خطای امنیتی"}"
+                        }
                     } finally {
                         activeWifiSocket = null
                         try { client.close() } catch (_: Exception) { }
@@ -1813,7 +1819,7 @@ private fun SecurityHint() {
         Icon(Icons.Rounded.Info, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.size(8.dp))
         Text(
-            "برای انتقال Wi-Fi از شبکهٔ خصوصی و مورد اعتماد استفاده کنید. درخواست‌های ورودی پیش از دریافت نیاز به تأیید دارند.",
+            "پیش از هر انتقال Wi-Fi، کد هشت‌رقمی نمایش‌داده‌شده در دو دستگاه را دقیقاً مقایسه کنید. بدون تطبیق کد، دریافت را تأیید نکنید.",
             color = SharePalette.Muted,
             style = MaterialTheme.typography.bodySmall
         )
@@ -1987,7 +1993,7 @@ private fun SettingsScreen(
             SettingsInfoPanel("دریافت و امنیت", Icons.Rounded.Info) {
                 Text("هر درخواست ورودی پیش از ذخیره فایل نیاز به تأیید دارد.", color = SharePalette.Mint, style = MaterialTheme.typography.bodyMedium)
                 Text("شناسایی دستگاه‌ها از طریق UDP پورت 43820 و انتقال فایل از طریق TCP پورت 43821 انجام می‌شود.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-                Text("انتقال Wi-Fi رمزنگاری سرتاسری ندارد؛ فقط از شبکه‌های خصوصی و مورد اعتماد استفاده کنید.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                Text("انتقال Wi-Fi با رمزنگاری AES-GCM محافظت می‌شود. برای هر فایل، کد هشت‌رقمی هر دو دستگاه را دقیقاً تطبیق دهید و در صورت اختلاف لغو کنید.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
         item {

@@ -9,6 +9,24 @@ namespace SwiftShare.Tests;
 public sealed class SecureWifiSessionTests
 {
     [Fact]
+    public async Task RejectsLegacyPlaintextPeerWithoutFallback()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var endpoint = (IPEndPoint)listener.LocalEndpoint;
+        using var client = new TcpClient();
+        var connectTask = client.ConnectAsync(endpoint.Address, endpoint.Port);
+        using var server = await listener.AcceptTcpClientAsync();
+        await connectTask;
+
+        await server.GetStream().WriteAsync("SWFT"u8.ToArray());
+        await server.GetStream().FlushAsync();
+
+        Assert.Throws<System.Security.Cryptography.CryptographicException>(() =>
+            SecureWifiSession.Establish(client.GetStream(), initiator: true));
+    }
+
+    [Fact]
     public async Task PeersDeriveTheSameCodeAndExchangeEncryptedRecordsInBothDirections()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);

@@ -57,8 +57,10 @@ internal sealed class SecureWifiSession : IDisposable
 
         using var remoteKey = ECDiffieHellman.Create();
         remoteKey.ImportSubjectPublicKeyInfo(peerPublicKey, out var bytesRead);
-        if (bytesRead != peerPublicKey.Length || remoteKey.KeySize != 256)
-            throw new CryptographicException("The peer public key is not a valid P-256 key.");
+        var remoteParameters = remoteKey.ExportParameters(false);
+        if (bytesRead != peerPublicKey.Length || remoteKey.KeySize != 256 ||
+            remoteParameters.Curve.Oid.Value != "1.2.840.10045.3.1.7")
+            throw new CryptographicException("The peer public key is not a valid NIST P-256 key.");
 
         var sharedSecret = localKey.DeriveRawSecretAgreement(remoteKey.PublicKey);
         var salt = clientNonce.Concat(serverNonce).ToArray();

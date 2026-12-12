@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Formats.Asn1;
 using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -33,6 +34,7 @@ internal static class WifiSecurity
     internal const int ProtocolVersion = 3;
     internal const string RequiredTlsProtocol = "TLS 1.2";
     internal const string RequiredCipherSuite = "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256";
+    internal const string ApplicationProtocolMarker = "SWIFT-SHARE-WIFI/3";
     private const byte TrustedState = 0x31;
     private const byte UntrustedState = 0x30;
     private const byte AcceptedDecision = 0x41;
@@ -132,26 +134,51 @@ internal static class WifiSecurity
             if (!TryGetDeviceId(certificate, out _))
                 return false;
 
+            if (certificate.SignatureAlgorithm.Value != "1.2.840.113549.1.1.11")
+                return false;
+
+            var basicConstraints = certificate.Extensions
+                .OfType<X509BasicConstraintsExtension>()
+                .FirstOrDefault();
+            if (basicConstraints?.CertificateAuthority == true)
+                return false;
+
             var keyUsage = certificate.Extensions
                 .OfType<X509KeyUsageExtension>()
                 .FirstOrDefault();
-            if (keyUsage is null ||
+            if (keyUsage is not null &&
                 (keyUsage.KeyUsages & X509KeyUsageFlags.DigitalSignature) == 0)
                 return false;
 
+            // AndroidKeyStore self-signed identities may omit EKU; when present it must allow
+            // both server and client authentication.
             var enhancedUsage = certificate.Extensions
                 .OfType<X509EnhancedKeyUsageExtension>()
                 .FirstOrDefault();
-            if (enhancedUsage is null ||
-                !enhancedUsage.EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == "1.3.6.1.5.5.7.3.1") ||
-                !enhancedUsage.EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == "1.3.6.1.5.5.7.3.2"))
+            if (enhancedUsage is not null &&
+                (!enhancedUsage.EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == "1.3.6.1.5.5.7.3.1") ||
+                 !enhancedUsage.EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == "1.3.6.1.5.5.7.3.2")))
                 return false;
 
-            using var chain = new X509Chain();
-            chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-            chain.ChainPolicy.CustomTrustStore.Add(certificate);
-            chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-            return chain.Build(certificate);
+            var reader = new AsnReader(certificate.RawData, AsnEncodingRules.DER);
+            var certificateSequence = reader.ReadSequence();
+            var tbsCertificate = certificateSequence.ReadEncodedValue();
+            var signatureAlgorithm = certificateSequence.ReadSequence();
+            if (signatureAlgorithm.ReadObjectIdentifier() != "1.2.840.113549.1.1.11")
+                return false;
+            while (signatureAlgorithm.HasData)
+                signatureAlgorithm.ReadEncodedValue();
+            var signature = certificateSequence.ReadBitString(out var unusedBits);
+            if (unusedBits != 0 || certificateSequence.HasData || reader.HasData)
+                return false;
+
+            using var rsa = certificate.GetRSAPublicKey();
+            return rsa is not null &&
+                rsa.VerifyData(
+                    tbsCertificate.Span,
+                    signature,
+                    HashAlgorithmName.SHA256,
+                    RSASignaturePadding.Pkcs1);
         }
         catch (CryptographicException)
         {
@@ -372,8 +399,31 @@ internal static class WifiSecurity
                 preferences.Save();
             }
 
+            await VerifyApplicationProtocolAsync(stream, cancellationToken).ConfigureAwait(false);
             return peer with { WasAlreadyTrusted = wasAlreadyTrusted };
         }
+    }
+
+    private static async Task VerifyApplicationProtocolAsync(
+        SslStream stream,
+        CancellationToken cancellationToken)
+    {
+        var marker = Encoding.ASCII.GetBytes(ApplicationProtocolMarker);
+        await stream.WriteAsync(marker, cancellationToken).ConfigureAwait(false);
+        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+
+        var remote = new byte[marker.Length];
+        var offset = 0;
+        while (offset < remote.Length)
+        {
+            var read = await stream.ReadAsync(remote.AsMemory(offset), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+                throw new EndOfStreamException("The secure Wi-Fi protocol negotiation was interrupted.");
+            offset += read;
+        }
+
+        if (!CryptographicOperations.FixedTimeEquals(marker, remote))
+            throw new AuthenticationException("The peer does not support secure Swift Share Wi-Fi protocol v3.");
     }
 
     private static async Task ExchangeByteAsync(

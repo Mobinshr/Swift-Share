@@ -1,4 +1,6 @@
 using Xunit;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Net;
 using System.Text;
 using SwiftShare;
@@ -46,4 +48,57 @@ public sealed class WifiTransportTests
         Assert.False(WifiTransport.TryParseResponse(
             malformed, malformed.Length, IPAddress.Loopback, out _));
     }
+    [Fact]
+    public void PairingCodeIsStableAndIndependentOfCertificateOrder()
+    {
+        var first = new string('0', 64);
+        var second = new string('1', 64);
+
+        Assert.Equal("48898489", WifiSecurity.CreatePairingCode(first, second));
+        Assert.Equal(
+            WifiSecurity.CreatePairingCode(first, second),
+            WifiSecurity.CreatePairingCode(second, first));
+    }
+
+    [Fact]
+    public void SelfSignedRsaDeviceIdentityIsValidatedWithoutAThirdPartyCertificateAuthority()
+    {
+        var deviceId = Guid.NewGuid();
+        using var rsa = RSA.Create(2048);
+        var request = new CertificateRequest(
+            $"CN=Swift Share Device {deviceId:D}",
+            rsa,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+
+        using var certificate = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-1),
+            DateTimeOffset.UtcNow.AddDays(2));
+
+        Assert.True(WifiSecurity.IsValidIdentityCertificate(certificate));
+        Assert.True(WifiSecurity.TryGetDeviceId(certificate, out var parsedId));
+        Assert.Equal(deviceId.ToString("D"), parsedId);
+    }
+
+    [Fact]
+    public void WeakRsaDeviceIdentityIsRejected()
+    {
+        using var rsa = RSA.Create(1024);
+        var request = new CertificateRequest(
+            $"CN=Swift Share Device {Guid.NewGuid():D}",
+            rsa,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        using var certificate = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-1),
+            DateTimeOffset.UtcNow.AddDays(2));
+
+        Assert.False(WifiSecurity.IsValidIdentityCertificate(certificate));
+    }
+
+
 }

@@ -35,4 +35,17 @@ class WifiTransportTest {
         val malformed = "SWIFT-SHARE-DEVICE/1|not-a-port|???".toByteArray()
         assertNull(WifiTransport.parseResponse(malformed, malformed.size, "192.168.1.5"))
     }
+    @Test
+    fun secureWifiPairingCodeMatchesWindowsAndIsOrderIndependent() {
+        val first = "00".repeat(32)
+        val second = "11".repeat(32)
+
+        assertEquals("48898489", WifiSecurity.createPairingCode(first, second))
+        assertEquals(
+            WifiSecurity.createPairingCode(first, second),
+            WifiSecurity.createPairingCode(second, first)
+        )
+    }
+
+
 }

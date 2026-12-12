@@ -662,21 +662,26 @@ class MainActivity : ComponentActivity() {
             wifiStatus = "فایل‌ها انتخاب شدند؛ برای ارسال، ابتدا رایانه را با QR متصل یا در شبکه انتخاب کنید."
             return
         }
-        pendingWifiUris = emptyList()
+        pendingWifiUris = uris
         sendJob = lifecycleScope.launch {
             sendInProgress = true
             var completed = 0
+            var allSucceeded = true
             try {
                 for ((index, uri) in uris.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     wifiStatus = "در حال ارسال فایل ${index + 1} از ${uris.size} به ${target.name}…"
-                    if (!sendWifiFileOnce(uri, target, index + 1, uris.size)) return@launch
+                    if (!sendWifiFileOnce(uri, target, index + 1, uris.size)) {
+                        allSucceeded = false
+                        break
+                    }
                     completed++
                 }
                 if (completed > 1) {
                     wifiStatus = "${completed} فایل از طریق Wi-Fi ارسال و در مقصد تأیید شد."
                     history = "ارسال Wi-Fi به ${target.name}: ${completed} فایل"
                 }
+                if (allSucceeded && completed == uris.size) pendingWifiUris = emptyList()
             } catch (cancelled: CancellationException) {
                 wifiStatus = "ارسال لغو شد؛ ممکن است فایل جاری درست پیش از لغو در مقصد کامل شده باشد."
                 throw cancelled

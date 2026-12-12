@@ -18,6 +18,8 @@ internal static class TransferProtocol
     private const int Sha256Length = 32;
     private const long MaximumFileSize = 107_374_182_400L;
     private const long MinimumFreeSpace = 16L * 1024L * 1024L;
+    internal const int TransferIdleTimeoutSeconds = 120;
+    private static readonly TimeSpan TransferIdleTimeout = TimeSpan.FromSeconds(TransferIdleTimeoutSeconds);
 
     internal static void WriteHeader(Stream stream, string fileName, long fileSize, byte[] sha256)
     {
@@ -106,6 +108,7 @@ internal static class TransferProtocol
         IProgress<double>? progress,
         CancellationToken token)
     {
+        ConfigureStreamTimeouts(stream);
         await using var source = new FileStream(
             filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, true);
 
@@ -123,7 +126,7 @@ internal static class TransferProtocol
         int read;
         while ((read = await source.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
         {
-            await stream.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+            await WriteWithIdleTimeoutAsync(stream, buffer.AsMemory(0, read), token).ConfigureAwait(false);
             digest.AppendData(buffer, 0, read);
             sent += read;
             progress?.Report(source.Length == 0 ? 1 : (double)sent / source.Length);
@@ -134,9 +137,9 @@ internal static class TransferProtocol
         if (!CryptographicOperations.FixedTimeEquals(expectedHash, digest.GetHashAndReset()))
             throw new InvalidDataException("The source file changed while it was being sent.");
 
-        await stream.FlushAsync(token).ConfigureAwait(false);
+        await FlushWithIdleTimeoutAsync(stream, token).ConfigureAwait(false);
         var ack = new byte[1];
-        await stream.ReadExactlyAsync(ack, token).ConfigureAwait(false);
+        await ReadExactlyWithIdleTimeoutAsync(stream, ack, token).ConfigureAwait(false);
         if (ack[0] != Acknowledgement)
             throw new InvalidDataException("The receiving device did not confirm the file integrity.");
     }
@@ -147,6 +150,7 @@ internal static class TransferProtocol
         CancellationToken token,
         string? destinationFolder = null)
     {
+        ConfigureStreamTimeouts(stream);
         var header = ReadHeader(stream);
         var folder = string.IsNullOrWhiteSpace(destinationFolder)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Swift Share")
@@ -173,7 +177,7 @@ internal static class TransferProtocol
                 while (received < header.FileSize)
                 {
                     var requested = (int)Math.Min(buffer.Length, header.FileSize - received);
-                    var count = await stream.ReadAsync(buffer.AsMemory(0, requested), token).ConfigureAwait(false);
+                    var count = await ReadWithIdleTimeoutAsync(stream, buffer.AsMemory(0, requested), token).ConfigureAwait(false);
                     if (count == 0)
                         throw new EndOfStreamException("The Bluetooth connection ended before the file was complete.");
 
@@ -190,14 +194,90 @@ internal static class TransferProtocol
                 throw new InvalidDataException("SHA-256 verification failed. The incomplete or altered file was discarded.");
 
             destinationPath = MoveToUniquePath(temporaryPath, folder, header.FileName);
-            await stream.WriteAsync(new byte[] { Acknowledgement }, token).ConfigureAwait(false);
-            await stream.FlushAsync(token);
+            await WriteWithIdleTimeoutAsync(stream, new byte[] { Acknowledgement }, token).ConfigureAwait(false);
+            await FlushWithIdleTimeoutAsync(stream, token).ConfigureAwait(false);
             return destinationPath;
         }
         catch
         {
             if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
             throw;
+        }
+    }
+
+    private static void ConfigureStreamTimeouts(Stream stream)
+    {
+        if (!stream.CanTimeout) return;
+        try
+        {
+            stream.ReadTimeout = (int)TransferIdleTimeout.TotalMilliseconds;
+            stream.WriteTimeout = (int)TransferIdleTimeout.TotalMilliseconds;
+        }
+        catch (InvalidOperationException)
+        {
+            // Async stream operations below still enforce their own idle deadlines.
+        }
+    }
+
+    private static async Task<int> ReadWithIdleTimeoutAsync(
+        Stream stream,
+        Memory<byte> buffer,
+        CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TransferIdleTimeout);
+        try
+        {
+            return await stream.ReadAsync(buffer, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException($"No transfer data was received for {TransferIdleTimeoutSeconds} seconds.");
+        }
+    }
+
+    private static async Task ReadExactlyWithIdleTimeoutAsync(
+        Stream stream,
+        Memory<byte> buffer,
+        CancellationToken token)
+    {
+        while (!buffer.IsEmpty)
+        {
+            var count = await ReadWithIdleTimeoutAsync(stream, buffer, token).ConfigureAwait(false);
+            if (count == 0)
+                throw new EndOfStreamException("The transfer connection closed before the acknowledgement was received.");
+            buffer = buffer[count..];
+        }
+    }
+
+    private static async Task WriteWithIdleTimeoutAsync(
+        Stream stream,
+        ReadOnlyMemory<byte> buffer,
+        CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TransferIdleTimeout);
+        try
+        {
+            await stream.WriteAsync(buffer, timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The transfer could not send data for {TransferIdleTimeoutSeconds} seconds.");
+        }
+    }
+
+    private static async Task FlushWithIdleTimeoutAsync(Stream stream, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TransferIdleTimeout);
+        try
+        {
+            await stream.FlushAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The transfer could not flush data for {TransferIdleTimeoutSeconds} seconds.");
         }
     }
 

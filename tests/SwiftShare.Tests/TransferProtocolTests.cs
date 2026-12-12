@@ -8,10 +8,11 @@ namespace SwiftShare.Tests;
 public sealed class TransferProtocolTests
 {
     [Fact]
-    public void UpdateDownloadsUseSharedFifteenMinuteAndThreeMinuteTimeouts()
+    public void UpdateAndFileTransferTimeoutsUseBoundedDurations()
     {
         Assert.Equal(15, UpdateManager.DownloadTotalTimeoutMinutes);
         Assert.Equal(3, UpdateManager.DownloadIdleTimeoutMinutes);
+        Assert.Equal(120, TransferProtocol.TransferIdleTimeoutSeconds);
     }
 
     [Fact]

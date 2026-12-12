@@ -96,6 +96,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -111,6 +112,8 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.FilterInputStream
+import java.io.FilterOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.DatagramPacket
@@ -119,11 +122,16 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 private val SERVICE_UUID: UUID = UUID.fromString("A2B4C6D8-E0F1-4A23-9B5C-7D8E9F001122")
 private const val MINIMUM_FREE_SPACE = 16L * 1024L * 1024L
+private const val TRANSFER_IDLE_TIMEOUT_MS = 120_000L
+private const val BLUETOOTH_CONNECT_TIMEOUT_MS = 20_000L
 
 
 private object SharePalette {
@@ -269,12 +277,6 @@ class MainActivity : ComponentActivity() {
                             wifiStatus = wifiStatus,
                             wifiReceiving = wifiReceiving,
                             preferredTransport = preferredTransport,
-                            updateAvailable = availableUpdate != null,
-                            updateChecking = updateBusy,
-                            onOpenUpdate = {
-                                if (availableUpdate != null) showUpdateDialog = true
-                                else checkForUpdates(showFeedback = true)
-                            },
                             onPreferredChange = { savePreferredTransport(it) },
                             onRefresh = { refreshPairedDevices() },
                             onSelect = { selectedAddress = it },
@@ -448,6 +450,7 @@ class MainActivity : ComponentActivity() {
                 activeWifiSocket = connected
                 withContext(Dispatchers.IO) {
                     connected.connect(InetSocketAddress(target.host, target.port), 12_000)
+                    connected.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
                     val output = DataOutputStream(BufferedOutputStream(connected.getOutputStream()))
                     TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
                     val digest = MessageDigest.getInstance("SHA-256")
@@ -473,7 +476,6 @@ class MainActivity : ComponentActivity() {
                         "فایل موقت هنگام ارسال تغییر کرده است."
                     }
                     output.flush()
-                    connected.soTimeout = 120_000
                     val acknowledgement = DataInputStream(BufferedInputStream(connected.getInputStream())).readUnsignedByte()
                     check(acknowledgement == TransferProtocol.ACK_OK) {
                         "دستگاه مقصد صحت فایل را تأیید نکرد."
@@ -544,6 +546,7 @@ class MainActivity : ComponentActivity() {
                 val server = requireNotNull(tcp)
                 while (isActive) {
                     val client = withContext(Dispatchers.IO) { server.accept() }
+                    client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
                     activeWifiSocket = client
                     try {
                         if (incomingApproval != null) {
@@ -614,9 +617,10 @@ class MainActivity : ComponentActivity() {
                 val connectedSocket = target.device.createRfcommSocketToServiceRecord(SERVICE_UUID)
                 socket = connectedSocket
                 activeSendSocket = connectedSocket
-                withContext(Dispatchers.IO) {
-                    connectedSocket.connect()
-                    val output = DataOutputStream(BufferedOutputStream(connectedSocket.outputStream))
+                connectBluetoothWithTimeout(connectedSocket)
+                withBluetoothIdleTimeout(connectedSocket) { trackedInput, trackedOutput ->
+                    withContext(Dispatchers.IO) {
+                    val output = DataOutputStream(BufferedOutputStream(trackedOutput))
                     TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
 
                     val secondDigest = MessageDigest.getInstance("SHA-256")
@@ -646,9 +650,10 @@ class MainActivity : ComponentActivity() {
                         "فایل موقت هنگام ارسال تغییر کرده است."
                     }
                     output.flush()
-                    val acknowledgement = DataInputStream(BufferedInputStream(connectedSocket.inputStream)).readUnsignedByte()
+                    val acknowledgement = DataInputStream(BufferedInputStream(trackedInput)).readUnsignedByte()
                     check(acknowledgement == TransferProtocol.ACK_OK) {
                         "دستگاه مقصد صحت فایل را تأیید نکرد."
+                    }
                     }
                 }
                 progress = 1f
@@ -761,7 +766,9 @@ class MainActivity : ComponentActivity() {
                             continue
                         }
                         status = "در حال دریافت و بررسی صحت فایل…"
-                        withContext(Dispatchers.IO) { receiveOneFile(socket.inputStream, socket.outputStream) }
+                        withBluetoothIdleTimeout(socket) { input, output ->
+                            withContext(Dispatchers.IO) { receiveOneFile(input, output) }
+                        }
                     } finally {
                         activeReceiveSocket = null
                         try { socket.close() } catch (_: Exception) { }
@@ -779,6 +786,76 @@ class MainActivity : ComponentActivity() {
                 incomingDeviceName = null
                 receiving = false
             }
+        }
+    }
+
+    private suspend fun connectBluetoothWithTimeout(socket: BluetoothSocket) {
+        val timedOut = AtomicBoolean(false)
+        val watchdog = lifecycleScope.launch(Dispatchers.IO) {
+            delay(BLUETOOTH_CONNECT_TIMEOUT_MS)
+            if (!socket.isConnected) {
+                timedOut.set(true)
+                try { socket.close() } catch (_: Exception) { }
+            }
+        }
+        try {
+            withContext(Dispatchers.IO) { socket.connect() }
+        } finally {
+            watchdog.cancel()
+        }
+        if (timedOut.get()) throw SocketTimeoutException("اتصال بلوتوث در ۲۰ ثانیه برقرار نشد.")
+    }
+
+    private suspend fun <T> withBluetoothIdleTimeout(
+        socket: BluetoothSocket,
+        operation: suspend (InputStream, OutputStream) -> T
+    ): T = coroutineScope {
+        val lastActivity = AtomicLong(SystemClock.elapsedRealtime())
+        fun touch() { lastActivity.set(SystemClock.elapsedRealtime()) }
+
+        val input = object : FilterInputStream(socket.inputStream) {
+            override fun read(): Int {
+                val value = super.read()
+                if (value >= 0) touch()
+                return value
+            }
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                val count = super.read(buffer, offset, length)
+                if (count > 0) touch()
+                return count
+            }
+        }
+        val output = object : FilterOutputStream(socket.outputStream) {
+            override fun write(value: Int) {
+                out.write(value)
+                touch()
+            }
+
+            override fun write(buffer: ByteArray, offset: Int, length: Int) {
+                out.write(buffer, offset, length)
+                if (length > 0) touch()
+            }
+
+            override fun flush() {
+                out.flush()
+                touch()
+            }
+        }
+
+        val watchdog = launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(1_000L)
+                if (SystemClock.elapsedRealtime() - lastActivity.get() >= TRANSFER_IDLE_TIMEOUT_MS) {
+                    try { socket.close() } catch (_: Exception) { }
+                    break
+                }
+            }
+        }
+        try {
+            operation(input, output)
+        } finally {
+            watchdog.cancel()
         }
     }
 
@@ -992,9 +1069,6 @@ private fun MainScreen(
     wifiStatus: String,
     wifiReceiving: Boolean,
     preferredTransport: String,
-    updateAvailable: Boolean,
-    updateChecking: Boolean,
-    onOpenUpdate: () -> Unit,
     onPreferredChange: (String) -> Unit,
     onDiscoverWifi: () -> Unit,
     onSelectWifi: (String) -> Unit,
@@ -1012,7 +1086,7 @@ private fun MainScreen(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp)
     ) {
-        item { HomeTopBar(onOpenSettings, updateAvailable, updateChecking, onOpenUpdate) }
+        item { HomeTopBar(onOpenSettings) }
         item { ConnectionCard(wifiMode, activeReceive, currentStatus, progress) }
         item { TransportTabs(preferredTransport, onPreferredChange) }
         item {
@@ -1135,10 +1209,7 @@ private fun MainScreen(
 
 @androidx.compose.runtime.Composable
 private fun HomeTopBar(
-    onOpenSettings: () -> Unit,
-    updateAvailable: Boolean,
-    updateChecking: Boolean,
-    onOpenUpdate: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1149,46 +1220,13 @@ private fun HomeTopBar(
             Text("انتقال فایل", color = SharePalette.Text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text("روش انتقال و دستگاه مقصد را انتخاب کنید", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenUpdate),
-                shape = CircleShape,
-                color = SharePalette.SurfaceRaised,
-                border = BorderStroke(
-                    1.dp,
-                    if (updateAvailable) Color(0xFFFFC247) else SharePalette.SurfaceSoft
-                )
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (updateChecking) {
-                        androidx.compose.material3.CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = SharePalette.Primary
-                        )
-                    } else {
-                        Icon(
-                            Icons.Rounded.Update,
-                            contentDescription = "بررسی به‌روزرسانی",
-                            tint = if (updateAvailable) Color(0xFFFFC247) else SharePalette.Text
-                        )
-                    }
-                    if (updateAvailable && !updateChecking) {
-                        Box(
-                            Modifier.align(Alignment.TopEnd).padding(5.dp)
-                                .size(7.dp).background(Color(0xFFFFC247), CircleShape)
-                        )
-                    }
-                }
-            }
-            Surface(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
-                shape = CircleShape,
-                color = SharePalette.SurfaceRaised
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
-                }
+        Surface(
+            modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
+            shape = CircleShape,
+            color = SharePalette.SurfaceRaised
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
             }
         }
     }

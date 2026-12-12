@@ -33,7 +33,7 @@
     <sys:String x:Key="StartWifiReceive">Start Wi-Fi receiving</sys:String>
     <sys:String x:Key="TransferStatus">Transfer status</sys:String>
     <sys:String x:Key="SelectDeviceHint">Select a device or enable receiving.</sys:String>
-    <sys:String x:Key="UpdateProgram">App updates</sys:String>
+    
     <sys:String x:Key="CheckUpdates">Check for updates</sys:String>
     <sys:String x:Key="UpdateProgram">Updates</sys:String>
     <sys:String x:Key="NearbyDevicesTitle">Nearby devices</sys:String>

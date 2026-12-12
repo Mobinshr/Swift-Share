@@ -88,6 +88,44 @@ jobs:
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain a semantic version such as 0.2.0." }
           dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o artifacts/windows
           if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "SwiftShare.exe was not produced." }
+      - name: Smoke test the published Windows application startup in Persian and English
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'artifacts/windows/SwiftShare.exe').Path
+          $settingsDirectory = Join-Path $env:APPDATA 'Swift Share'
+          New-Item -ItemType Directory -Path $settingsDirectory -Force | Out-Null
+          $settingsFile = Join-Path $settingsDirectory 'settings.json'
+          $diagnosticFile = Join-Path $env:LOCALAPPDATA 'Swift Share\startup.log'
+
+          foreach ($language in @('fa', 'en')) {
+            @{ Language = $language } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+            Write-Host "Launching Swift Share with language '$language'."
+            $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+            try {
+              Start-Sleep -Seconds 8
+              $process.Refresh()
+              $diagnostics = if (Test-Path $diagnosticFile) {
+                Get-Content $diagnosticFile -Raw
+              } else {
+                '<No startup diagnostic file was created.>'
+              }
+
+              if ($process.HasExited) {
+                throw ("SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
+              }
+              if ($diagnostics -notmatch 'Startup completed') {
+                throw ("Swift Share did not report a completed startup for language '$language'." + [Environment]::NewLine + $diagnostics)
+              }
+              Write-Host "Swift Share started successfully in '$language' and remained active."
+            }
+            finally {
+              $process.Refresh()
+              if (!$process.HasExited) {
+                Stop-Process -Id $process.Id -Force
+                Wait-Process -Id $process.Id -Timeout 10 -ErrorAction SilentlyContinue
+              }
+            }
+          }
       - name: Build standard Windows installer
         shell: pwsh
         run: |
@@ -106,6 +144,60 @@ jobs:
           $setup = Join-Path $outputDir "Swift-Share-v$version-win-x64-Setup.exe"
           if (!(Test-Path $setup)) { throw 'The Windows setup installer was not produced.' }
           if ((Get-Item $setup).Length -lt 1048576) { throw 'The Windows setup installer is unexpectedly small.' }
+      - name: Install and launch the packaged Windows Setup in Persian and English
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path (Get-ChildItem 'artifacts/installer/Swift-Share-v*-win-x64-Setup.exe' | Select-Object -First 1).FullName).Path
+          $install = Join-Path $env:LOCALAPPDATA 'Programs/Swift Share'
+          $exe = Join-Path $install 'SwiftShare.exe'
+          $settingsDirectory = Join-Path $env:APPDATA 'Swift Share'
+          $settingsFile = Join-Path $settingsDirectory 'settings.json'
+          $diagnosticFile = Join-Path $env:LOCALAPPDATA 'Swift Share\startup.log'
+          New-Item -ItemType Directory -Path $settingsDirectory -Force | Out-Null
+
+          $installer = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
+          if ($installer.ExitCode -ne 0) {
+            throw "The packaged Setup installer failed with exit code $($installer.ExitCode)."
+          }
+          if (!(Test-Path $exe) -or !(Test-Path (Join-Path $install '.swiftshare-installed'))) {
+            throw "The Setup installer did not place the app and its installation marker in the expected per-user folder."
+          }
+
+          foreach ($language in @('fa', 'en')) {
+            if (Test-Path $diagnosticFile) { Remove-Item $diagnosticFile -Force }
+            @{ Language = $language } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+            Write-Host "Launching the installed Swift Share app with language '$language'."
+            $process = Start-Process -FilePath $exe -WorkingDirectory $install -PassThru
+            try {
+              Start-Sleep -Seconds 8
+              $process.Refresh()
+              $diagnostics = if (Test-Path $diagnosticFile) {
+                Get-Content $diagnosticFile -Raw
+              } else {
+                '<No startup diagnostic file was created.>'
+              }
+
+              if ($process.HasExited) {
+                throw ("Installed SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
+              }
+              if ($diagnostics -notmatch 'Startup completed' -or $diagnostics -notmatch 'Version=2.9.1') {
+                throw ("The installed app did not complete startup as v2.9.1 in language '$language'." + [Environment]::NewLine + $diagnostics)
+              }
+              Write-Host "Installed Swift Share v2.9.1 started successfully in '$language'."
+            }
+            finally {
+              $process.Refresh()
+              if (!$process.HasExited) {
+                Stop-Process -Id $process.Id -Force
+                Wait-Process -Id $process.Id -Timeout 10 -ErrorAction SilentlyContinue
+              }
+            }
+          }
+
+          $uninstaller = Get-ChildItem $install -Filter 'unins*.exe' | Select-Object -First 1
+          if ($null -ne $uninstaller) {
+            Start-Process -FilePath $uninstaller.FullName -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait
+          }
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
@@ -341,6 +433,11 @@ jobs:
             - Android now supports Persian and English, with Persian as the default language.
             - Both apps use the Qandil-style update experience: six-hour checks, current/new version details, release notes, download progress, SHA-256 verification, and install only after user confirmation.
             - Both apps read the exact APK or Windows Setup filename from the stable GitHub Release metadata.
+            - Fixed the Windows 2.9.0 launch failure caused by duplicate localization resource keys; startup errors now produce a diagnostic log.
+            - The published Windows Setup is installed and launched in CI in both Persian and English before release.
+            - Windows Bluetooth receiving verifies pairing and requires authenticated, encrypted link protection.
+            - Bluetooth connection attempts are bounded to 20 seconds and file transfers abort after 120 seconds without activity.
+            - The duplicate Android home-screen update shortcut was removed; update management remains in Settings.
             - No separate JSON update manifest is generated or published; Windows releases contain only the standard per-user Setup installer.
 
             ## Included
@@ -349,6 +446,7 @@ jobs:
             - Bluetooth Classic RFCOMM and local Wi-Fi/LAN TCP file transfer.
             - Automatic discovery over UDP port 43820 and file transfer over TCP port 43821.
             - Incoming transfer approval and SHA-256 integrity verification.
+            - Wi-Fi transfers are not end-to-end encrypted; use only a trusted private LAN.
             - Windows updates run Setup silently, retain rollback protection, and clean up the downloaded installer after success.
 
             Both devices must run v${{ needs.prepare-release.outputs.app_version }} or newer to transfer files. Android upgrades from v0.1.0 require a one-time uninstall because the first preview used a temporary debug signing key.

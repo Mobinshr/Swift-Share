@@ -115,4 +115,25 @@ class UpdateManagerTest {
         assertTrue(isNewerVersion("1.0.3", "1.0.2"))
         assertFalse(isNewerVersion("1.0.2", "1.0.3"))
     }
+    @Test
+    fun extractsShortPersianReleaseNotesWithoutIncludingOtherSections() {
+        val notes = extractReleaseNotes(
+            """
+            App version: 3.1.1
+
+            ## تغییرات
+            - توضیحات بروزرسانی فارسی و خلاصه شد.
+            - نوار پیشرفت دانلود بهبود یافت.
+
+            ## جزئیات فنی
+            - این بخش نباید در پنجره بروزرسانی نمایش داده شود.
+            """.trimIndent()
+        )
+
+        assertEquals(
+            "- توضیحات بروزرسانی فارسی و خلاصه شد.\n- نوار پیشرفت دانلود بهبود یافت.",
+            notes
+        )
+    }
+
 }

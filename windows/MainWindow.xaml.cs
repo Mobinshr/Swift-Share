@@ -10,6 +10,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
@@ -28,6 +29,9 @@ public partial class MainWindow : Window
     private UdpClient? _wifiDiscoveryServer;
     private TcpClient? _activeWifiClient;
     private CancellationTokenSource? _wifiCancellation;
+    private Task? _wifiAcceptTask;
+    private Task? _wifiDiscoveryTask;
+    private byte[]? _wifiInvitationSecret;
     private BluetoothListener? _listener;
     private BluetoothClient? _activeClient;
     private CancellationTokenSource? _receiveCancellation;
@@ -60,6 +64,8 @@ public partial class MainWindow : Window
         {
             UpdateTransportUi();
             await RefreshDevicesAsync();
+            if (_preferences.PreferredTransport == "wifi")
+                await EnsureWifiServicesStartedAsync();
             if (_preferences.AutoCheckUpdates &&
                 (_preferences.UpdateAvailable ||
                  DateTime.UtcNow - _preferences.LastUpdateCheckUtc >= TimeSpan.FromHours(6)))
@@ -288,6 +294,8 @@ public partial class MainWindow : Window
         BluetoothModeButton.Foreground = new System.Windows.Media.SolidColorBrush(
             !wifi ? System.Windows.Media.Color.FromRgb(244, 247, 252) : System.Windows.Media.Color.FromRgb(168, 183, 204));
 
+        ReceiveButton.Visibility = wifi ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetColumnSpan(SendButton, wifi ? 3 : 1);
         UpdateSendButtonState();
         UpdateReceiveButtonText();
     }
@@ -303,8 +311,9 @@ public partial class MainWindow : Window
         _preferences.PreferredTransport = next;
         _preferences.Save();
         UpdateTransportUi();
+        if (next == "wifi") _ = EnsureWifiServicesStartedAsync();
         StatusText.Text = _preferences.PreferredTransport == "wifi"
-            ? AppLocalization.T("روش انتقال Wi-Fi انتخاب شد.", "Wi-Fi transfer selected.")
+            ? AppLocalization.T("روش انتقال Wi-Fi انتخاب شد؛ دریافت خودکار فعال است.", "Wi-Fi selected; automatic receiving is active.")
             : AppLocalization.T("روش انتقال Bluetooth انتخاب شد.", "Bluetooth transfer selected.");
     }
 
@@ -472,7 +481,7 @@ public partial class MainWindow : Window
     private async void Receive_Click(object sender, RoutedEventArgs e)
     {
         if (_preferences.PreferredTransport == "wifi")
-            await ReceiveWifiAsync();
+            await EnsureWifiServicesStartedAsync();
         else
             await ReceiveBluetoothAsync();
     }
@@ -665,20 +674,10 @@ public partial class MainWindow : Window
     private async void WifiDiscover_Click(object sender, RoutedEventArgs e)
     {
         WifiDiscoverButton.IsEnabled = false;
-        WifiStatusText.Text = AppLocalization.T("در حال جست‌وجوی دستگاه‌های حاضر در شبکه…", "Discovering devices on the network…");
+        WifiStatusText.Text = AppLocalization.T("در حال پیدا کردن دستگاه جفت‌شده…", "Looking for paired devices…");
         try
         {
-            var found = await WifiTransport.DiscoverAsync(
-                TimeSpan.FromSeconds(3), CancellationToken.None);
-            _wifiDevices.Clear();
-            foreach (var peer in found) _wifiDevices.Add(peer);
-            EmptyWifiDevicesText.Visibility = found.Count == 0
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-            WifiStatusText.Text = found.Count == 0
-                ? AppLocalization.T("دستگاهی پیدا نشد؛ دریافت Wi-Fi را در دستگاه مقصد روشن کنید و هر دو را به یک شبکه وصل کنید.", "No device found. Enable Wi-Fi receiving on the destination and connect both devices to the same network.")
-                : found.Count + AppLocalization.T(" دستگاه در شبکه پیدا شد.", " device(s) found on the network.");
-            UpdateSendButtonState();
+            await DiscoverPairedWifiPeersAsync();
         }
         catch (Exception error)
         {
@@ -690,9 +689,29 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task DiscoverPairedWifiPeersAsync()
+    {
+        var found = await WifiTransport.DiscoverAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
+        var trusted = found.Where(peer => WifiPairingStore.GetSecret(peer.DeviceId) is not null).ToArray();
+        _wifiDevices.Clear();
+        foreach (var peer in trusted) _wifiDevices.Add(peer);
+        EmptyWifiDevicesText.Visibility = trusted.Length == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (trusted.Length == 1) WifiDevicesList.SelectedIndex = 0;
+        else if (trusted.All(peer => peer.DeviceId != (WifiDevicesList.SelectedItem as WifiPeer)?.DeviceId))
+            WifiDevicesList.SelectedIndex = -1;
+
+        WifiStatusText.Text = trusted.Length == 0
+            ? AppLocalization.T("برای جفت‌سازی اولیه، QR همین رایانه را در گوشی اسکن کنید؛ پس از آن دستگاه به‌صورت خودکار شناخته می‌شود.",
+                "Scan this PC's QR code once to pair. The trusted phone will appear here automatically afterwards.")
+            : trusted.Length + AppLocalization.T(" دستگاه جفت‌شده آماده ارسال است.", " paired device(s) ready to send.");
+        UpdateSendButtonState();
+    }
     private async Task SendWifiAsync()
     {
-        var target = WifiDevicesList.SelectedItem as WifiPeer;
+        var target = WifiDevicesList.SelectedItem as WifiPeer
+            ?? (_wifiDevices.Count == 1 ? _wifiDevices[0] : null);
         string[] files;
 
         if (_pendingWifiFiles.Length > 0)
@@ -714,8 +733,8 @@ public partial class MainWindow : Window
             {
                 _pendingWifiFiles = files;
                 WifiStatusText.Text = AppLocalization.T(
-                    "فایل‌ها انتخاب شدند و در صف انتظارند؛ دریافت Wi-Fi را در گوشی مقصد روشن کنید، جست‌وجو کنید و دستگاه را انتخاب کنید.",
-                    "Files are selected and queued. Start Wi-Fi receiving on the phone, discover it, and select the device.");
+                    "فایل‌ها در صف هستند؛ QR ویندوز را در گوشی اسکن کنید و سپس دستگاه را جست‌وجو کنید.",
+                    "Files are queued. Scan the Windows QR code on the phone, then discover the paired device.");
                 StatusText.Text = AppLocalization.T("فایل‌ها تا انتخاب دستگاه مقصد در صف می‌مانند.", "Files will stay queued until a destination is selected.");
                 return;
             }
@@ -724,8 +743,8 @@ public partial class MainWindow : Window
         if (target is null)
         {
             WifiStatusText.Text = AppLocalization.T(
-                "فایل‌ها در صف هستند؛ ابتدا دستگاه مقصد را جست‌وجو و انتخاب کنید.",
-                "Files are queued. Discover and select a destination first.");
+                "فایل‌ها در صف هستند؛ ابتدا گوشی را با QR جفت کنید و سپس جست‌وجو کنید.",
+                "Files are queued. Pair the phone using the QR code, then discover it.");
             return;
         }
 
@@ -756,24 +775,15 @@ public partial class MainWindow : Window
                     client.ReceiveTimeout = 120_000;
                     client.SendTimeout = 120_000;
                     using var networkStream = client.GetStream();
+                    var pairingSecret = WifiPairingStore.GetSecret(target.DeviceId)
+                        ?? throw new CryptographicException("این دستگاه جفت‌شده نیست؛ ابتدا QR را اسکن کنید.");
+                    WifiTransport.WritePeerIdentity(
+                        networkStream, _preferences.WifiDeviceId, Environment.MachineName);
                     using var secureSession = await Task.Run(
-                        () => SecureWifiSession.Establish(networkStream, initiator: true), token);
-                    var verification = MessageBox.Show(
-                        this,
-                        AppLocalization.T(
-                            "کد امنیتی زیر را با کدی که روی دستگاه دریافت‌کننده نمایش داده شده مقایسه کنید. فقط اگر هر هشت رقم دقیقاً یکسان است ادامه دهید.\\n\\nکد امنیتی: ",
-                            "Compare this code with the code shown on the receiving device. Continue only when all eight digits match exactly.\\n\\nVerification code: ") +
-                        secureSession.VerificationCode,
-                        AppLocalization.T("تأیید اتصال امن Wi-Fi", "Verify secure Wi-Fi connection"),
-                        MessageBoxButton.YesNo,
-                        MessageBoxImage.Question);
-                    if (verification != MessageBoxResult.Yes)
-                    {
-                        WifiStatusText.Text = AppLocalization.T(
-                            "تأیید کد لغو شد؛ هیچ فایلی ارسال نشد.",
-                            "Code verification was cancelled. No file was sent.");
-                        return;
-                    }
+                        () => SecureWifiSession.Establish(
+                            networkStream, initiator: true, pairingSecret: pairingSecret), token);
+                    secureSession.Stream.WriteByte(WifiTransport.TransferCommand);
+                    secureSession.Stream.Flush();
 
                     await Task.Run(
                         () => TransferProtocol.SendFileAsync(
@@ -822,7 +832,9 @@ public partial class MainWindow : Window
     private void ShowWifiConnectionQr()
     {
         var address = GetPreferredLocalIpv4Address();
-        var payload = WifiTransport.CreateConnectionInvitation(Environment.MachineName, address);
+        _wifiInvitationSecret ??= RandomNumberGenerator.GetBytes(32);
+        var payload = WifiTransport.CreateConnectionInvitation(
+            Environment.MachineName, _preferences.WifiDeviceId, address, _wifiInvitationSecret);
 
         using var generator = new QRCodeGenerator();
         using var data = generator.CreateQrCode(payload, QRCodeGenerator.ECCLevel.Q);
@@ -839,15 +851,14 @@ public partial class MainWindow : Window
 
         WifiQrImage.Source = bitmap;
         WifiQrTitle.Text = AppLocalization.T(
-            "برای اتصال گوشی، این کد را با Swift Share اسکن کنید.",
-            "Scan this code with Swift Share on your phone.");
+            "برای جفت‌سازی، این کد را فقط یک‌بار با گوشی اسکن کنید.",
+            "Scan this code once with the phone to pair the devices.");
         WifiQrInstructions.Text = AppLocalization.T(
-            "گوشی و رایانه باید به یک شبکه Wi-Fi وصل باشند. پس از اسکن، فایل را در گوشی انتخاب و ارسال کنید.",
-            "Both devices must use the same Wi-Fi network. After scanning, select files on your phone and send them.");
+            "پس از جفت‌سازی، دریافت خودکار فعال می‌ماند و هر دو دستگاه می‌توانند بدون انتخاب حالت ارسال/دریافت فایل بفرستند.",
+            "After pairing, receiving stays automatic and either device can send files without switching send/receive modes.");
         WifiQrAddress.Text = AppLocalization.T("نشانی رایانه: ", "Computer address: ") + address;
         WifiQrPanel.Visibility = Visibility.Visible;
     }
-
     private static IPAddress GetPreferredLocalIpv4Address()
     {
         var candidates = new List<(IPAddress Address, bool HasGateway, int TypePriority)>();
@@ -895,70 +906,42 @@ public partial class MainWindow : Window
             "No active Wi-Fi or Ethernet IPv4 address was found. Connect the computer to the same Wi-Fi network as the phone.");
     }
 
-    private async Task ReceiveWifiAsync()
+    private async Task EnsureWifiServicesStartedAsync()
     {
-        if (_wifiListener is not null)
-        {
-            StopWifiReceiving();
-            WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi متوقف شد.", "Wi-Fi receiving stopped.");
-            return;
-        }
-
+        if (_wifiListener is not null) return;
         try
         {
+            if (_preferences.WifiDeviceId.Length != 32)
+                _preferences.WifiDeviceId = Guid.NewGuid().ToString("N");
+            _preferences.Save();
+
             var listener = new TcpListener(IPAddress.Any, WifiTransport.TcpPort);
             listener.Start();
             _wifiListener = listener;
             _wifiCancellation = new CancellationTokenSource();
+            _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
             _wifiDiscoveryServer = new UdpClient(
                 new IPEndPoint(IPAddress.Any, WifiTransport.DiscoveryPort));
             var token = _wifiCancellation.Token;
             var discoveryServer = _wifiDiscoveryServer;
-            _ = WifiTransport.RespondToDiscoveryAsync(
-                discoveryServer, Environment.MachineName, token);
-
-            UpdateReceiveButtonText();
-            string receivingMessage;
-            try
-            {
-                ShowWifiConnectionQr();
-                receivingMessage = AppLocalization.T(
-                    "دریافت Wi-Fi فعال است؛ کد QR را با گوشی اسکن کنید.",
-                    "Wi-Fi receiving is active. Scan the QR code with your phone.");
-            }
-            catch (Exception qrError)
-            {
-                WifiQrPanel.Visibility = Visibility.Collapsed;
-                receivingMessage = AppLocalization.T(
-                    "دریافت فعال است، اما ساخت QR ممکن نشد: ",
-                    "Receiving is active, but the QR code could not be created: ") + qrError.Message;
-            }
-            WifiStatusText.Text = receivingMessage;
-            StatusText.Text = AppLocalization.T("در انتظار اتصال Wi-Fi…", "Waiting for a Wi-Fi connection…");
+            _wifiDiscoveryTask = WifiTransport.RespondToDiscoveryAsync(
+                discoveryServer, Environment.MachineName, _preferences.WifiDeviceId, token);
+            ShowWifiConnectionQr();
+            WifiStatusText.Text = AppLocalization.T(
+                "Wi-Fi آماده است؛ جفت‌سازی با QR انجام می‌شود و دریافت خودکار فعال است.",
+                "Wi-Fi is ready. Pair with the QR code; automatic receiving is active.");
+            StatusText.Text = AppLocalization.T("در انتظار دستگاه جفت‌شده…", "Waiting for a paired device…");
             TransferProgress.Value = 0;
-            await ReceiveWifiLoopAsync(listener, token);
-        }
-        catch (OperationCanceledException) when (_wifiCancellation?.IsCancellationRequested == true)
-        {
-            WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi متوقف شد.", "Wi-Fi receiving stopped.");
+            _wifiAcceptTask = ReceiveWifiLoopAsync(listener, token);
+            await DiscoverPairedWifiPeersAsync();
         }
         catch (Exception error)
         {
-            if (_wifiCancellation?.IsCancellationRequested == true)
-                WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi متوقف شد.", "Wi-Fi receiving stopped.");
-            else
-            {
-                WifiStatusText.Text = AppLocalization.T("شروع دریافت Wi-Fi ناموفق بود: ", "Could not start Wi-Fi receiving: ") + error.Message;
-                MessageBox.Show(this, error.Message, AppLocalization.T("دریافت Wi-Fi", "Wi-Fi receiving"),
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        }
-        finally
-        {
+            if (_wifiCancellation?.IsCancellationRequested == true) return;
+            WifiStatusText.Text = AppLocalization.T("راه‌اندازی Wi-Fi ناموفق بود: ", "Could not start Wi-Fi: ") + error.Message;
             StopWifiReceiving();
         }
     }
-
     private async Task ReceiveWifiLoopAsync(TcpListener listener, CancellationToken token)
     {
         var progress = new ProgressUpdateThrottle(
@@ -988,20 +971,45 @@ public partial class MainWindow : Window
                     client.ReceiveTimeout = 120_000;
                     client.SendTimeout = 120_000;
                     using var networkStream = client.GetStream();
+                    var identity = WifiTransport.ReadPeerIdentity(networkStream);
+                    var storedSecret = WifiPairingStore.GetSecret(identity.DeviceId);
+                    var isPaired = storedSecret is not null;
+                    var pairingSecret = storedSecret ?? _wifiInvitationSecret?.ToArray()
+                        ?? throw new CryptographicException("این دستگاه جفت نشده است و کد دعوت فعالی وجود ندارد.");
                     using var secureSession = await Task.Run(
-                        () => SecureWifiSession.Establish(networkStream, initiator: false), token);
+                        () => SecureWifiSession.Establish(
+                            networkStream, initiator: false, pairingSecret: pairingSecret), token);
+                    var command = secureSession.Stream.ReadByte();
+                    if (command == WifiTransport.PairCommand)
+                    {
+                        WifiPairingStore.SavePeer(
+                            identity.DeviceId, identity.Name, client.Client.RemoteEndPoint?.ToString() ?? "", pairingSecret);
+                        secureSession.Stream.WriteByte(WifiTransport.PairAcceptedCommand);
+                        secureSession.Stream.Flush();
+                        if (!isPaired)
+                        {
+                            _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
+                            ShowWifiConnectionQr();
+                        }
+                        WifiStatusText.Text = AppLocalization.T("دستگاه با موفقیت جفت شد: ", "Device paired successfully: ") + identity.Name;
+                        _ = DiscoverPairedWifiPeersAsync();
+                        continue;
+                    }
+                    if (!isPaired || command != WifiTransport.TransferCommand)
+                        throw new CryptographicException("درخواست انتقال از یک دستگاه جفت‌شده معتبر نیست.");
+
                     var approval = MessageBox.Show(
                         this,
-                        remote + AppLocalization.T(
-                            " درخواست ارسال فایل دارد. کد زیر را با کد نمایش‌داده‌شده در دستگاه فرستنده مقایسه کنید. فقط در صورت یکسان بودن دقیق هر هشت رقم، دریافت را تأیید کنید.\\n\\nکد امنیتی: ",
-                            " wants to send a file. Compare this code with the one displayed on the sender. Accept only if all eight digits match exactly.\\n\\nVerification code: ") +
-                        secureSession.VerificationCode,
-                        AppLocalization.T("درخواست امن دریافت Wi-Fi", "Secure incoming Wi-Fi transfer"),
+                        AppLocalization.T(
+                            "دستگاه جفت‌شده «", "Paired device «") + identity.Name +
+                        AppLocalization.T("» درخواست ارسال فایل دارد. دریافت را تأیید می‌کنید؟",
+                            "» wants to send files. Do you want to accept the transfer?"),
+                        AppLocalization.T("درخواست دریافت Wi-Fi", "Incoming Wi-Fi transfer"),
                         MessageBoxButton.YesNo,
                         MessageBoxImage.Question);
                     if (approval != MessageBoxResult.Yes)
                     {
-                        WifiStatusText.Text = AppLocalization.T("درخواست امن دریافت از ", "Secure incoming request from ") + remote + AppLocalization.T(" رد شد.", " was rejected.");
+                        WifiStatusText.Text = AppLocalization.T("درخواست دریافت از ", "Incoming request from ") + identity.Name + AppLocalization.T(" رد شد.", " was rejected.");
                         continue;
                     }
 
@@ -1036,6 +1044,9 @@ public partial class MainWindow : Window
         _wifiListener = null;
         try { _wifiDiscoveryServer?.Dispose(); } catch { }
         _wifiDiscoveryServer = null;
+        _wifiInvitationSecret = null;
+        _wifiAcceptTask = null;
+        _wifiDiscoveryTask = null;
         if (IsLoaded && WifiQrPanel is not null)
         {
             WifiQrPanel.Visibility = Visibility.Collapsed;
@@ -1043,7 +1054,7 @@ public partial class MainWindow : Window
         }
         UpdateReceiveButtonText();
         if (IsLoaded && WifiStatusText is not null)
-            WifiStatusText.Text = AppLocalization.T("دریافت Wi-Fi آماده شروع است.", "Wi-Fi receiving is ready to start.");
+            WifiStatusText.Text = AppLocalization.T("دریافت خودکار Wi-Fi خاموش است.", "Automatic Wi-Fi receiving is stopped.");
     }
 
     private void UpdateReceiveButtonText()

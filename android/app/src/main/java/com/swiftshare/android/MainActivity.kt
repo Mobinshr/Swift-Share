@@ -612,7 +612,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         showQrScanner = false
-        wifiStatus = "در حال جفت‌سازی امن با \"\${peer.name}\"…"
+        wifiStatus = "در حال جفت‌سازی امن با \"${peer.name}\"…"
         lifecycleScope.launch {
             try {
                 val localId = WifiPairingStore.localDeviceId(this@MainActivity)
@@ -637,7 +637,7 @@ class MainActivity : ComponentActivity() {
                 wifiPeers.removeAll { it.deviceId == peer.deviceId }
                 wifiPeers.add(0, peer)
                 selectedWifiHost = peer.host
-                wifiStatus = "اتصال با \"\${peer.name}\" جفت شد؛ از این به بعد هر دو دستگاه می‌توانند فایل بفرستند."
+                wifiStatus = "اتصال با \"${peer.name}\" جفت شد؛ از این به بعد هر دو دستگاه می‌توانند فایل بفرستند."
                 if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
                     val queued = pendingWifiUris
                     sendWifiFiles(queued)

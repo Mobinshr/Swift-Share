@@ -13,8 +13,9 @@ internal sealed record WifiTrustedPeer(
 /// <summary>Persists per-user Wi-Fi trust records with Windows DPAPI protection.</summary>
 internal static class WifiPairingStore
 {
-    private sealed class StoreDocument
+    internal sealed class StoreDocument
     {
+        public StoreDocument() { }
         public List<WifiTrustedPeer> Peers { get; set; } = new();
     }
 

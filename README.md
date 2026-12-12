@@ -27,9 +27,13 @@ The apps discover receivers with UDP broadcast on port **43820** and transfer fi
 
 On Windows, allow Swift Share through Windows Defender Firewall on **Private networks** when prompted. Guest networks, client/AP isolation, VPN routing, or firewall rules may prevent discovery or connection. If automatic discovery does not work, first check that both devices are on the same local network and that ports 43820/UDP and 43821/TCP are not blocked.
 
-### Wi-Fi security note
+### Wi-Fi security
 
-Wi-Fi transfer currently uses the local network's TCP connection; the file stream is **not end-to-end encrypted by Swift Share**. Incoming requests require user approval and file integrity is checked with SHA-256, but SHA-256 does not provide confidentiality or authenticate the sender. Use Wi-Fi transfer only on a trusted private network. Do not send sensitive files over public or untrusted Wi-Fi. Bluetooth Classic continues to use authenticated/encrypted Bluetooth connections.
+Wi-Fi transfers establish a fresh encrypted session before any filename or file data is sent. The peers exchange ephemeral P-256 ECDH keys, derive directional AES-256-GCM keys with HKDF-SHA-256, and protect the transfer with authenticated encryption records.
+
+**Compare the eight-digit verification code shown on both devices for every file connection.** The sender must confirm the code, and the receiver must approve the request. Continue only when all eight digits match exactly; otherwise cancel on both devices. This manual comparison authenticates the ephemeral session against an active network intermediary. The app fails closed when the secure handshake is missing or invalid; it never falls back to the old plaintext Wi-Fi stream.
+
+The current design verifies each connection interactively and does not yet remember permanent Wi-Fi device identities, so the code must be compared for every file in a multi-file queue. Do not treat a connection as authenticated when the code has not been compared. Bluetooth Classic continues to use the operating system's authenticated and encrypted Bluetooth link.
 
 ## Bluetooth transfer
 
@@ -42,7 +46,7 @@ Bluetooth uses Classic RFCOMM (not Bluetooth LE). Android only accepts paired Bl
 
 ## Transfer integrity and reliability
 
-- The shared version-2 file frame includes the filename, file size, SHA-256 digest, and payload.
+- The shared version-2 file frame includes the filename, file size, SHA-256 digest, and payload. Wi-Fi carries this frame inside the authenticated AES-256-GCM session; Bluetooth continues to use its encrypted RFCOMM connection.
 - Sender and receiver validate the complete payload; the receiver only finalizes the file after the digest matches.
 - Partial files are removed after interruption or integrity failure.
 - Filenames are sanitized; sender-provided paths are never used as destination paths.

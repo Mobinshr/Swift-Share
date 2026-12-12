@@ -14,8 +14,8 @@ internal static class WifiTransport
 {
     internal const int TcpPort = 43821;
     internal const int DiscoveryPort = 43820;
-    private const string Request = "SWIFT-SHARE-DISCOVER/1";
-    private const string ResponsePrefix = "SWIFT-SHARE-DEVICE/1";
+    private const string Request = "SWIFT-SHARE-DISCOVER/3";
+    private const string ResponsePrefix = "SWIFT-SHARE-DEVICE/3";
 
     internal static byte[] CreateDiscoveryResponse(string deviceName)
     {

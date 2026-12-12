@@ -19,8 +19,8 @@ internal data class WifiPeer(
 internal object WifiTransport {
     const val TCP_PORT = 43821
     const val DISCOVERY_PORT = 43820
-    private const val REQUEST = "SWIFT-SHARE-DISCOVER/1"
-    private const val RESPONSE_PREFIX = "SWIFT-SHARE-DEVICE/1"
+    private const val REQUEST = "SWIFT-SHARE-DISCOVER/3"
+    private const val RESPONSE_PREFIX = "SWIFT-SHARE-DEVICE/3"
 
     fun isDiscoveryRequest(bytes: ByteArray, length: Int): Boolean =
         String(bytes, 0, length, StandardCharsets.UTF_8) == REQUEST

@@ -1840,7 +1840,7 @@ private fun SecurityHint() {
         Icon(Icons.Rounded.Info, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.size(8.dp))
         Text(
-            "برای انتقال Wi-Fi از شبکهٔ خصوصی و مورد اعتماد استفاده کنید. درخواست‌های ورودی پیش از دریافت نیاز به تأیید دارند.",
+            "Wi-Fi با TLS 1.2 رمزنگاری و هویت هر دو دستگاه بررسی می‌شود. در جفت‌سازی اول، کد ۸ رقمی را روی هر دو صفحه مقایسه کن. کشف UDP حضور برنامه را در شبکه آشکار می‌کند.",
             color = SharePalette.Muted,
             style = MaterialTheme.typography.bodySmall
         )

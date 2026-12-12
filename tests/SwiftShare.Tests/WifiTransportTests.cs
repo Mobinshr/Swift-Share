@@ -28,13 +28,13 @@ public sealed class WifiTransportTests
     public void DiscoveryResponseUsesTheSharedBase64UrlWireFormat()
     {
         var response = WifiTransport.CreateDiscoveryResponse("PC");
-        Assert.Equal("SWIFT-SHARE-DEVICE/1|43821|UEM", Encoding.UTF8.GetString(response));
+        Assert.Equal("SWIFT-SHARE-DEVICE/3|43821|UEM", Encoding.UTF8.GetString(response));
     }
 
     [Fact]
     public void DiscoveryRequestMustMatchExactly()
     {
-        var request = Encoding.UTF8.GetBytes("SWIFT-SHARE-DISCOVER/1");
+        var request = Encoding.UTF8.GetBytes("SWIFT-SHARE-DISCOVER/3");
         Assert.True(WifiTransport.IsDiscoveryRequest(request, request.Length));
 
         var extended = Encoding.UTF8.GetBytes("SWIFT-SHARE-DISCOVER/1-extra");
@@ -98,6 +98,14 @@ public sealed class WifiTransportTests
             DateTimeOffset.UtcNow.AddDays(2));
 
         Assert.False(WifiSecurity.IsValidIdentityCertificate(certificate));
+    }
+
+
+    [Fact]
+    public void ProtocolTwoDiscoveryRequestIsNotAcceptedByVersionThree()
+    {
+        var oldRequest = Encoding.UTF8.GetBytes("SWIFT-SHARE-DISCOVER/2");
+        Assert.False(WifiTransport.IsDiscoveryRequest(oldRequest, oldRequest.Length));
     }
 
 

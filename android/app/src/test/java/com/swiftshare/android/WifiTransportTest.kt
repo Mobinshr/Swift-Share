@@ -20,12 +20,12 @@ class WifiTransportTest {
     @Test
     fun discoveryResponseUsesSharedBase64UrlWireFormat() {
         val response = WifiTransport.createDiscoveryResponse("PC")
-        assertEquals("SWIFT-SHARE-DEVICE/1|43821|UEM", String(response))
+        assertEquals("SWIFT-SHARE-DEVICE/3|43821|UEM", String(response))
     }
 
     @Test
     fun discoveryRequestIsMatchedExactly() {
-        val request = "SWIFT-SHARE-DISCOVER/1".toByteArray()
+        val request = "SWIFT-SHARE-DISCOVER/3".toByteArray()
         assertTrue(WifiTransport.isDiscoveryRequest(request, request.size))
         assertFalse(WifiTransport.isDiscoveryRequest("SWIFT-SHARE-DISCOVER/1-extra".toByteArray(), "SWIFT-SHARE-DISCOVER/1-extra".length))
     }
@@ -45,6 +45,13 @@ class WifiTransportTest {
             WifiSecurity.createPairingCode(first, second),
             WifiSecurity.createPairingCode(second, first)
         )
+    }
+
+
+    @Test
+    fun protocolTwoDiscoveryRequestIsNotAcceptedByVersionThree() {
+        val oldRequest = "SWIFT-SHARE-DISCOVER/2".toByteArray()
+        assertFalse(WifiTransport.isDiscoveryRequest(oldRequest, oldRequest.size))
     }
 
 

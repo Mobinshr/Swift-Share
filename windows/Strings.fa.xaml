@@ -33,7 +33,7 @@
     <sys:String x:Key="StartWifiReceive">شروع دریافت Wi-Fi</sys:String>
     <sys:String x:Key="TransferStatus">وضعیت انتقال</sys:String>
     <sys:String x:Key="SelectDeviceHint">یک دستگاه را انتخاب کنید یا دریافت را فعال کنید.</sys:String>
-    <sys:String x:Key="UpdateProgram">به‌روزرسانی برنامه</sys:String>
+    
     <sys:String x:Key="CheckUpdates">بررسی به‌روزرسانی</sys:String>
     <sys:String x:Key="UpdateProgram">به‌روزرسانی</sys:String>
     <sys:String x:Key="NearbyDevicesTitle">دستگاه‌های حاضر در اطراف</sys:String>

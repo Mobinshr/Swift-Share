@@ -11,6 +11,8 @@ internal sealed class AppPreferences
     internal DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;
     internal bool UpdateAvailable { get; set; }
     internal string SaveFolder { get; set; } = DefaultSaveFolder;
+    internal string WifiDeviceId { get; set; } = Guid.NewGuid().ToString("D");
+    internal Dictionary<string, string> TrustedWifiPeers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     internal static string DefaultSaveFolder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -32,6 +34,11 @@ internal sealed class AppPreferences
             value.Language = value.Language == "en" ? "en" : "fa";
             if (string.IsNullOrWhiteSpace(value.SaveFolder))
                 value.SaveFolder = DefaultSaveFolder;
+            if (!Guid.TryParse(value.WifiDeviceId, out var wifiDeviceId))
+                value.WifiDeviceId = Guid.NewGuid().ToString("D");
+            else
+                value.WifiDeviceId = wifiDeviceId.ToString("D");
+            value.TrustedWifiPeers ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             return value;
         }
         catch

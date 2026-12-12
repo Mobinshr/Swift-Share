@@ -10,6 +10,32 @@ import java.util.concurrent.TimeUnit
 
 class WifiSecureSessionTest {
     @Test
+    fun rejectsLegacyPlaintextPeerWithoutFallback() {
+        val listener = ServerSocket(0)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val serverFuture = executor.submit {
+                listener.accept().use { accepted ->
+                    accepted.getOutputStream().apply {
+                        write(byteArrayOf(83, 87, 70, 84)) // Legacy SWFT file-frame magic.
+                        flush()
+                    }
+                }
+            }
+            Socket("127.0.0.1", listener.localPort).use { client ->
+                client.soTimeout = 5_000
+                org.junit.Assert.assertThrows(SecurityException::class.java) {
+                    WifiSecureSession.establish(client, initiator = true)
+                }
+            }
+            serverFuture.get(5, TimeUnit.SECONDS)
+        } finally {
+            listener.close()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun peersDeriveTheSameCodeAndExchangeEncryptedRecordsInBothDirections() {
         val listener = ServerSocket(0)
         val executor = Executors.newSingleThreadExecutor()

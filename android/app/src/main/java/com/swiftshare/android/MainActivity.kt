@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
@@ -1516,9 +1517,7 @@ private fun MainScreen(
             item {
                 SectionHeader(
                     title = "اتصال به رایانه",
-                    subtitle = "هر دو دستگاه باید به یک شبکهٔ محلی وصل باشند.",
-                    action = "جست‌وجو",
-                    onAction = onDiscoverWifi
+                    subtitle = "کد QR ویندوز را اسکن کنید یا از جست‌وجوی دستی استفاده کنید."
                 )
             }
             if (wifiDevices.isEmpty()) {

@@ -29,9 +29,9 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * An ephemeral P-256 ECDH session for Wi-Fi transfers.
  *
- * The eight-digit verification string is derived from the shared secret. Both
- * users must compare it on their screens before either side proceeds. The
- * file protocol is then carried only inside AES-256-GCM records.
+ * Initial unpaired handshakes expose an eight-digit verification string. Once
+ * QR pairing stores a secret, HMAC authenticates both peers and AES-256-GCM
+ * record keys are derived without repeating the verification-code prompt.
  */
 internal class WifiSecureSession private constructor(
     val input: InputStream,

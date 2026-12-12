@@ -622,9 +622,15 @@ class MainActivity : ComponentActivity() {
             return
         }
         showQrScanner = false
-        wifiStatus = "در حال جفت‌سازی امن با \"${peer.name}\"…"
+        wifiStatus = "در حال جفت‌سازی امن با \"\${peer.name}\"…"
         lifecycleScope.launch {
             try {
+                val existingPeer = withContext(Dispatchers.IO) {
+                    WifiPairingStore.find(this@MainActivity, peer.deviceId)
+                }
+                val pairingKey = existingPeer?.pairingSecret ?: peer.pairingSecret
+                    ?: throw SecurityException("کلید جفت‌سازی موجود نیست.")
+                val pairedPeer = peer.copy(pairingSecret = pairingKey)
                 val localId = WifiPairingStore.localDeviceId(this@MainActivity)
                 val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                 withContext(Dispatchers.IO) {
@@ -633,7 +639,7 @@ class MainActivity : ComponentActivity() {
                         socket.soTimeout = 20_000
                         WifiTransport.writePeerIdentity(socket.getOutputStream(), localId, localName)
                         WifiSecureSession.establish(
-                            socket, initiator = true, pairingSecret = peer.pairingSecret
+                            socket, initiator = true, pairingSecret = pairingKey
                         ).use { session ->
                             session.output.write(WifiTransport.COMMAND_PAIR)
                             session.output.flush()
@@ -643,11 +649,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                WifiPairingStore.save(this@MainActivity, peer)
-                wifiPeers.removeAll { it.deviceId == peer.deviceId }
-                wifiPeers.add(0, peer)
-                selectedWifiHost = peer.host
-                wifiStatus = "اتصال با \"${peer.name}\" جفت شد؛ از این به بعد هر دو دستگاه می‌توانند فایل بفرستند."
+                WifiPairingStore.save(this@MainActivity, pairedPeer)
+                wifiPeers.removeAll { it.deviceId == pairedPeer.deviceId }
+                wifiPeers.add(0, pairedPeer)
+                selectedWifiHost = pairedPeer.host
+                wifiStatus = "اتصال با \"\${pairedPeer.name}\" جفت شد؛ از این به بعد هر دو دستگاه می‌توانند فایل بفرستند."
                 if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
                     val queued = pendingWifiUris
                     sendWifiFiles(queued)
@@ -657,6 +663,7 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
     private fun selectWifiPeer(host: String) {
         selectedWifiHost = host
         if (pendingWifiUris.isNotEmpty() && !sendInProgress) {

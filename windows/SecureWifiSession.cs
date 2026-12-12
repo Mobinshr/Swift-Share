@@ -12,7 +12,8 @@ namespace SwiftShare;
 
 /// <summary>
 /// Ephemeral P-256 ECDH plus AES-256-GCM record protection for Wi-Fi.
-/// Both users must compare the eight-digit verification code before approving.
+/// First-time unpaired sessions expose a verification code; stored pairing keys
+/// authenticate subsequent sessions without repeating the code prompt.
 /// </summary>
 internal sealed class SecureWifiSession : IDisposable
 {

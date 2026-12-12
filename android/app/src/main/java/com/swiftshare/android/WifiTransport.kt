@@ -31,6 +31,31 @@ internal object WifiTransport {
         return "$RESPONSE_PREFIX|$TCP_PORT|$safeName".toByteArray(StandardCharsets.UTF_8)
     }
 
+    fun parseConnectionInvitation(payload: String): WifiPeer? {
+        val fields = payload.trim().split('|')
+        if (fields.size != 4 || fields[0] != "SWIFT-SHARE-CONNECT/1") return null
+        val port = fields[1].toIntOrNull()?.takeIf { it == TCP_PORT } ?: return null
+        val host = fields[3].trim()
+        if (!isUsableIpv4Address(host)) return null
+        return try {
+            val name = String(Base64.getUrlDecoder().decode(fields[2]), StandardCharsets.UTF_8)
+                .take(80).ifBlank { "Swift Share" }
+            WifiPeer(name, host, port)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    private fun isUsableIpv4Address(value: String): Boolean {
+        val octets = value.split('.')
+        if (octets.size != 4) return false
+        val numbers = octets.map { part ->
+            if (part.isEmpty() || (part.length > 1 && part.startsWith('0'))) return false
+            part.toIntOrNull()?.takeIf { it in 0..255 } ?: return false
+        }
+        return numbers[0] != 0 && numbers[0] != 127 && numbers[0] < 224
+    }
+
     fun parseResponse(bytes: ByteArray, length: Int, host: String): WifiPeer? {
         val fields = String(bytes, 0, length, StandardCharsets.UTF_8).split('|')
         if (fields.size != 3 || fields[0] != RESPONSE_PREFIX) return null

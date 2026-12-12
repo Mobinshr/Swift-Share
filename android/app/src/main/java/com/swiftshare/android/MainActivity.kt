@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
@@ -194,7 +195,9 @@ class MainActivity : ComponentActivity() {
     private var selectedWifiHost by mutableStateOf("")
     private var wifiStatus by mutableStateOf("هم‌اکنون دستگاهی جست‌وجو نشده است.")
     private var wifiReceiving by mutableStateOf(false)
+    private var showQrScanner by mutableStateOf(false)
     private var pendingWifiSend = false
+    private var pendingWifiUris: List<Uri> = emptyList()
     private var preferredTransport by mutableStateOf("wifi")
     private var language by mutableStateOf("fa")
     private var showSettings by mutableStateOf(false)
@@ -237,12 +240,26 @@ class MainActivity : ComponentActivity() {
             if (granted) beginBluetoothDiscovery()
             else status = "برای جست‌وجوی دستگاه‌های اطراف، مجوز اسکن بلوتوث لازم است."
         }
+    private val qrPermissionRequest =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) showQrScanner = true
+            else wifiStatus = "برای اسکن کد QR، مجوز دوربین لازم است."
+        }
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             val useWifi = pendingWifiSend
             pendingWifiSend = false
             if (uris.isNotEmpty()) {
-                if (useWifi) sendWifiFiles(uris) else sendBluetoothFiles(uris)
+                if (useWifi) {
+                    if (selectedWifiHost.isBlank()) {
+                        pendingWifiUris = uris
+                        wifiStatus = "${uris.size} فایل انتخاب شد؛ حالا کد QR ویندوز را اسکن یا یک دستگاه را جست‌وجو و انتخاب کنید."
+                    } else {
+                        sendWifiFiles(uris)
+                    }
+                } else {
+                    sendBluetoothFiles(uris)
+                }
             }
         }
 
@@ -317,9 +334,10 @@ class MainActivity : ComponentActivity() {
                                 if (preferredTransport == "wifi") toggleWifiReceiving() else toggleReceiving()
                             },
                             onDiscoverWifi = { discoverWifiPeers() },
-                            onSelectWifi = { selectedWifiHost = it },
+                            onSelectWifi = { selectWifiPeer(it) },
                             onSendWifi = { chooseWifiFile() },
                             onWifiReceive = { toggleWifiReceiving() },
+                            onScanWifiQr = { requestWifiQrScan() },
                             onOpenSettings = { showSettings = true },
                             onAcceptIncoming = { answerIncoming(true) },
                             onRejectIncoming = { answerIncoming(false) },
@@ -335,6 +353,12 @@ class MainActivity : ComponentActivity() {
                             status = updateStatus,
                             onDownload = { downloadAndInstallUpdate() },
                             onDismiss = { if (!updateBusy) showUpdateDialog = false }
+                        )
+                    }
+                    if (showQrScanner) {
+                        WifiQrScannerDialog(
+                            onQrDetected = { handleWifiQrInvitation(it) },
+                            onDismiss = { showQrScanner = false }
                         )
                     }
                     updateFeedback?.let { message ->
@@ -561,12 +585,42 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun chooseWifiFile() {
-        if (selectedWifiHost.isBlank()) {
-            wifiStatus = "ابتدا یک دستگاه Wi-Fi را انتخاب کنید."
-            return
-        }
         pendingWifiSend = true
         filePicker.launch(arrayOf("*/*"))
+    }
+
+    private fun requestWifiQrScan() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            showQrScanner = true
+        } else {
+            qrPermissionRequest.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun handleWifiQrInvitation(payload: String) {
+        val peer = WifiTransport.parseConnectionInvitation(payload)
+        if (peer == null) {
+            wifiStatus = "کد QR معتبر Swift Share نیست؛ کد نمایش‌داده‌شده در نسخه ویندوز را اسکن کنید."
+            showQrScanner = false
+            return
+        }
+        wifiPeers.removeAll { it.host == peer.host }
+        wifiPeers.add(0, peer)
+        selectedWifiHost = peer.host
+        showQrScanner = false
+        wifiStatus = "رایانه \"${peer.name}\" از طریق QR انتخاب شد؛ اتصال هنگام ارسال برقرار می‌شود."
+        if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
+            val queued = pendingWifiUris
+            sendWifiFiles(queued)
+        }
+    }
+
+    private fun selectWifiPeer(host: String) {
+        selectedWifiHost = host
+        if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
+            val queued = pendingWifiUris
+            sendWifiFiles(queued)
+        }
     }
 
     private fun savePreferredTransport(value: String) {
@@ -604,23 +658,30 @@ class MainActivity : ComponentActivity() {
     private fun sendWifiFiles(uris: List<Uri>) {
         if (sendInProgress || uris.isEmpty()) return
         val target = wifiPeers.firstOrNull { it.host == selectedWifiHost } ?: run {
-            wifiStatus = "دستگاه انتخاب‌شده دیگر در دسترس نیست؛ دوباره جست‌وجو کنید."
+            pendingWifiUris = uris
+            wifiStatus = "فایل‌ها انتخاب شدند؛ برای ارسال، ابتدا رایانه را با QR متصل یا در شبکه انتخاب کنید."
             return
         }
+        pendingWifiUris = uris
         sendJob = lifecycleScope.launch {
             sendInProgress = true
             var completed = 0
+            var allSucceeded = true
             try {
                 for ((index, uri) in uris.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     wifiStatus = "در حال ارسال فایل ${index + 1} از ${uris.size} به ${target.name}…"
-                    if (!sendWifiFileOnce(uri, target, index + 1, uris.size)) return@launch
+                    if (!sendWifiFileOnce(uri, target, index + 1, uris.size)) {
+                        allSucceeded = false
+                        break
+                    }
                     completed++
                 }
                 if (completed > 1) {
                     wifiStatus = "${completed} فایل از طریق Wi-Fi ارسال و در مقصد تأیید شد."
                     history = "ارسال Wi-Fi به ${target.name}: ${completed} فایل"
                 }
+                if (allSucceeded && completed == uris.size) pendingWifiUris = emptyList()
             } catch (cancelled: CancellationException) {
                 wifiStatus = "ارسال لغو شد؛ ممکن است فایل جاری درست پیش از لغو در مقصد کامل شده باشد."
                 throw cancelled
@@ -1394,6 +1455,7 @@ private fun MainScreen(
     onSelectWifi: (String) -> Unit,
     onSendWifi: () -> Unit,
     onWifiReceive: () -> Unit,
+    onScanWifiQr: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val wifiMode = preferredTransport == "wifi"
@@ -1402,7 +1464,7 @@ private fun MainScreen(
     val bluetoothTargetIsPaired =
         devices.any { it.address == selectedAddress && it.isPaired } ||
             pairedHistory.any { it.address == selectedAddress && it.isPaired }
-    val canSend = if (wifiMode) selectedWifiHost.isNotBlank() else bluetoothTargetIsPaired
+    val canSend = if (wifiMode) true else bluetoothTargetIsPaired
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1438,12 +1500,39 @@ private fun MainScreen(
         }
         if (wifiMode) {
             item {
-                SectionHeader(
-                    title = "دستگاه‌های شبکه",
-                    subtitle = "هر دو دستگاه باید به یک شبکهٔ محلی وصل باشند.",
-                    action = "جست‌وجو",
-                    onAction = onDiscoverWifi
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        modifier = Modifier.weight(1f),
+                        onClick = onScanWifiQr
+                    ) {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null)
+                        Spacer(Modifier.size(8.dp))
+                        MaterialText("اسکن QR ویندوز")
+                    }
+                    TextButton(
+                        modifier = Modifier.weight(1f),
+                        onClick = onDiscoverWifi
+                    ) { MaterialText("جست‌وجوی دستی") }
+                }
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    MaterialText(
+                        "اتصال به رایانه",
+                        color = SharePalette.Text,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    MaterialText(
+                        "کد QR ویندوز را اسکن کنید یا از جست‌وجوی دستی استفاده کنید.",
+                        color = SharePalette.Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
             if (wifiDevices.isEmpty()) {
                 item {

@@ -27,6 +27,21 @@ internal static class WifiTransport
     internal static bool IsDiscoveryRequest(byte[] bytes, int length) =>
         Encoding.UTF8.GetString(bytes, 0, length) == Request;
 
+    internal static string CreateConnectionInvitation(string deviceName, IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
+            IPAddress.IsLoopback(address) || address.GetAddressBytes()[0] is 0 or 127 or >= 224)
+            throw new ArgumentException("A usable local IPv4 address is required.", nameof(address));
+
+        var safeName = string.IsNullOrWhiteSpace(deviceName)
+            ? "Swift Share"
+            : deviceName[..Math.Min(deviceName.Length, 80)];
+        var encodedName = Convert.ToBase64String(Encoding.UTF8.GetBytes(safeName))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return $"SWIFT-SHARE-CONNECT/1|{TcpPort}|{encodedName}|{address}";
+    }
+
     internal static bool TryParseResponse(
         byte[] bytes, int length, IPAddress address, out WifiPeer? peer)
     {

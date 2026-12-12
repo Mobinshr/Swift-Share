@@ -30,6 +30,26 @@ public sealed class WifiTransportTests
     }
 
     [Fact]
+    public void ConnectionInvitationUsesTheSharedQrWireFormat()
+    {
+        var payload = WifiTransport.CreateConnectionInvitation(
+            "Swift Share", IPAddress.Parse("192.168.1.25"));
+
+        Assert.Equal(
+            "SWIFT-SHARE-CONNECT/1|43821|U3dpZnQgU2hhcmU|192.168.1.25",
+            payload);
+    }
+
+    [Fact]
+    public void ConnectionInvitationRejectsNonRoutableAddresses()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            WifiTransport.CreateConnectionInvitation("PC", IPAddress.Loopback));
+        Assert.Throws<ArgumentException>(() =>
+            WifiTransport.CreateConnectionInvitation("PC", IPAddress.Any));
+    }
+
+    [Fact]
     public void DiscoveryRequestMustMatchExactly()
     {
         var request = Encoding.UTF8.GetBytes("SWIFT-SHARE-DISCOVER/1");

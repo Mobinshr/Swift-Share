@@ -206,6 +206,8 @@ class MainActivity : ComponentActivity() {
     private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
     private var incomingDeviceName by mutableStateOf<String?>(null)
     private var incomingApproval: CompletableDeferred<Boolean>? = null
+    private var pendingWifiPairing by mutableStateOf<SecureWifiPeer?>(null)
+    private var wifiPairingApproval: CompletableDeferred<Boolean>? = null
     private var updateStatus by mutableStateOf("نسخه فعلی: " + BuildConfig.VERSION_NAME)
     private var updateBusy by mutableStateOf(false)
     private var updateRetryAvailable by mutableStateOf(false)
@@ -295,6 +297,9 @@ class MainActivity : ComponentActivity() {
                             progress = progress,
                             sending = sendInProgress,
                             onCancelSend = { cancelSend() },
+                            pairingPeer = pendingWifiPairing,
+                            onApprovePairing = { answerWifiPairing(true) },
+                            onRejectPairing = { answerWifiPairing(false) },
                             receiving = receiving,
                             history = history,
                             incomingDeviceName = incomingDeviceName,
@@ -638,18 +643,23 @@ class MainActivity : ComponentActivity() {
         progress = 0f
         wifiStatus = "در حال آماده‌سازی فایل ${queueIndex} از ${queueSize}…"
         var prepared: PreparedTransferFile? = null
+        var secure: SecureWifiSession? = null
         var socket: Socket? = null
         try {
             val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
             prepared = preparedFile
-            wifiStatus = "در حال اتصال به ${target.host} برای فایل ${queueIndex} از ${queueSize}…"
-            val connected = Socket()
-            socket = connected
-            activeWifiSendSocket = connected
+            wifiStatus = "در حال ایجاد کانال رمزنگاری‌شده با ${target.name}…"
+            val session = WifiSecurity.connect(
+                this,
+                target.host,
+                target.port,
+                onSocketReady = { activeWifiSendSocket = it }
+            ) { peer -> confirmWifiPairing(peer) }
+            secure = session
+            socket = session.socket
+            activeWifiSendSocket = session.socket
             withContext(Dispatchers.IO) {
-                connected.connect(InetSocketAddress(target.host, target.port), 12_000)
-                connected.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
-                val output = DataOutputStream(BufferedOutputStream(connected.getOutputStream()))
+                val output = DataOutputStream(BufferedOutputStream(session.output))
                 TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
                 val digest = MessageDigest.getInstance("SHA-256")
                 FileInputStream(preparedFile.file).use { input ->
@@ -675,27 +685,44 @@ class MainActivity : ComponentActivity() {
                     "فایل موقت هنگام ارسال تغییر کرده است."
                 }
                 output.flush()
-                val acknowledgement = DataInputStream(BufferedInputStream(connected.getInputStream())).readUnsignedByte()
+                val acknowledgement = DataInputStream(BufferedInputStream(session.input)).readUnsignedByte()
                 check(acknowledgement == TransferProtocol.ACK_OK) {
                     "دستگاه مقصد صحت فایل را تأیید نکرد."
                 }
             }
             progress = 1f
-            wifiStatus = "فایل ${queueIndex} از ${queueSize} با Wi-Fi ارسال و در مقصد تأیید شد."
-            history = "ارسال Wi-Fi به ${target.name}: ${preparedFile.name}"
+            wifiStatus = "فایل ${queueIndex} از ${queueSize} روی کانال امن Wi-Fi ارسال و در مقصد تأیید شد."
+            history = "ارسال امن Wi-Fi به ${target.name}: ${preparedFile.name}"
             return true
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            wifiStatus = "ارسال فایل ${queueIndex} ناموفق بود: ${error.message ?: "خطای شبکه"}"
+            wifiStatus = "ارسال امن Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
             return false
         } finally {
-            try { socket?.close() } catch (_: Exception) { }
+            try { secure?.close() } catch (_: Exception) { }
+            try { if (secure == null) socket?.close() } catch (_: Exception) { }
             if (activeWifiSendSocket === socket) activeWifiSendSocket = null
             prepared?.file?.delete()
             if (activePreparedSendFile === prepared?.file) activePreparedSendFile = null
         }
+    }
+
+    private suspend fun confirmWifiPairing(peer: SecureWifiPeer): Boolean = withContext(Dispatchers.Main) {
+        val approval = CompletableDeferred<Boolean>()
+        wifiPairingApproval = approval
+        pendingWifiPairing = peer
+        try {
+            withTimeoutOrNull(60_000L) { approval.await() } ?: false
+        } finally {
+            if (wifiPairingApproval === approval) wifiPairingApproval = null
+            pendingWifiPairing = null
+        }
+    }
+
+    private fun answerWifiPairing(accepted: Boolean) {
+        wifiPairingApproval?.complete(accepted)
     }
 
     private fun cancelSend() {
@@ -717,17 +744,14 @@ class MainActivity : ComponentActivity() {
 
     private fun startWifiReceiving() {
         wifiReceiving = true
-        wifiStatus = "در حال آماده‌سازی دریافت Wi-Fi…"
+        wifiStatus = "در حال آماده‌سازی دریافت امن Wi-Fi…"
         wifiReceiveJob = lifecycleScope.launch {
             var tcp: ServerSocket? = null
             var udp: DatagramSocket? = null
             var discoveryJob: Job? = null
             try {
                 tcp = withContext(Dispatchers.IO) {
-                    ServerSocket().apply {
-                        reuseAddress = true
-                        bind(InetSocketAddress(WifiTransport.TCP_PORT))
-                    }
+                    WifiSecurity.createServerSocket(this@MainActivity, WifiTransport.TCP_PORT)
                 }
                 udp = withContext(Dispatchers.IO) {
                     DatagramSocket(null).apply {
@@ -737,7 +761,7 @@ class MainActivity : ComponentActivity() {
                 }
                 wifiServerSocket = tcp
                 wifiDiscoverySocket = udp
-                wifiStatus = "دریافت Wi-Fi فعال است؛ جست‌وجوی دستگاه‌ها را در رایانه یا گوشی مقابل بزنید."
+                wifiStatus = "دریافت امن Wi-Fi فعال است؛ جست‌وجوی دستگاه‌ها را در رایانه یا گوشی مقابل بزنید."
                 val discoverySocket = requireNotNull(udp)
                 discoveryJob = launch(Dispatchers.IO) {
                     val buffer = ByteArray(1500)
@@ -762,14 +786,21 @@ class MainActivity : ComponentActivity() {
                 val server = requireNotNull(tcp)
                 while (isActive) {
                     val client = withContext(Dispatchers.IO) { server.accept() }
-                    client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
+                    var secure: SecureWifiSession? = null
                     activeWifiSocket = client
                     try {
                         if (incomingApproval != null) {
                             wifiStatus = "یک درخواست دیگر در حال بررسی است؛ اتصال جدید رد شد."
                             continue
                         }
-                        incomingDeviceName = "دستگاه Wi-Fi · ${client.inetAddress.hostAddress}"
+
+                        val session = WifiSecurity.authenticateAccepted(this@MainActivity, client) { peer ->
+                            confirmWifiPairing(peer)
+                        }
+                        secure = session
+                        activeWifiSocket = session.socket
+                        val peerName = "دستگاه جفت‌شده ${session.peer.deviceId.take(8)}"
+                        incomingDeviceName = peerName
                         val approval = CompletableDeferred<Boolean>()
                         incomingApproval = approval
                         val approved = try {
@@ -779,15 +810,20 @@ class MainActivity : ComponentActivity() {
                             incomingDeviceName = null
                         }
                         if (!approved) {
-                            wifiStatus = "درخواست دریافت Wi-Fi رد شد یا منقضی شد."
+                            wifiStatus = "درخواست دریافت امن Wi-Fi رد شد یا منقضی شد."
                             continue
                         }
-                        wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
+                        wifiStatus = "در حال دریافت فایل روی کانال رمزنگاری‌شده و بررسی SHA-256…"
                         withContext(Dispatchers.IO) {
-                            receiveOneFile(client.getInputStream(), client.getOutputStream())
+                            receiveOneFile(session.input, session.output)
                         }
-                        wifiStatus = "فایل از طریق Wi-Fi دریافت و صحت آن تأیید شد."
+                        wifiStatus = "فایل از طریق Wi-Fi امن دریافت و صحت آن تأیید شد."
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        wifiStatus = "اتصال یا دریافت امن Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
                     } finally {
+                        try { secure?.close() } catch (_: Exception) { }
                         activeWifiSocket = null
                         try { client.close() } catch (_: Exception) { }
                     }
@@ -795,7 +831,7 @@ class MainActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (wifiReceiving) wifiStatus = "شروع یا ادامه دریافت Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
+                if (wifiReceiving) wifiStatus = "شروع یا ادامه دریافت امن Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
             } finally {
                 discoveryJob?.cancel()
                 try { udp?.close() } catch (_: Exception) { }
@@ -1302,6 +1338,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        wifiPairingApproval?.complete(false)
         sendJob?.cancel()
         try { activeWifiSocket?.close() } catch (_: Exception) { }
         try { activeWifiSendSocket?.close() } catch (_: Exception) { }
@@ -1324,6 +1361,9 @@ private fun MainScreen(
     progress: Float,
     sending: Boolean,
     onCancelSend: () -> Unit,
+    pairingPeer: SecureWifiPeer?,
+    onApprovePairing: () -> Unit,
+    onRejectPairing: () -> Unit,
     receiving: Boolean,
     history: String,
     incomingDeviceName: String?,
@@ -1473,6 +1513,36 @@ private fun MainScreen(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
             )
         }
+    }
+
+    if (pairingPeer != null) {
+        AlertDialog(
+            onDismissRequest = onRejectPairing,
+            title = { Text("جفت‌سازی امن Wi-Fi") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("برای اولین اتصال، کد امنیتی را روی هر دو دستگاه مقایسه کن.")
+                    Text(
+                        pairingPeer.pairingCode.chunked(4).joinToString(" "),
+                        color = SharePalette.Mint,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text("اگر کدها یکسان نیستند، اتصال را رد کن. تا زمان تأیید دوطرفه هیچ مشخصات یا محتوای فایلی ارسال نمی‌شود.")
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onApprovePairing,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SharePalette.Mint,
+                        contentColor = SharePalette.Background
+                    )
+                ) { Text("کد یکسان است؛ تأیید") }
+            },
+            dismissButton = { TextButton(onClick = onRejectPairing) { Text("رد اتصال") } }
+        )
     }
 
     if (incomingDeviceName != null) {

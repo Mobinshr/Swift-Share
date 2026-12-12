@@ -334,16 +334,6 @@ internal static class UpdateManager
             actualHash = await SHA256.HashDataAsync(verifyStream, token);
         }
 
-        byte[] expectedHash;
-        try
-        {
-            expectedHash = Convert.FromHexString(expectedSha256);
-        }
-        catch (FormatException error)
-        {
-            throw new InvalidDataException("The expected SHA-256 value is invalid.", error);
-        }
-
         FinalizeVerifiedDownloadFromHash(
             partialPath, destinationPath, expectedSha256, actualHash);
     }

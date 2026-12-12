@@ -42,6 +42,7 @@ internal static class WifiSecurity
     private const string SubjectPrefix = "CN=Swift Share Device ";
     private const string PairingLabel = "SwiftShare-WiFi-Pair-v3";
     private static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan PairingTimeout = TimeSpan.FromSeconds(60);
     private static readonly Regex DeviceIdPattern = new(
         @"CN=Swift Share Device ([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -180,7 +181,7 @@ internal static class WifiSecurity
                     HashAlgorithmName.SHA256,
                     RSASignaturePadding.Pkcs1);
         }
-        catch (CryptographicException)
+        catch (Exception error) when (error is CryptographicException or AsnContentException or ArgumentException or InvalidOperationException)
         {
             return false;
         }
@@ -316,7 +317,7 @@ internal static class WifiSecurity
             using var converted = new X509Certificate2(certificate);
             return IsValidIdentityCertificate(converted);
         }
-        catch (CryptographicException)
+        catch (Exception error) when (error is CryptographicException or AsnContentException or ArgumentException or InvalidOperationException)
         {
             return false;
         }
@@ -358,7 +359,10 @@ internal static class WifiSecurity
         CancellationToken cancellationToken)
     {
         using (remoteCertificate)
+        using (var pairingTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
+            pairingTimeout.CancelAfter(PairingTimeout);
+            var pairingToken = pairingTimeout.Token;
             if (!TryGetDeviceId(remoteCertificate, out var peerId))
                 throw new AuthenticationException("The peer device identity could not be read.");
 
@@ -373,33 +377,37 @@ internal static class WifiSecurity
             }
 
             var localState = wasAlreadyTrusted ? TrustedState : UntrustedState;
-            await ExchangeByteAsync(stream, localState, cancellationToken).ConfigureAwait(false);
-            var remoteState = await ReadByteAsync(stream, cancellationToken).ConfigureAwait(false);
+            await ExchangeByteAsync(stream, localState, pairingToken).ConfigureAwait(false);
+            var remoteState = await ReadByteAsync(stream, pairingToken).ConfigureAwait(false);
             if (remoteState is not (TrustedState or UntrustedState))
                 throw new AuthenticationException("The peer sent an invalid Wi-Fi trust-state message.");
 
             var needsPairing = !wasAlreadyTrusted || remoteState == UntrustedState;
             var pairingCode = CreatePairingCode(
                 GetFingerprint(localCertificate), fingerprint);
-
             var peer = new SecureWifiPeer(
                 peerId, fingerprint, pairingCode, wasAlreadyTrusted);
 
             if (needsPairing)
             {
-                var accepted = await confirmPairing(peer, cancellationToken).ConfigureAwait(false);
+                var accepted = await confirmPairing(peer, pairingToken).ConfigureAwait(false);
                 await ExchangeByteAsync(
-                    stream, accepted ? AcceptedDecision : RejectedDecision, cancellationToken).ConfigureAwait(false);
-                var remoteDecision = await ReadByteAsync(stream, cancellationToken).ConfigureAwait(false);
+                    stream, accepted ? AcceptedDecision : RejectedDecision, pairingToken).ConfigureAwait(false);
+                var remoteDecision = await ReadByteAsync(stream, pairingToken).ConfigureAwait(false);
                 if (!accepted || remoteDecision != AcceptedDecision)
                     throw new AuthenticationException(
                         "Wi-Fi device pairing was rejected or the verification code did not match.");
+            }
 
+            await VerifyApplicationProtocolAsync(stream, pairingToken).ConfigureAwait(false);
+
+            // Pin only after both users accepted the same code and both peers agreed on protocol v3.
+            if (needsPairing)
+            {
                 preferences.TrustedWifiPeers[peerId] = fingerprint;
                 preferences.Save();
             }
 
-            await VerifyApplicationProtocolAsync(stream, cancellationToken).ConfigureAwait(false);
             return peer with { WasAlreadyTrusted = wasAlreadyTrusted };
         }
     }

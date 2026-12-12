@@ -12,7 +12,7 @@
     <sys:String x:Key="SaveFolderHint">این پوشه برای دریافت فایل با Bluetooth و Wi-Fi استفاده می‌شود.</sys:String>
     <sys:String x:Key="BrowseButton">انتخاب پوشه</sys:String>
     <sys:String x:Key="AboutLabel">درباره برنامه</sys:String>
-    <sys:String x:Key="WifiSecurityHint">انتقال Wi-Fi رمزنگاری سرتاسری ندارد؛ فقط در شبکه خصوصی و مورد اعتماد استفاده شود.</sys:String>
+    <sys:String x:Key="WifiSecurityHint">برای هر انتقال Wi-Fi کد امنیتی هشت‌رقمی دو دستگاه را دقیقاً مقایسه کنید؛ بدون تطبیق کد ادامه ندهید.</sys:String>
     <sys:String x:Key="CancelButton">انصراف</sys:String>
     <sys:String x:Key="SaveButton">ذخیره تنظیمات</sys:String>
     <sys:String x:Key="MainTitle">انتقال فایل</sys:String>
@@ -42,5 +42,5 @@
     <sys:String x:Key="PreviouslyPairedTitle">دستگاه‌های Pair‌شده</sys:String>
     <sys:String x:Key="PairedLabel">جفت‌شده</sys:String>
     <sys:String x:Key="NoNearbyDevices">دستگاه قابل‌شناسایی جدیدی پیدا نشد. بلوتوث و حالت قابل‌شناسایی دستگاه مقابل را روشن کنید.</sys:String>
-    <sys:String x:Key="TransferSecurityFooter">درخواست‌های ورودی باید تأیید شوند؛ انتقال Wi-Fi را فقط در شبکه خصوصی و مورد اعتماد انجام دهید.</sys:String>
+    <sys:String x:Key="TransferSecurityFooter">انتقال Wi-Fi رمزنگاری می‌شود؛ برای هر فایل کد هشت‌رقمی دو دستگاه را تطبیق دهید و در صورت اختلاف لغو کنید.</sys:String>
 </ResourceDictionary>

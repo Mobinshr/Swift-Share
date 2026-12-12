@@ -255,7 +255,8 @@ public partial class MainWindow : Window
                     Authenticate = true,
                     Encrypt = true
                 };
-                client.Connect(target.Address, TransferProtocol.ServiceUuid);
+                await Task.Run(() => client.Connect(target.Address, TransferProtocol.ServiceUuid))
+                    .WaitAsync(TimeSpan.FromSeconds(20));
                 using var stream = client.GetStream();
                 await TransferProtocol.SendFileAsync(stream, dialog.FileName, progress, CancellationToken.None);
             });
@@ -519,7 +520,8 @@ public partial class MainWindow : Window
             await Task.Run(async () =>
             {
                 using var client = new TcpClient();
-                await client.ConnectAsync(target.Address, target.Port);
+                using var connectionTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                await client.ConnectAsync(target.Address, target.Port, connectionTimeout.Token);
                 using var stream = client.GetStream();
                 await TransferProtocol.SendFileAsync(
                     stream, dialog.FileName, progress, CancellationToken.None);

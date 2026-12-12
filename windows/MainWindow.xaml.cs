@@ -27,6 +27,9 @@ public partial class MainWindow : Window
     private BluetoothListener? _listener;
     private BluetoothClient? _activeClient;
     private CancellationTokenSource? _receiveCancellation;
+    private CancellationTokenSource? _sendCancellation;
+    private volatile TcpClient? _activeSendWifiClient;
+    private volatile BluetoothClient? _activeSendBluetoothClient;
     private AppUpdate? _availableUpdate;
     private bool _updateBusy;
     private string _updateStatus = "";
@@ -73,6 +76,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _updateTimer.Stop();
+            CancelActiveSend();
             StopReceiving();
             StopWifiReceiving();
         };
@@ -246,6 +250,11 @@ public partial class MainWindow : Window
 
     private void UpdateSendButtonState()
     {
+        if (_sendCancellation is not null)
+        {
+            SendButton.IsEnabled = false;
+            return;
+        }
         if (_preferences.PreferredTransport == "wifi")
         {
             SendButton.IsEnabled = WifiDevicesList.SelectedItem is WifiPeer;
@@ -310,6 +319,58 @@ public partial class MainWindow : Window
             await SendBluetoothAsync();
     }
 
+    private CancellationToken BeginSendOperation()
+    {
+        if (_sendCancellation is not null)
+            throw new InvalidOperationException("A send operation is already active.");
+
+        _sendCancellation = new CancellationTokenSource();
+        CancelTransferButton.Visibility = Visibility.Visible;
+        CancelTransferButton.IsEnabled = true;
+        SendButton.IsEnabled = false;
+        return _sendCancellation.Token;
+    }
+
+    private void CancelActiveSend()
+    {
+        _sendCancellation?.Cancel();
+        try { _activeSendWifiClient?.Close(); } catch { }
+        try { _activeSendBluetoothClient?.Close(); } catch { }
+    }
+
+    private void CancelTransfer_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sendCancellation is null) return;
+        CancelActiveSend();
+        CancelTransferButton.IsEnabled = false;
+        var message = AppLocalization.T(
+            "در حال لغو ارسال…",
+            "Cancelling send…");
+        StatusText.Text = message;
+        WifiStatusText.Text = message;
+    }
+
+    private void FinishSendOperation()
+    {
+        var cancellation = _sendCancellation;
+        _sendCancellation = null;
+        cancellation?.Dispose();
+        _activeSendWifiClient = null;
+        _activeSendBluetoothClient = null;
+        CancelTransferButton.IsEnabled = true;
+        CancelTransferButton.Visibility = Visibility.Collapsed;
+        UpdateSendButtonState();
+    }
+
+    private void SetSendCancelledStatus()
+    {
+        var message = AppLocalization.T(
+            "ارسال لغو شد؛ ممکن است فایل جاری درست پیش از لغو در مقصد کامل شده باشد.",
+            "Sending was cancelled. The current file may still have been saved if the receiver completed it just before cancellation.");
+        StatusText.Text = message;
+        WifiStatusText.Text = message;
+    }
+
     private async Task SendBluetoothAsync()
     {
         var target = PairedDevicesList.SelectedItem as DeviceItem
@@ -336,7 +397,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true) return;
 
         var files = dialog.FileNames;
-        SendButton.IsEnabled = false;
+        var token = BeginSendOperation();
         TransferProgress.Value = 0;
         var progress = new ProgressUpdateThrottle(
             new Progress<double>(value => TransferProgress.Value = value * 100));
@@ -344,6 +405,7 @@ public partial class MainWindow : Window
         {
             for (var index = 0; index < files.Length; index++)
             {
+                token.ThrowIfCancellationRequested();
                 var filePath = files[index];
                 StatusText.Text = AppLocalization.T(
                     $"در حال ارسال فایل {index + 1} از {files.Length}: {Path.GetFileName(filePath)}",
@@ -351,16 +413,28 @@ public partial class MainWindow : Window
                 TransferProgress.Value = 0;
                 await Task.Run(async () =>
                 {
+                    token.ThrowIfCancellationRequested();
                     using var client = new BluetoothClient
                     {
                         Authenticate = true,
                         Encrypt = true
                     };
-                    await Task.Run(() => client.Connect(target.Address, TransferProtocol.ServiceUuid))
-                        .WaitAsync(TimeSpan.FromSeconds(20));
-                    using var stream = client.GetStream();
-                    await TransferProtocol.SendFileAsync(stream, filePath, progress, CancellationToken.None);
-                });
+                    _activeSendBluetoothClient = client;
+                    try
+                    {
+                        await Task.Run(
+                            () => client.Connect(target.Address, TransferProtocol.ServiceUuid),
+                            token).WaitAsync(TimeSpan.FromSeconds(20), token);
+                        token.ThrowIfCancellationRequested();
+                        using var stream = client.GetStream();
+                        await TransferProtocol.SendFileAsync(stream, filePath, progress, token);
+                    }
+                    finally
+                    {
+                        if (ReferenceEquals(_activeSendBluetoothClient, client))
+                            _activeSendBluetoothClient = null;
+                    }
+                }, token);
             }
 
             StatusText.Text = AppLocalization.T(
@@ -371,6 +445,14 @@ public partial class MainWindow : Window
                     ? "File sent successfully and verified by the receiver."
                     : $"{files.Length} files sent successfully and verified by the receiver.");
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            SetSendCancelledStatus();
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            SetSendCancelledStatus();
+        }
         catch (Exception error)
         {
             StatusText.Text = AppLocalization.T("ارسال ناموفق بود: ", "Send failed: ") + error.Message;
@@ -378,7 +460,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            UpdateSendButtonState();
+            FinishSendOperation();
         }
     }
 
@@ -620,7 +702,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true) return;
 
         var files = dialog.FileNames;
-        SendButton.IsEnabled = false;
+        var token = BeginSendOperation();
         TransferProgress.Value = 0;
         var progress = new ProgressUpdateThrottle(
             new Progress<double>(value => TransferProgress.Value = value * 100));
@@ -628,6 +710,7 @@ public partial class MainWindow : Window
         {
             for (var index = 0; index < files.Length; index++)
             {
+                token.ThrowIfCancellationRequested();
                 var filePath = files[index];
                 WifiStatusText.Text = AppLocalization.T(
                     $"در حال ارسال فایل {index + 1} از {files.Length}: {Path.GetFileName(filePath)}",
@@ -636,13 +719,24 @@ public partial class MainWindow : Window
                 TransferProgress.Value = 0;
                 await Task.Run(async () =>
                 {
+                    token.ThrowIfCancellationRequested();
                     using var client = new TcpClient();
-                    using var connectionTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-                    await client.ConnectAsync(target.Address, target.Port, connectionTimeout.Token);
-                    using var stream = client.GetStream();
-                    await TransferProtocol.SendFileAsync(
-                        stream, filePath, progress, CancellationToken.None);
-                });
+                    _activeSendWifiClient = client;
+                    try
+                    {
+                        using var connectionTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        connectionTimeout.CancelAfter(TimeSpan.FromSeconds(20));
+                        await client.ConnectAsync(target.Address, target.Port, connectionTimeout.Token);
+                        token.ThrowIfCancellationRequested();
+                        using var stream = client.GetStream();
+                        await TransferProtocol.SendFileAsync(stream, filePath, progress, token);
+                    }
+                    finally
+                    {
+                        if (ReferenceEquals(_activeSendWifiClient, client))
+                            _activeSendWifiClient = null;
+                    }
+                }, token);
             }
 
             var summary = AppLocalization.T(
@@ -656,6 +750,14 @@ public partial class MainWindow : Window
             StatusText.Text = AppLocalization.T("ارسال Wi-Fi کامل شد: ", "Wi-Fi transfer completed: ")
                 + files.Length + AppLocalization.T(" فایل", " file(s)");
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            SetSendCancelledStatus();
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            SetSendCancelledStatus();
+        }
         catch (Exception error)
         {
             WifiStatusText.Text = AppLocalization.T("ارسال Wi-Fi ناموفق بود: ", "Wi-Fi send failed: ") + error.Message;
@@ -664,7 +766,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            UpdateSendButtonState();
+            FinishSendOperation();
         }
     }
 

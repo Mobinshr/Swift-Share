@@ -2,7 +2,7 @@
 
 Direct file transfer between Android and Windows over Bluetooth or a shared local Wi-Fi network.
 
-> **Current development target:** v2.10.1
+> **Current development target:** v3.0.0
 
 ## Platforms
 
@@ -27,9 +27,13 @@ The apps discover receivers with UDP broadcast on port **43820** and transfer fi
 
 On Windows, allow Swift Share through Windows Defender Firewall on **Private networks** when prompted. Guest networks, client/AP isolation, VPN routing, or firewall rules may prevent discovery or connection. If automatic discovery does not work, first check that both devices are on the same local network and that ports 43820/UDP and 43821/TCP are not blocked.
 
-### Wi-Fi security note
+### Wi-Fi security
 
-Wi-Fi transfer currently uses the local network's TCP connection; the file stream is **not end-to-end encrypted by Swift Share**. Incoming requests require user approval and file integrity is checked with SHA-256, but SHA-256 does not provide confidentiality or authenticate the sender. Use Wi-Fi transfer only on a trusted private network. Do not send sensitive files over public or untrusted Wi-Fi. Bluetooth Classic continues to use authenticated/encrypted Bluetooth connections.
+Wi-Fi transfers establish a fresh encrypted session before any filename or file data is sent. The peers exchange ephemeral P-256 ECDH keys, derive directional AES-256-GCM keys with HKDF-SHA-256, and protect the transfer with authenticated encryption records.
+
+**Compare the eight-digit verification code shown on both devices for every file connection.** The sender must confirm the code, and the receiver must approve the request. Continue only when all eight digits match exactly; otherwise cancel on both devices. This manual comparison authenticates the ephemeral session against an active network intermediary. The app fails closed when the secure handshake is missing or invalid; it never falls back to the old plaintext Wi-Fi stream.
+
+The current design verifies each connection interactively and does not yet remember permanent Wi-Fi device identities, so the code must be compared for every file in a multi-file queue. Do not treat a connection as authenticated when the code has not been compared. Bluetooth Classic continues to use the operating system's authenticated and encrypted Bluetooth link.
 
 ## Bluetooth transfer
 
@@ -42,7 +46,7 @@ Bluetooth uses Classic RFCOMM (not Bluetooth LE). Android only accepts paired Bl
 
 ## Transfer integrity and reliability
 
-- The shared version-2 file frame includes the filename, file size, SHA-256 digest, and payload.
+- The shared version-2 file frame includes the filename, file size, SHA-256 digest, and payload. Wi-Fi carries this frame inside the authenticated AES-256-GCM session; Bluetooth continues to use its encrypted RFCOMM connection.
 - Sender and receiver validate the complete payload; the receiver only finalizes the file after the digest matches.
 - Partial files are removed after interruption or integrity failure.
 - Filenames are sanitized; sender-provided paths are never used as destination paths.
@@ -91,12 +95,12 @@ Never commit the keystore or its passwords to this public repository, put them i
 
 Starting with v1.0.0, releases are published as standard stable GitHub Releases after the automated Android and Windows test/build jobs pass.
 
-## Current development target v2.10.1
+## Current development target v3.0.0
 
 - Android Bluetooth now requests the required runtime scan permission and performs an active nearby-device inquiry.
 - Android shows unpaired nearby devices as visible but not sendable until the user pairs them in system settings.
 - Windows uses the native Bluetooth inquiry API to request current unknown-device discovery results; bonded devices are kept in a dedicated collapsed list and remain sendable.
-- Wi-Fi remains unencrypted in protocol v2. A future protocol revision must add explicit device pairing and authenticated encryption before Wi-Fi can be considered suitable for sensitive files.
+- Wi-Fi transfers now require the encrypted, verified session described in `protocol/SECURITY.md`; users must compare the eight-digit code on both devices for every file.
 - Multi-file selection is available over both Wi-Fi and Bluetooth. Every selected file is sent as an independent transfer with a separate receiver approval and SHA-256 acknowledgement.
 - An active outgoing transfer can be cancelled on either platform. Cancellation closes the active connection and stops the rest of the selected-file queue; receiver-side incomplete temporary files are cleaned up. A file already committed by the receiver just before cancellation may remain saved.
 - Physical phone-to-PC transfer tests are still required before calling Bluetooth discovery and file transfer hardware-verified.

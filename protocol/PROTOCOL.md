@@ -1,6 +1,6 @@
 # Swift Share Transfer Protocol
 
-Protocol version 2 defines the file frame shared by Bluetooth Classic and local Wi-Fi transports. Each connection carries one file.
+Protocol version 2 defines the file frame shared by Bluetooth Classic and local Wi-Fi transports. Each connection carries one file. When the user selects multiple files, the sender opens one connection per file and sends the queue sequentially; the receiver approves each connection independently.
 
 ## Transports
 

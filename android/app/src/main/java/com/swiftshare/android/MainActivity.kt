@@ -229,11 +229,11 @@ class MainActivity : ComponentActivity() {
             else status = "برای جست‌وجوی دستگاه‌های اطراف، مجوز اسکن بلوتوث لازم است."
         }
     private val filePicker =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             val useWifi = pendingWifiSend
             pendingWifiSend = false
-            if (uri != null) {
-                if (useWifi) sendWifiFile(uri) else sendFile(uri)
+            if (uris.isNotEmpty()) {
+                if (useWifi) sendWifiFiles(uris) else sendBluetoothFiles(uris)
             }
         }
 
@@ -589,67 +589,88 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun sendWifiFile(uri: Uri) {
+    private fun sendWifiFiles(uris: List<Uri>) {
         val target = wifiPeers.firstOrNull { it.host == selectedWifiHost } ?: run {
             wifiStatus = "دستگاه انتخاب‌شده دیگر در دسترس نیست؛ دوباره جست‌وجو کنید."
             return
         }
         lifecycleScope.launch {
-            progress = 0f
-            wifiStatus = "در حال آماده‌سازی فایل برای ارسال به ${target.name}…"
-            var prepared: PreparedTransferFile? = null
-            var socket: Socket? = null
-            try {
-                val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
-                prepared = preparedFile
-                wifiStatus = "در حال اتصال به ${target.host}…"
-                val connected = Socket()
-                socket = connected
-                activeWifiSocket = connected
-                withContext(Dispatchers.IO) {
-                    connected.connect(InetSocketAddress(target.host, target.port), 12_000)
-                    connected.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
-                    val output = DataOutputStream(BufferedOutputStream(connected.getOutputStream()))
-                    TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    FileInputStream(preparedFile.file).use { input ->
-                        val buffer = ByteArray(64 * 1024)
-                        var sent = 0L
-                        val limiter = ProgressUpdateLimiter()
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                            digest.update(buffer, 0, count)
-                            sent += count
-                            val value = if (preparedFile.size == 0L) 1f
-                                else (sent.toDouble() / preparedFile.size).toFloat().coerceIn(0f, 1f)
-                            if (limiter.shouldUpdate(SystemClock.elapsedRealtime(), force = sent == preparedFile.size)) {
-                                withContext(Dispatchers.Main) { progress = value }
-                            }
-                        }
-                        check(sent == preparedFile.size) { "اندازه فایل در زمان ارسال تغییر کرد." }
-                    }
-                    check(MessageDigest.isEqual(preparedFile.sha256, digest.digest())) {
-                        "فایل موقت هنگام ارسال تغییر کرده است."
-                    }
-                    output.flush()
-                    val acknowledgement = DataInputStream(BufferedInputStream(connected.getInputStream())).readUnsignedByte()
-                    check(acknowledgement == TransferProtocol.ACK_OK) {
-                        "دستگاه مقصد صحت فایل را تأیید نکرد."
-                    }
-                }
-                progress = 1f
-                wifiStatus = "فایل با موفقیت از طریق Wi-Fi ارسال و در مقصد تأیید شد."
-                history = "ارسال Wi-Fi به " + target.name + ": " + preparedFile.name
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                wifiStatus = "ارسال Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
-            } finally {
-                try { socket?.close() } catch (_: Exception) { }
-                activeWifiSocket = null
-                prepared?.file?.delete()
+            var completed = 0
+            for ((index, uri) in uris.withIndex()) {
+                wifiStatus = "در حال ارسال فایل ${index + 1} از ${uris.size} به ${target.name}…"
+                if (!sendWifiFileOnce(uri, target, index + 1, uris.size)) return@launch
+                completed++
             }
+            if (completed > 1) {
+                wifiStatus = "${completed} فایل از طریق Wi-Fi ارسال و در مقصد تأیید شد."
+                history = "ارسال Wi-Fi به ${target.name}: ${completed} فایل"
+            }
+        }
+    }
+
+    private suspend fun sendWifiFileOnce(
+        uri: Uri,
+        target: WifiPeer,
+        queueIndex: Int,
+        queueSize: Int
+    ): Boolean {
+        progress = 0f
+        wifiStatus = "در حال آماده‌سازی فایل ${queueIndex} از ${queueSize}…"
+        var prepared: PreparedTransferFile? = null
+        var socket: Socket? = null
+        try {
+            val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
+            prepared = preparedFile
+            wifiStatus = "در حال اتصال به ${target.host} برای فایل ${queueIndex} از ${queueSize}…"
+            val connected = Socket()
+            socket = connected
+            activeWifiSocket = connected
+            withContext(Dispatchers.IO) {
+                connected.connect(InetSocketAddress(target.host, target.port), 12_000)
+                connected.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
+                val output = DataOutputStream(BufferedOutputStream(connected.getOutputStream()))
+                TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
+                val digest = MessageDigest.getInstance("SHA-256")
+                FileInputStream(preparedFile.file).use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    var sent = 0L
+                    val limiter = ProgressUpdateLimiter()
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        digest.update(buffer, 0, count)
+                        sent += count
+                        val value = if (preparedFile.size == 0L) 1f
+                            else (sent.toDouble() / preparedFile.size).toFloat().coerceIn(0f, 1f)
+                        if (limiter.shouldUpdate(SystemClock.elapsedRealtime(), force = sent == preparedFile.size)) {
+                            withContext(Dispatchers.Main) { progress = value }
+                        }
+                    }
+                    check(sent == preparedFile.size) { "اندازه فایل در زمان ارسال تغییر کرد." }
+                }
+                check(MessageDigest.isEqual(preparedFile.sha256, digest.digest())) {
+                    "فایل موقت هنگام ارسال تغییر کرده است."
+                }
+                output.flush()
+                val acknowledgement = DataInputStream(BufferedInputStream(connected.getInputStream())).readUnsignedByte()
+                check(acknowledgement == TransferProtocol.ACK_OK) {
+                    "دستگاه مقصد صحت فایل را تأیید نکرد."
+                }
+            }
+            progress = 1f
+            wifiStatus = "فایل ${queueIndex} از ${queueSize} با Wi-Fi ارسال و در مقصد تأیید شد."
+            history = "ارسال Wi-Fi به ${target.name}: ${preparedFile.name}"
+            return true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            wifiStatus = "ارسال فایل ${queueIndex} ناموفق بود: ${error.message ?: "خطای شبکه"}"
+            return false
+        } finally {
+            try { socket?.close() } catch (_: Exception) { }
+            if (activeWifiSocket === socket) activeWifiSocket = null
+            prepared?.file?.delete()
         }
     }
 
@@ -761,23 +782,44 @@ class MainActivity : ComponentActivity() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun sendFile(uri: Uri) {
+    @SuppressLint("MissingPermission")
+    private fun sendBluetoothFiles(uris: List<Uri>) {
         val target = pairedDevices.firstOrNull { it.address == selectedAddress } ?: return
         lifecycleScope.launch {
-            progress = 0f
-            status = "آماده‌سازی امن فایل برای ارسال…"
-            var prepared: PreparedTransferFile? = null
-            var socket: BluetoothSocket? = null
-            try {
-                val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
-                prepared = preparedFile
-                status = "در حال اتصال امن به " + target.name + "…"
-                val connectedSocket = target.device.createRfcommSocketToServiceRecord(SERVICE_UUID)
-                socket = connectedSocket
-                activeSendSocket = connectedSocket
-                connectBluetoothWithTimeout(connectedSocket)
-                withBluetoothIdleTimeout(connectedSocket) { trackedInput, trackedOutput ->
-                    withContext(Dispatchers.IO) {
+            var completed = 0
+            for ((index, uri) in uris.withIndex()) {
+                status = "در حال ارسال فایل ${index + 1} از ${uris.size} به ${target.name}…"
+                if (!sendBluetoothFileOnce(uri, target, index + 1, uris.size)) return@launch
+                completed++
+            }
+            if (completed > 1) {
+                status = "${completed} فایل از طریق Bluetooth ارسال و در مقصد تأیید شد."
+                history = "ارسال به ${target.name}: ${completed} فایل"
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun sendBluetoothFileOnce(
+        uri: Uri,
+        target: PairedDevice,
+        queueIndex: Int,
+        queueSize: Int
+    ): Boolean {
+        progress = 0f
+        status = "آماده‌سازی فایل ${queueIndex} از ${queueSize} برای ارسال امن…"
+        var prepared: PreparedTransferFile? = null
+        var socket: BluetoothSocket? = null
+        try {
+            val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
+            prepared = preparedFile
+            status = "در حال اتصال امن به ${target.name}…"
+            val connectedSocket = target.device.createRfcommSocketToServiceRecord(SERVICE_UUID)
+            socket = connectedSocket
+            activeSendSocket = connectedSocket
+            connectBluetoothWithTimeout(connectedSocket)
+            withBluetoothIdleTimeout(connectedSocket) { trackedInput, trackedOutput ->
+                withContext(Dispatchers.IO) {
                     val output = DataOutputStream(BufferedOutputStream(trackedOutput))
                     TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
 
@@ -812,19 +854,21 @@ class MainActivity : ComponentActivity() {
                     check(acknowledgement == TransferProtocol.ACK_OK) {
                         "دستگاه مقصد صحت فایل را تأیید نکرد."
                     }
-                    }
                 }
-                progress = 1f
-                status = "انتقال کامل شد و صحت فایل در مقصد تأیید شد."
-                history = "ارسال " + (prepared?.name ?: "فایل") + " به " + target.name
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                status = "ارسال ناموفق بود: " + (error.message ?: "خطای بلوتوث")
-            } finally {
-                try { socket?.close() } catch (_: Exception) { }
-                activeSendSocket = null
-                prepared?.file?.delete()
             }
+            progress = 1f
+            status = "فایل ${queueIndex} از ${queueSize} ارسال شد و صحت آن در مقصد تأیید شد."
+            history = "ارسال ${preparedFile.name} به ${target.name}"
+            return true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            status = "ارسال فایل ${queueIndex} ناموفق بود: ${error.message ?: "خطای بلوتوث"}"
+            return false
+        } finally {
+            try { socket?.close() } catch (_: Exception) { }
+            if (activeSendSocket === socket) activeSendSocket = null
+            prepared?.file?.delete()
         }
     }
 

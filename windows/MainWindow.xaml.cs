@@ -329,32 +329,47 @@ public partial class MainWindow : Window
 
         var dialog = new OpenFileDialog
         {
-            Title = AppLocalization.T("انتخاب فایل برای ارسال", "Choose a file to send"),
+            Title = AppLocalization.T("انتخاب یک یا چند فایل برای ارسال", "Choose one or more files to send"),
             CheckFileExists = true,
-            Multiselect = false
+            Multiselect = true
         };
         if (dialog.ShowDialog(this) != true) return;
 
+        var files = dialog.FileNames;
         SendButton.IsEnabled = false;
         TransferProgress.Value = 0;
-        StatusText.Text = AppLocalization.T("در حال اتصال امن به ", "Connecting securely to ") + target.Name + "…";
         var progress = new ProgressUpdateThrottle(
             new Progress<double>(value => TransferProgress.Value = value * 100));
         try
         {
-            await Task.Run(async () =>
+            for (var index = 0; index < files.Length; index++)
             {
-                using var client = new BluetoothClient
+                var filePath = files[index];
+                StatusText.Text = AppLocalization.T(
+                    $"در حال ارسال فایل {index + 1} از {files.Length}: {Path.GetFileName(filePath)}",
+                    $"Sending file {index + 1} of {files.Length}: {Path.GetFileName(filePath)}");
+                TransferProgress.Value = 0;
+                await Task.Run(async () =>
                 {
-                    Authenticate = true,
-                    Encrypt = true
-                };
-                await Task.Run(() => client.Connect(target.Address, TransferProtocol.ServiceUuid))
-                    .WaitAsync(TimeSpan.FromSeconds(20));
-                using var stream = client.GetStream();
-                await TransferProtocol.SendFileAsync(stream, dialog.FileName, progress, CancellationToken.None);
-            });
-            StatusText.Text = AppLocalization.T("فایل با موفقیت ارسال شد و صحت آن در مقصد تأیید شد.", "File sent successfully and verified by the receiver.");
+                    using var client = new BluetoothClient
+                    {
+                        Authenticate = true,
+                        Encrypt = true
+                    };
+                    await Task.Run(() => client.Connect(target.Address, TransferProtocol.ServiceUuid))
+                        .WaitAsync(TimeSpan.FromSeconds(20));
+                    using var stream = client.GetStream();
+                    await TransferProtocol.SendFileAsync(stream, filePath, progress, CancellationToken.None);
+                });
+            }
+
+            StatusText.Text = AppLocalization.T(
+                files.Length == 1
+                    ? "فایل با موفقیت ارسال شد و صحت آن در مقصد تأیید شد."
+                    : $"{files.Length} فایل با موفقیت ارسال شد و صحت همه در مقصد تأیید شد.",
+                files.Length == 1
+                    ? "File sent successfully and verified by the receiver."
+                    : $"{files.Length} files sent successfully and verified by the receiver.");
         }
         catch (Exception error)
         {
@@ -598,30 +613,48 @@ public partial class MainWindow : Window
 
         var dialog = new OpenFileDialog
         {
-            Title = AppLocalization.T("انتخاب فایل برای ارسال از طریق Wi-Fi", "Choose a file to send over Wi-Fi"),
+            Title = AppLocalization.T("انتخاب یک یا چند فایل برای ارسال از طریق Wi-Fi", "Choose one or more files to send over Wi-Fi"),
             CheckFileExists = true,
-            Multiselect = false
+            Multiselect = true
         };
         if (dialog.ShowDialog(this) != true) return;
 
+        var files = dialog.FileNames;
         SendButton.IsEnabled = false;
         TransferProgress.Value = 0;
-        WifiStatusText.Text = AppLocalization.T("در حال اتصال به ", "Connecting to ") + target.Name + "…";
         var progress = new ProgressUpdateThrottle(
             new Progress<double>(value => TransferProgress.Value = value * 100));
         try
         {
-            await Task.Run(async () =>
+            for (var index = 0; index < files.Length; index++)
             {
-                using var client = new TcpClient();
-                using var connectionTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-                await client.ConnectAsync(target.Address, target.Port, connectionTimeout.Token);
-                using var stream = client.GetStream();
-                await TransferProtocol.SendFileAsync(
-                    stream, dialog.FileName, progress, CancellationToken.None);
-            });
-            WifiStatusText.Text = AppLocalization.T("فایل با Wi-Fi ارسال شد و مقصد صحت آن را تأیید کرد.", "File sent over Wi-Fi and verified by the receiver.");
-            StatusText.Text = AppLocalization.T("ارسال Wi-Fi کامل شد: ", "Wi-Fi transfer completed: ") + Path.GetFileName(dialog.FileName);
+                var filePath = files[index];
+                WifiStatusText.Text = AppLocalization.T(
+                    $"در حال ارسال فایل {index + 1} از {files.Length}: {Path.GetFileName(filePath)}",
+                    $"Sending file {index + 1} of {files.Length}: {Path.GetFileName(filePath)}");
+                StatusText.Text = AppLocalization.T("در حال اتصال به ", "Connecting to ") + target.Name + "…";
+                TransferProgress.Value = 0;
+                await Task.Run(async () =>
+                {
+                    using var client = new TcpClient();
+                    using var connectionTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                    await client.ConnectAsync(target.Address, target.Port, connectionTimeout.Token);
+                    using var stream = client.GetStream();
+                    await TransferProtocol.SendFileAsync(
+                        stream, filePath, progress, CancellationToken.None);
+                });
+            }
+
+            var summary = AppLocalization.T(
+                files.Length == 1
+                    ? "فایل با Wi-Fi ارسال شد و مقصد صحت آن را تأیید کرد."
+                    : $"{files.Length} فایل با Wi-Fi ارسال شد و مقصد صحت همه را تأیید کرد.",
+                files.Length == 1
+                    ? "File sent over Wi-Fi and verified by the receiver."
+                    : $"{files.Length} files sent over Wi-Fi and verified by the receiver.");
+            WifiStatusText.Text = summary;
+            StatusText.Text = AppLocalization.T("ارسال Wi-Fi کامل شد: ", "Wi-Fi transfer completed: ")
+                + files.Length + AppLocalization.T(" فایل", " file(s)");
         }
         catch (Exception error)
         {

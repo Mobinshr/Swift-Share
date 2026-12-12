@@ -433,6 +433,11 @@ jobs:
             - Android now supports Persian and English, with Persian as the default language.
             - Both apps use the Qandil-style update experience: six-hour checks, current/new version details, release notes, download progress, SHA-256 verification, and install only after user confirmation.
             - Both apps read the exact APK or Windows Setup filename from the stable GitHub Release metadata.
+            - Fixed the Windows 2.9.0 launch failure caused by duplicate localization resource keys; startup errors now produce a diagnostic log.
+            - The published Windows Setup is installed and launched in CI in both Persian and English before release.
+            - Windows Bluetooth receiving verifies pairing and requires authenticated, encrypted link protection.
+            - Bluetooth connection attempts are bounded to 20 seconds and file transfers abort after 120 seconds without activity.
+            - The duplicate Android home-screen update shortcut was removed; update management remains in Settings.
             - No separate JSON update manifest is generated or published; Windows releases contain only the standard per-user Setup installer.
 
             ## Included
@@ -441,6 +446,7 @@ jobs:
             - Bluetooth Classic RFCOMM and local Wi-Fi/LAN TCP file transfer.
             - Automatic discovery over UDP port 43820 and file transfer over TCP port 43821.
             - Incoming transfer approval and SHA-256 integrity verification.
+            - Wi-Fi transfers are not end-to-end encrypted; use only a trusted private LAN.
             - Windows updates run Setup silently, retain rollback protection, and clean up the downloaded installer after success.
 
             Both devices must run v${{ needs.prepare-release.outputs.app_version }} or newer to transfer files. Android upgrades from v0.1.0 require a one-time uninstall because the first preview used a temporary debug signing key.

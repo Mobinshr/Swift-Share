@@ -40,7 +40,6 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        AppLocalization.Apply(_preferences.Language);
         FlowDirection = _preferences.Language == "fa"
             ? FlowDirection.RightToLeft
             : FlowDirection.LeftToRight;
@@ -344,6 +343,12 @@ public partial class MainWindow : Window
             {
                 try
                 {
+                    if (!TrySecureIncomingBluetoothClient(client, out var securityError))
+                    {
+                        StatusText.Text = securityError;
+                        continue;
+                    }
+
                     var remoteName = string.IsNullOrWhiteSpace(client.RemoteMachineName)
                         ? AppLocalization.T("دستگاه بلوتوث ناشناس", "Unknown Bluetooth device")
                         : client.RemoteMachineName;
@@ -379,6 +384,49 @@ public partial class MainWindow : Window
                     _activeClient = null;
                 }
             }
+        }
+    }
+
+    private static bool TrySecureIncomingBluetoothClient(BluetoothClient client, out string errorMessage)
+    {
+        try
+        {
+            // Verify the Windows bond before accepting a transfer. The accepted socket
+            // must then enable authentication and link encryption before file data flows.
+            var endpoint = client.Client.RemoteEndPoint as BluetoothEndPoint;
+            if (endpoint is null)
+            {
+                errorMessage = AppLocalization.T(
+                    "نشانی دستگاه فرستنده قابل بررسی نیست؛ اتصال رد شد.",
+                    "The sender address could not be verified; the connection was rejected.");
+                return false;
+            }
+
+            using (var verifier = new BluetoothClient())
+            {
+                var isPaired = verifier.PairedDevices.Any(
+                    device => device.DeviceAddress == endpoint.Address);
+                if (!isPaired)
+                {
+                    errorMessage = AppLocalization.T(
+                        "فقط دستگاه‌های از قبل جفت‌شده اجازهٔ ارسال دارند.",
+                        "Only previously paired Bluetooth devices may send files.");
+                    return false;
+                }
+            }
+
+            client.Authenticate = true;
+            client.Encrypt = true;
+            errorMessage = string.Empty;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            errorMessage = AppLocalization.T(
+                "برقراری اتصال امن Bluetooth ناموفق بود: ",
+                "Could not establish an authenticated, encrypted Bluetooth connection: ") +
+                exception.Message;
+            return false;
         }
     }
 

@@ -1,15 +1,25 @@
 # Swift Share Transfer Protocol
 
-Protocol version 2 defines the file frame shared by Bluetooth Classic and local Wi-Fi transports. Each connection carries one file. When the user selects multiple files, the sender opens one connection per file and sends the queue sequentially; the receiver approves each connection independently.
+## Transport layers
 
-## Transports
+Bluetooth Classic uses RFCOMM and its existing authenticated/encrypted operating-system link. Wi-Fi/LAN uses TCP port `43821` and **requires the secure Wi-Fi protocol v3 envelope**. Discovery uses UDP broadcast on port `43820`.
 
-- **Bluetooth Classic:** RFCOMM using service UUID `A2B4C6D8-E0F1-4A23-9B5C-7D8E9F001122`. Android only accepts paired devices; Windows outgoing connections request authentication and encryption.
-- **Wi-Fi/LAN:** TCP on port `43821`. Both devices must be reachable on the same local network. Automatic receiver discovery uses UDP broadcast on port `43820` with the discovery messages implemented by `WifiTransport`.
+## Wi-Fi secure session v3
 
-The Wi-Fi TCP stream is not end-to-end encrypted by this protocol. User approval and SHA-256 integrity checks do not authenticate the sender or provide confidentiality. Use Wi-Fi mode only on a trusted private network. Do not send sensitive files over public or untrusted Wi-Fi. Authenticated Wi-Fi encryption is a protocol-v3 requirement; it must include an explicit device-pairing/trust step and must not silently fall back to plaintext.
+1. The client and server perform mutual TLS 1.2 using RSA-2048 self-signed device certificates and an ECDHE-RSA/AES-GCM cipher suite.
+2. Each certificate has a stable random device ID in its subject. The remote certificate must be a valid self-signed RSA certificate with a minimum 2048-bit key and SHA-256 signature.
+3. The application compares the remote device ID with the locally stored trust record. A changed certificate for a known device ID is rejected.
+4. Both sides exchange whether the peer is already trusted. If either side is not trusted, both display the same eight-digit code derived from the sorted SHA-256 fingerprints of the two device certificates. Both users must approve the matching code.
+5. The peers exchange the exact application marker `SWIFT-SHARE-WIFI/3` inside TLS. A mismatch, invalid certificate, trust-state mismatch, rejected code, timeout, or unsupported protocol aborts the connection. There is no plaintext fallback.
+6. Only after these steps may the sender send the file frame or metadata. The receiver separately asks the user to approve each incoming file.
 
-## Frame layout
+Android stores its private identity key in Android Keystore. Windows stores its private identity certificate in the current user's Personal certificate store. Peer fingerprint pins are persisted locally on each device.
+
+UDP discovery is not authenticated. It is only a way to find an IP address and display hint. The advertised name is not trusted and cannot be used to authorize a transfer. File names, sizes, contents, and acknowledgements travel only inside the TLS channel.
+
+## File frame inside TLS
+
+The existing version-2 file frame is retained inside the encrypted channel. Each connection carries one file. Multi-file selections use one secure TLS connection per file, sequentially.
 
 All integer fields are big-endian. Text is UTF-8.
 
@@ -23,25 +33,23 @@ All integer fields are big-endian. Text is UTF-8.
 | SHA-256 | 32 bytes | Digest of the complete payload |
 | Payload | File size | Exact file bytes |
 
-The receiver validates the header before creating the destination. It sanitizes the filename, ignores sender-supplied paths, checks available disk space, and writes to a pending/temporary destination.
+The receiver validates the header before creating the destination, sanitizes the filename, ignores sender-supplied paths, checks available disk space, and writes to a pending/temporary destination.
 
 ## Integrity and acknowledgement
 
-The sender computes SHA-256 before sending and checks the source again while streaming. The receiver computes SHA-256 while writing. It only publishes/moves the completed file when the digest matches the header. A corrupt, incomplete, or changed file is removed.
+The sender computes SHA-256 before sending and checks the source again while streaming. The receiver computes SHA-256 while writing. It only publishes the completed file when the digest matches. A corrupt, incomplete, or changed file is removed.
 
-After the verified file has been committed to storage, the receiver sends one byte: `0x06`. The sender waits for this acknowledgement before reporting success. The acknowledgement means the payload length and SHA-256 digest were verified and the destination committed the file.
+After the verified file has been committed to storage, the receiver sends one byte `0x06` over TLS. The sender waits for this acknowledgement before reporting success.
 
-## Consent rules
+## Consent
 
-- The receiving app asks the user to approve every incoming connection before accepting the file.
-- Bluetooth receivers only accept paired devices.
-- Wi-Fi receivers should only be enabled on a trusted private LAN.
-- One file per connection. No cloud relay or background receiving.
-
-## Security roadmap
-
-Protocol v2 deliberately does not claim Wi-Fi confidentiality or peer authentication. A secure Wi-Fi revision must negotiate a mutually authenticated encrypted session after a one-time device trust step (for example, certificate/public-key pinning with a short authentication-string comparison). It must verify peer identity before file metadata or payload is sent, reject downgrade attempts, and fail closed when authentication fails. Merely wrapping TCP in TLS while accepting every certificate, or relying on SHA-256 file integrity, is not sufficient.
+- First-time device pairing requires the same eight-digit code to be displayed and accepted on both devices.
+- The receiving app separately asks the user to approve every incoming file.
+- A previously paired device must present its exact pinned certificate.
+- Changed identities, rejected pairing, TLS/cipher mismatch, protocol-marker mismatch, and missing peer certificates fail closed.
 
 ## Compatibility
 
-Protocol v2 is not wire-compatible with v1. Both devices must run Swift Share v0.2.0 or newer for Bluetooth transfer. Wi-Fi discovery and transfer are included starting with Swift Share v0.3.0.
+- Wi-Fi v3 requires v3.0.0 or newer on both devices. Older plaintext Wi-Fi clients are rejected.
+- Bluetooth continues using its existing RFCOMM file frame and authenticated operating-system link.
+- Wi-Fi discovery v3 uses UDP 43820 and secure file data uses TCP 43821.

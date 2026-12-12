@@ -12,7 +12,7 @@
     <sys:String x:Key="SaveFolderHint">This folder is used for files received over Bluetooth and Wi-Fi.</sys:String>
     <sys:String x:Key="BrowseButton">Browse</sys:String>
     <sys:String x:Key="AboutLabel">About</sys:String>
-    <sys:String x:Key="WifiSecurityHint">Wi-Fi transfer is not end-to-end encrypted. Use it only on a trusted private network.</sys:String>
+    <sys:String x:Key="WifiSecurityHint">Compare the eight-digit security code on both devices for every Wi-Fi file transfer. Never continue if it differs.</sys:String>
     <sys:String x:Key="CancelButton">Cancel</sys:String>
     <sys:String x:Key="SaveButton">Save settings</sys:String>
     <sys:String x:Key="MainTitle">File transfer</sys:String>
@@ -42,5 +42,5 @@
     <sys:String x:Key="PreviouslyPairedTitle">Paired devices</sys:String>
     <sys:String x:Key="PairedLabel">Paired</sys:String>
     <sys:String x:Key="NoNearbyDevices">No new discoverable Bluetooth devices found. Turn on Bluetooth and make the other device discoverable.</sys:String>
-    <sys:String x:Key="TransferSecurityFooter">Incoming requests require approval. Use Wi-Fi transfer only on a trusted private network.</sys:String>
+    <sys:String x:Key="TransferSecurityFooter">Wi-Fi is encrypted; compare the eight-digit code on both devices for every file and cancel if it differs.</sys:String>
 </ResourceDictionary>

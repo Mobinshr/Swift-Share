@@ -208,7 +208,7 @@ internal class WifiSecureSession private constructor(
                     ((remaining[0].toInt() and 0xff) shl 16) or
                     ((remaining[1].toInt() and 0xff) shl 8) or
                     (remaining[2].toInt() and 0xff)
-                if (encryptedLength !in GCM_TAG_BYTES..(MAX_RECORD_BYTES + GCM_TAG_BYTES)) {
+                if (encryptedLength !in (GCM_TAG_BYTES + 1)..(MAX_RECORD_BYTES + GCM_TAG_BYTES)) {
                     throw SecurityException("بسته رمزنگاری‌شده اندازه نامعتبر دارد.")
                 }
                 val encrypted = ByteArray(encryptedLength)

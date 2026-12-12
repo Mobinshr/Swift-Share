@@ -451,16 +451,17 @@ class MainActivity : ComponentActivity() {
         val receiver = object : BroadcastReceiver() {
             @SuppressLint("MissingPermission")
             override fun onReceive(context: Context?, intent: Intent?) {
-                when (intent?.action) {
+                val receivedIntent = intent ?: return
+                when (receivedIntent.action) {
                     BluetoothDevice.ACTION_FOUND -> {
                         val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            intent.getParcelableExtra(
+                            receivedIntent.getParcelableExtra(
                                 BluetoothDevice.EXTRA_DEVICE,
                                 BluetoothDevice::class.java
                             )
                         } else {
                             @Suppress("DEPRECATION")
-                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) as? BluetoothDevice
+                            receivedIntent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) as? BluetoothDevice
                         } ?: return
 
                         val found = PairedDevice(
@@ -522,8 +523,10 @@ class MainActivity : ComponentActivity() {
         bluetoothDiscoveryTimeoutJob = null
         unregisterBluetoothDiscoveryReceiver()
         try {
+            val canScan = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
             val adapter = bluetoothAdapter
-            if (adapter?.isDiscovering == true) adapter.cancelDiscovery()
+            if (canScan && adapter?.isDiscovering == true) adapter.cancelDiscovery()
         } catch (_: Exception) { }
     }
 

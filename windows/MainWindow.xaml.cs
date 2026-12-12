@@ -48,6 +48,10 @@ public partial class MainWindow : Window
     {
         Interval = TimeSpan.FromHours(6)
     };
+    private readonly DispatcherTimer _wifiDiscoveryTimer = new()
+    {
+        Interval = TimeSpan.FromSeconds(20)
+    };
 
     public MainWindow()
     {
@@ -64,8 +68,17 @@ public partial class MainWindow : Window
         {
             UpdateTransportUi();
             await RefreshDevicesAsync();
+            _wifiDiscoveryTimer.Tick += async (_, _) =>
+            {
+                if (_preferences.PreferredTransport == "wifi" && _sendCancellation is null &&
+                    _wifiListener is not null)
+                    await DiscoverPairedWifiPeersAsync(updateStatus: false);
+            };
             if (_preferences.PreferredTransport == "wifi")
+            {
+                _wifiDiscoveryTimer.Start();
                 await EnsureWifiServicesStartedAsync();
+            }
             if (_preferences.AutoCheckUpdates &&
                 (_preferences.UpdateAvailable ||
                  DateTime.UtcNow - _preferences.LastUpdateCheckUtc >= TimeSpan.FromHours(6)))
@@ -86,6 +99,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _updateTimer.Stop();
+            _wifiDiscoveryTimer.Stop();
             CancelActiveSend();
             StopReceiving();
             StopWifiReceiving();
@@ -311,7 +325,15 @@ public partial class MainWindow : Window
         _preferences.PreferredTransport = next;
         _preferences.Save();
         UpdateTransportUi();
-        if (next == "wifi") _ = EnsureWifiServicesStartedAsync();
+        if (next == "wifi")
+        {
+            _wifiDiscoveryTimer.Start();
+            _ = EnsureWifiServicesStartedAsync();
+        }
+        else
+        {
+            _wifiDiscoveryTimer.Stop();
+        }
         StatusText.Text = _preferences.PreferredTransport == "wifi"
             ? AppLocalization.T("روش انتقال Wi-Fi انتخاب شد؛ دریافت خودکار فعال است.", "Wi-Fi selected; automatic receiving is active.")
             : AppLocalization.T("روش انتقال Bluetooth انتخاب شد.", "Bluetooth transfer selected.");
@@ -689,7 +711,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task DiscoverPairedWifiPeersAsync()
+    private async Task DiscoverPairedWifiPeersAsync(bool updateStatus = true)
     {
         var found = await WifiTransport.DiscoverAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
         var trusted = found.Where(peer => WifiPairingStore.GetSecret(peer.DeviceId) is not null).ToArray();
@@ -702,10 +724,13 @@ public partial class MainWindow : Window
         else if (trusted.All(peer => peer.DeviceId != (WifiDevicesList.SelectedItem as WifiPeer)?.DeviceId))
             WifiDevicesList.SelectedIndex = -1;
 
-        WifiStatusText.Text = trusted.Length == 0
-            ? AppLocalization.T("برای جفت‌سازی اولیه، QR همین رایانه را در گوشی اسکن کنید؛ پس از آن دستگاه به‌صورت خودکار شناخته می‌شود.",
-                "Scan this PC's QR code once to pair. The trusted phone will appear here automatically afterwards.")
-            : trusted.Length + AppLocalization.T(" دستگاه جفت‌شده آماده ارسال است.", " paired device(s) ready to send.");
+        if (updateStatus)
+        {
+            WifiStatusText.Text = trusted.Length == 0
+                ? AppLocalization.T("برای جفت‌سازی اولیه، QR همین رایانه را در گوشی اسکن کنید؛ پس از آن دستگاه به‌صورت خودکار شناخته می‌شود.",
+                    "Scan this PC's QR code once to pair. The trusted phone will appear here automatically afterwards.")
+                : trusted.Length + AppLocalization.T(" دستگاه جفت‌شده آماده ارسال است.", " paired device(s) ready to send.");
+        }
         UpdateSendButtonState();
     }
     private async Task SendWifiAsync()

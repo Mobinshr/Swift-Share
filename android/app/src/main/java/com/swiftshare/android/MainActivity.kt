@@ -382,6 +382,14 @@ class MainActivity : ComponentActivity() {
         if (preferredTransport == "wifi") {
             startWifiReceiving()
             discoverWifiPeers()
+            lifecycleScope.launch {
+                while (isActive) {
+                    delay(20_000L)
+                    if (preferredTransport == "wifi" && !sendInProgress && !showQrScanner) {
+                        discoverWifiPeers(silent = true)
+                    }
+                }
+            }
         }
         val lastCheck = appPreferences.getLong("last_update_check", 0L)
         val updateWasAvailable = appPreferences.getBoolean("update_available", false)
@@ -674,9 +682,9 @@ class MainActivity : ComponentActivity() {
             .edit().putString("language", language).apply()
     }
 
-    private fun discoverWifiPeers() {
+    private fun discoverWifiPeers(silent: Boolean = false) {
         lifecycleScope.launch {
-            wifiStatus = "در حال پیدا کردن دستگاه جفت‌شده در شبکه…"
+            if (!silent) wifiStatus = "در حال پیدا کردن دستگاه جفت‌شده در شبکه…"
             try {
                 val discovered = WifiTransport.discover()
                 val paired = withContext(Dispatchers.IO) {
@@ -691,11 +699,13 @@ class MainActivity : ComponentActivity() {
                 if (paired.none { it.host == selectedWifiHost }) {
                     selectedWifiHost = paired.firstOrNull()?.host.orEmpty()
                 }
-                wifiStatus = if (paired.isEmpty())
-                    "هنوز دستگاه جفت‌شده‌ای پیدا نشد؛ QR رایانه را یک‌بار اسکن کنید و هر دو دستگاه را به یک شبکه وصل نگه دارید."
-                else "${paired.size} دستگاه جفت‌شده آماده ارسال است."
+                if (!silent) {
+                    wifiStatus = if (paired.isEmpty())
+                        "هنوز دستگاه جفت‌شده‌ای پیدا نشد؛ QR رایانه را یک‌بار اسکن کنید و هر دو دستگاه را به یک شبکه وصل نگه دارید."
+                    else "${paired.size} دستگاه جفت‌شده آماده ارسال است."
+                }
             } catch (error: Exception) {
-                wifiStatus = "جست‌وجوی Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
+                if (!silent) wifiStatus = "جست‌وجوی Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
             }
         }
     }

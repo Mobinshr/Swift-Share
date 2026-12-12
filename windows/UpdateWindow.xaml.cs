@@ -2,7 +2,7 @@ using System.Windows;
 
 namespace SwiftShare;
 
-internal partial class UpdateWindow : Window
+public partial class UpdateWindow : Window
 {
     internal event EventHandler? DownloadRequested;
 

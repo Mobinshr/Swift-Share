@@ -643,6 +643,7 @@ class MainActivity : ComponentActivity() {
         wifiStatus = "در حال آماده‌سازی فایل ${queueIndex} از ${queueSize}…"
         var prepared: PreparedTransferFile? = null
         var socket: Socket? = null
+        var secureSession: WifiSecureSession? = null
         try {
             val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
             prepared = preparedFile
@@ -653,11 +654,12 @@ class MainActivity : ComponentActivity() {
             withContext(Dispatchers.IO) {
                 connected.connect(InetSocketAddress(target.host, target.port), 12_000)
                 connected.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
-                val secureSession = WifiSecureSession.establish(connected, initiator = true)
-                check(confirmWifiPeer(target.name, secureSession.verificationCode)) {
+                val session = WifiSecureSession.establish(connected, initiator = true)
+                secureSession = session
+                check(confirmWifiPeer(target.name, session.verificationCode)) {
                     "تأیید کد امنیتی لغو شد؛ هیچ فایلی ارسال نشد."
                 }
-                val output = DataOutputStream(BufferedOutputStream(secureSession.output))
+                val output = DataOutputStream(BufferedOutputStream(session.output))
                 TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
                 val digest = MessageDigest.getInstance("SHA-256")
                 FileInputStream(preparedFile.file).use { input ->
@@ -683,7 +685,7 @@ class MainActivity : ComponentActivity() {
                     "فایل موقت هنگام ارسال تغییر کرده است."
                 }
                 output.flush()
-                val acknowledgement = DataInputStream(BufferedInputStream(secureSession.input)).readUnsignedByte()
+                val acknowledgement = DataInputStream(BufferedInputStream(session.input)).readUnsignedByte()
                 check(acknowledgement == TransferProtocol.ACK_OK) {
                     "دستگاه مقصد صحت فایل را تأیید نکرد."
                 }
@@ -699,6 +701,7 @@ class MainActivity : ComponentActivity() {
             wifiStatus = "ارسال فایل ${queueIndex} ناموفق بود: ${error.message ?: "خطای شبکه"}"
             return false
         } finally {
+            try { secureSession?.close() } catch (_: Exception) { }
             try { socket?.close() } catch (_: Exception) { }
             if (activeWifiSendSocket === socket) activeWifiSendSocket = null
             prepared?.file?.delete()
@@ -797,16 +800,18 @@ class MainActivity : ComponentActivity() {
                     val client = withContext(Dispatchers.IO) { server.accept() }
                     client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
                     activeWifiSocket = client
+                    var secureSession: WifiSecureSession? = null
                     try {
                         if (incomingApproval != null) {
                             wifiStatus = "یک درخواست دیگر در حال بررسی است؛ اتصال جدید رد شد."
                             continue
                         }
-                        val secureSession = withContext(Dispatchers.IO) {
+                        val session = withContext(Dispatchers.IO) {
                             WifiSecureSession.establish(client, initiator = false)
                         }
+                        secureSession = session
                         incomingDeviceName = "دستگاه Wi-Fi · ${client.inetAddress.hostAddress}"
-                        incomingVerificationCode = secureSession.verificationCode
+                        incomingVerificationCode = requireNotNull(secureSession).verificationCode
                         val approval = CompletableDeferred<Boolean>()
                         incomingApproval = approval
                         val approved = try {
@@ -822,7 +827,7 @@ class MainActivity : ComponentActivity() {
                         }
                         wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
                         withContext(Dispatchers.IO) {
-                            receiveOneFile(secureSession.input, secureSession.output)
+                            receiveOneFile(session.input, session.output)
                         }
                         wifiStatus = "فایل از طریق Wi-Fi دریافت و صحت آن تأیید شد."
                     } catch (cancelled: CancellationException) {
@@ -832,6 +837,7 @@ class MainActivity : ComponentActivity() {
                             wifiStatus = "درخواست Wi-Fi ناامن یا نامعتبر رد شد: ${error.message ?: "خطای امنیتی"}"
                         }
                     } finally {
+                        try { secureSession?.close() } catch (_: Exception) { }
                         activeWifiSocket = null
                         try { client.close() } catch (_: Exception) { }
                     }

@@ -782,7 +782,6 @@ class MainActivity : ComponentActivity() {
     }
 
     @SuppressLint("MissingPermission")
-    @SuppressLint("MissingPermission")
     private fun sendBluetoothFiles(uris: List<Uri>) {
         val target = pairedDevices.firstOrNull { it.address == selectedAddress } ?: return
         lifecycleScope.launch {

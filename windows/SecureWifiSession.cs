@@ -331,7 +331,7 @@ internal sealed class SecureWifiSession : IDisposable
             }
         }
 
-        public override ValueTask FlushAsync(CancellationToken cancellationToken = default)
+        public override Task FlushAsync(CancellationToken cancellationToken = default)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             return _inner.FlushAsync(cancellationToken);

@@ -276,6 +276,7 @@ internal object WifiSecurity {
         context: Context,
         onConfirmPairing: suspend (SecureWifiPeer) -> Boolean
     ): SecureWifiPeer = kotlinx.coroutines.withTimeout(PAIRING_TIMEOUT_MS.toLong()) {
+        socket.soTimeout = PAIRING_TIMEOUT_MS
         val peerId = getDeviceIdOrNull(remoteCertificate)
             ?: throw SSLPeerUnverifiedException("The peer device identity could not be read.")
         val fingerprint = getFingerprint(remoteCertificate)
@@ -310,6 +311,7 @@ internal object WifiSecurity {
         }
 
         verifyApplicationProtocol(socket)
+        socket.soTimeout = TRANSFER_IDLE_TIMEOUT_MS
         // Do not permanently trust this fingerprint until the protocol-v3 marker also matches.
         if (needsPairing) {
             preferences.edit().putString("peer_$peerId", fingerprint).apply()

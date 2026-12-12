@@ -223,7 +223,7 @@ class MainActivity : ComponentActivity() {
     private var wifiServerSocket: ServerSocket? = null
     private var wifiDiscoverySocket: DatagramSocket? = null
     private var activeWifiSocket: Socket? = null
-    private var activeWifiSendSocket: Socket? = null
+    @Volatile private var activeWifiSendSocket: Socket? = null
     private var wifiReceiveJob: Job? = null
 
     private val permissionRequest =
@@ -653,7 +653,7 @@ class MainActivity : ComponentActivity() {
                 this,
                 target.host,
                 target.port,
-                onSocketReady = { activeWifiSendSocket = it }
+                onSocketReady = { socket = it; activeWifiSendSocket = it }
             ) { peer -> confirmWifiPairing(peer) }
             secure = session
             socket = session.socket

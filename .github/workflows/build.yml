@@ -88,6 +88,26 @@ jobs:
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain a semantic version such as 0.2.0." }
           dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o artifacts/windows
           if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "SwiftShare.exe was not produced." }
+      - name: Smoke test the published Windows application startup
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'artifacts/windows/SwiftShare.exe').Path
+          $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $process.Refresh()
+            if ($process.HasExited) {
+              throw "SwiftShare.exe exited during startup with code $($process.ExitCode)."
+            }
+            Write-Host "Swift Share remained running after startup for 8 seconds."
+          }
+          finally {
+            $process.Refresh()
+            if (!$process.HasExited) {
+              Stop-Process -Id $process.Id -Force
+              Wait-Process -Id $process.Id -Timeout 10 -ErrorAction SilentlyContinue
+            }
+          }
       - name: Build standard Windows installer
         shell: pwsh
         run: |

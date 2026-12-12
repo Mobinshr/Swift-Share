@@ -1,22 +1,33 @@
-# Swift Share transport security plan
+# Swift Share transport security
 
-## Current release boundary
+## Implemented Wi-Fi protection (v2.11.0)
 
-Protocol v2 verifies that the received file matches its advertised SHA-256 digest and asks the receiver to approve each incoming request. These controls do not encrypt Wi-Fi traffic and do not authenticate the Wi-Fi sender. Use Wi-Fi only on a trusted private LAN; do not send sensitive data over guest, public, or otherwise untrusted networks.
+Every Wi-Fi TCP connection begins with a mandatory secure handshake before the file header is sent or accepted. There is no plaintext fallback.
 
-Bluetooth Classic requests link authentication/encryption from the operating-system Bluetooth stack. This does not substitute for testing the full transfer path on each supported adapter and driver.
+1. The peers exchange fresh ephemeral ECDH public keys on NIST P-256 and independent 32-byte random nonces.
+2. Both derive the same shared secret and use HKDF-SHA-256 to derive separate client-to-server and server-to-client AES-256-GCM keys and nonce prefixes.
+3. Each direction uses monotonically increasing record counters, unique 96-bit GCM nonces, and the counter as authenticated additional data. Records are limited to 64 KiB of plaintext.
+4. Both apps derive an eight-digit short authentication string from the session secret and both nonces. The sender and receiver display that code before file metadata is processed. The users must compare all eight digits and cancel on any mismatch.
+5. The regular file frame (filename, size, SHA-256 and payload) is transported only inside the encrypted record stream. SHA-256 remains an end-to-end file-integrity check; AES-GCM provides transport confidentiality and record integrity.
 
-## Required design for a secure Wi-Fi protocol revision
+The session is authenticated only when users correctly compare the displayed codes. The current release performs this comparison for every file connection; it does not yet persist or pin long-term Wi-Fi device identities. A multi-file queue therefore requires a fresh code comparison for each file.
 
-A future protocol revision must not silently treat an untrusted peer as trusted. The implementation should include:
+## Security properties and limitations
 
-1. A one-time pairing flow that persists a cryptographic identity for each trusted device.
-2. An authenticated key exchange (for example, TLS 1.3 with pinned peer public keys/certificates), with a human-verifiable short authentication string when first pairing.
-3. Mutual peer verification before the sender transmits filenames, sizes, or file contents.
-4. Explicit protocol-version negotiation and downgrade rejection; secure peers must not silently fall back to plaintext.
-5. Tests for invalid certificates/keys, changed identities, replayed pairing data, mismatched authentication strings, interrupted handshakes, and protocol-version mismatch.
-6. Cross-platform interoperability tests between Android 10+ and Windows 10/11 before enabling the secure mode by default.
+- The handshake rejects malformed or unsupported handshakes and does not fall back to plaintext protocol v2.
+- A network intermediary that establishes separate sessions with each endpoint produces different verification codes. Comparing the codes on both physical devices detects that interception.
+- If users skip the comparison or approve a mismatched code, peer authentication is not established.
+- The implementation uses standard platform cryptographic primitives (P-256 ECDH, HKDF-SHA-256 and AES-256-GCM) but is a custom application protocol, not TLS. It has not undergone an independent security audit.
+- Persistent device identities, remembered trust, key rotation/revocation, rate limiting, and formal protocol review remain future work.
+- Bluetooth Classic continues to request authenticated and encrypted links from the operating-system Bluetooth stack.
 
-## Release gate
+## Required validation
 
-Until that design is implemented and independently exercised on real devices, the Wi-Fi security warning in the apps and README must remain visible. Do not describe protocol v2 as encrypted or authenticated.
+Before relying on this mode for sensitive files, perform Android 10+ to Windows 10/11 interoperability testing on real adapters and test:
+- matching and mismatching verification codes;
+- a legacy/plaintext peer and unsupported handshake versions;
+- interrupted or malformed handshakes and truncated/tampered encrypted records;
+- replay, sequence reuse, and altered record authentication tags;
+- cancellation while either side is showing its verification prompt.
+
+Until those checks are completed, users should compare both codes carefully and prefer a trusted private LAN.

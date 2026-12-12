@@ -471,4 +471,69 @@ public sealed class TransferProtocolTests
     }
 
 
+
+    [Fact]
+    public async Task DownloadFinalizationUsesAlreadyCalculatedHashAndMovesOnlyVerifiedFile()
+    {
+        var folder = Path.Combine(
+            Path.GetTempPath(), "SwiftShare-update-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+
+        try
+        {
+            var partialPath = Path.Combine(folder, "SwiftShare-update.exe.partial");
+            var destinationPath = Path.Combine(folder, "SwiftShare-update.exe");
+            var payload = System.Text.Encoding.UTF8.GetBytes("verified in-flight installer payload");
+            await File.WriteAllBytesAsync(partialPath, payload);
+            await File.WriteAllTextAsync(destinationPath, "stale installer");
+
+            var digest = SHA256.HashData(payload);
+            UpdateManager.FinalizeVerifiedDownloadFromHash(
+                partialPath, destinationPath, Convert.ToHexString(digest), digest);
+
+            Assert.False(File.Exists(partialPath));
+            Assert.Equal(payload, await File.ReadAllBytesAsync(destinationPath));
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadFinalizationWithWrongInFlightHashKeepsPreviousInstaller()
+    {
+        var folder = Path.Combine(
+            Path.GetTempPath(), "SwiftShare-update-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+
+        try
+        {
+            var partialPath = Path.Combine(folder, "SwiftShare-update.exe.partial");
+            var destinationPath = Path.Combine(folder, "SwiftShare-update.exe");
+            await File.WriteAllTextAsync(partialPath, "tampered payload");
+            await File.WriteAllTextAsync(destinationPath, "known good installer");
+
+            Assert.Throws<InvalidDataException>(() =>
+                UpdateManager.FinalizeVerifiedDownloadFromHash(
+                    partialPath, destinationPath, new string('0', 64), SHA256.HashData("tampered payload"u8.ToArray())));
+
+            Assert.Equal("known good installer", await File.ReadAllTextAsync(destinationPath));
+            Assert.True(File.Exists(partialPath));
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WindowsUpdaterDownloadUsesBufferedIoAndThrottledProgress()
+    {
+        Assert.Equal(256 * 1024, UpdateManager.DownloadBufferSizeBytes);
+        Assert.Equal(150, UpdateManager.DownloadProgressIntervalMilliseconds);
+    }
+
 }

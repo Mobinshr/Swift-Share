@@ -21,7 +21,7 @@
     <sys:String x:Key="SettingsButton">⚙  Settings</sys:String>
     <sys:String x:Key="BluetoothTitle">Bluetooth</sys:String>
     <sys:String x:Key="BluetoothChecking">Checking for devices…</sys:String>
-    <sys:String x:Key="RefreshDevices">Refresh paired devices</sys:String>
+    <sys:String x:Key="RefreshDevices">Search nearby devices</sys:String>
     <sys:String x:Key="NoPairedDevices">No paired devices found.</sys:String>
     <sys:String x:Key="SendFile">Choose file and send</sys:String>
     <sys:String x:Key="StartReceive">Start receiving</sys:String>
@@ -38,8 +38,8 @@
     <sys:String x:Key="UpdateProgram">Updates</sys:String>
     <sys:String x:Key="NearbyDevicesTitle">Nearby devices</sys:String>
     <sys:String x:Key="PairFirstHint">Pair before sending</sys:String>
-    <sys:String x:Key="PreviouslyPairedTitle">Previously paired devices</sys:String>
+    <sys:String x:Key="PreviouslyPairedTitle">Paired devices</sys:String>
     <sys:String x:Key="PairedLabel">Paired</sys:String>
-    <sys:String x:Key="NoNearbyDevices">No new Bluetooth devices found. Turn on Bluetooth and make the other device discoverable.</sys:String>
+    <sys:String x:Key="NoNearbyDevices">No new discoverable Bluetooth devices found. Turn on Bluetooth and make the other device discoverable.</sys:String>
     <sys:String x:Key="TransferSecurityFooter">Incoming requests require approval. Use Wi-Fi transfer only on a trusted private network.</sys:String>
 </ResourceDictionary>

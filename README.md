@@ -2,7 +2,7 @@
 
 Direct file transfer between Android and Windows over Bluetooth or a shared local Wi-Fi network.
 
-> **Next release:** v2.8.1
+> **Current development target:** v2.9.2
 
 ## Platforms
 
@@ -54,7 +54,8 @@ Bluetooth uses Classic RFCOMM (not Bluetooth LE). Android only accepts paired Bl
 
 - **Android:** The v2.8.0 Material 3 design is the baseline. The next update adds Persian and English UI, with Persian selected by default.
 - **Windows:** The next update aligns the home screen with the Android design using a single Wi-Fi/Bluetooth selector and shared Send/Receive actions.
-- **Bluetooth device list:** Currently discovered devices appear in the main list. Paired devices that are not currently discovered remain in a separate collapsed history section. A newly discovered, unpaired device must first be paired in Windows settings before sending.
+- **Android Bluetooth discovery:** The app actively scans nearby Classic Bluetooth devices. Android 12+ requires the Nearby devices scan permission; Android 10/11 requires location permission and Location Services for scanning. Unpaired devices are visible but cannot be selected for sending until paired in system settings.
+- **Windows Bluetooth discovery:** The app requests in-range/discoverable-only results when the installed 32feet API exposes that overload. Every bonded device remains selectable in a separate collapsed list. On driver/API combinations exposing only the simplified discovery API, Windows may return remembered devices together with inquiry results; the UI does not claim that those fallback entries are definitely nearby.
 - Both apps keep a saved preferred transport and dedicated settings.
 
 ## In-app updates
@@ -89,12 +90,14 @@ Never commit the keystore or its passwords to this public repository, put them i
 
 Starting with v1.0.0, releases are published as standard stable GitHub Releases after the automated Android and Windows test/build jobs pass.
 
-## Next release v2.9.0
+## Current development target v2.9.2
 
-- Windows dashboard redesigned to match the Android layout, with shared Send/Receive buttons and a Wi-Fi/Bluetooth mode selector.
-- Bluetooth devices currently discovered nearby are separated from the collapsed list of paired devices not currently in range.
-- Android language options: Persian and English.
-- Both platforms use the same six-hour, release-metadata-based updater experience.
+- Android Bluetooth now requests the required runtime scan permission and performs an active nearby-device inquiry.
+- Android shows unpaired nearby devices as visible but not sendable until the user pairs them in system settings.
+- Windows uses an in-range/discoverable-only 32feet scan overload when available; bonded devices are kept in a dedicated collapsed list and remain sendable.
+- Some Windows Bluetooth drivers/API builds expose only a simplified discovery method that can include remembered devices; this limitation is documented rather than presenting every result as definitely nearby.
+- Wi-Fi remains unencrypted in protocol v2. A future protocol revision must add explicit device pairing and authenticated encryption before Wi-Fi can be considered suitable for sensitive files.
+- Physical phone-to-PC transfer tests are still required before calling Bluetooth discovery and file transfer hardware-verified.
 
 ## Compatibility
 

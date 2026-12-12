@@ -7,8 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
-using System.Collections;
-using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -96,7 +95,7 @@ public partial class MainWindow : Window
                     .ToArray();
 
                 var pairedAddresses = paired.Select(device => device.Address).ToHashSet();
-                var nearby = DiscoverCurrentlyVisibleBluetoothDevices(client)
+                var nearby = DiscoverCurrentlyVisibleBluetoothDevices()
                     .Where(device => !pairedAddresses.Contains(device.Address))
                     .Select(device => new DeviceItem(
                         device.Name,
@@ -136,68 +135,100 @@ public partial class MainWindow : Window
         }
     }
 
-    private static IEnumerable<(string? Name, BluetoothAddress Address)> DiscoverCurrentlyVisibleBluetoothDevices(
-        BluetoothClient client)
+    private static IEnumerable<(string? Name, BluetoothAddress Address)> DiscoverCurrentlyVisibleBluetoothDevices()
     {
-        var clientType = typeof(BluetoothClient);
-        object? result = null;
-
-        // Prefer the 32feet in-range/discoverable-only API when present. Reflection keeps
-        // this compatible with package builds that expose only the simpler overload.
-        var inRangeMethod = clientType.GetMethod(
-            "DiscoverDevicesInRange",
-            BindingFlags.Public | BindingFlags.Instance,
-            binder: null,
-            types: Type.EmptyTypes,
-            modifiers: null);
-        if (inRangeMethod is not null)
+        var search = new NativeBluetoothDeviceSearchParameters
         {
-            result = inRangeMethod.Invoke(client, null);
-        }
-        else
+            Size = (uint)Marshal.SizeOf<NativeBluetoothDeviceSearchParameters>(),
+            ReturnAuthenticated = false,
+            ReturnRemembered = false,
+            ReturnUnknown = true,
+            ReturnConnected = false,
+            IssueInquiry = true,
+            TimeoutMultiplier = 8,
+            Radio = IntPtr.Zero
+        };
+        var device = new NativeBluetoothDeviceInfo
         {
-            var discoverableOnlyMethod = clientType.GetMethod(
-                "DiscoverDevices",
-                BindingFlags.Public | BindingFlags.Instance,
-                binder: null,
-                types: new[] { typeof(int), typeof(bool), typeof(bool), typeof(bool), typeof(bool) },
-                modifiers: null);
-            if (discoverableOnlyMethod is not null)
-            {
-                result = discoverableOnlyMethod.Invoke(client, new object[] { 255, false, false, false, true });
-            }
-            else
-            {
-                var unknownDevicesMethod = clientType.GetMethod(
-                    "DiscoverDevices",
-                    BindingFlags.Public | BindingFlags.Instance,
-                    binder: null,
-                    types: new[] { typeof(int), typeof(bool), typeof(bool), typeof(bool) },
-                    modifiers: null);
-                if (unknownDevicesMethod is not null)
-                    result = unknownDevicesMethod.Invoke(client, new object[] { 255, false, false, true });
-            }
-        }
+            Size = (uint)Marshal.SizeOf<NativeBluetoothDeviceInfo>()
+        };
 
-        if (result is IEnumerable filteredResults)
+        // Ask the Windows Bluetooth stack for inquiry results, not its cached remembered-device list.
+        var findHandle = BluetoothFindFirstDevice(ref search, ref device);
+        if (findHandle == IntPtr.Zero) yield break;
+
+        try
         {
-            foreach (var item in filteredResults)
+            do
             {
-                if (item is null) continue;
-                var itemType = item.GetType();
-                if (itemType.GetProperty("DeviceAddress")?.GetValue(item) is not BluetoothAddress address)
-                    continue;
-                var name = itemType.GetProperty("DeviceName")?.GetValue(item) as string;
-                yield return (name, address);
+                yield return (device.Name, (BluetoothAddress)device.Address);
+                device = new NativeBluetoothDeviceInfo
+                {
+                    Size = (uint)Marshal.SizeOf<NativeBluetoothDeviceInfo>()
+                };
             }
-            yield break;
+            while (BluetoothFindNextDevice(findHandle, ref device));
         }
-
-        // Compatibility fallback for the simplified API: caller filters bonded entries,
-        // and the UI deliberately avoids claiming that every returned item is in range.
-        foreach (var device in client.DiscoverDevices(255))
-            yield return (device.DeviceName, device.DeviceAddress);
+        finally
+        {
+            BluetoothFindDeviceClose(findHandle);
+        }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeBluetoothDeviceSearchParameters
+    {
+        public uint Size;
+        [MarshalAs(UnmanagedType.Bool)] public bool ReturnAuthenticated;
+        [MarshalAs(UnmanagedType.Bool)] public bool ReturnRemembered;
+        [MarshalAs(UnmanagedType.Bool)] public bool ReturnUnknown;
+        [MarshalAs(UnmanagedType.Bool)] public bool ReturnConnected;
+        [MarshalAs(UnmanagedType.Bool)] public bool IssueInquiry;
+        public byte TimeoutMultiplier;
+        public IntPtr Radio;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeSystemTime
+    {
+        public ushort Year;
+        public ushort Month;
+        public ushort DayOfWeek;
+        public ushort Day;
+        public ushort Hour;
+        public ushort Minute;
+        public ushort Second;
+        public ushort Milliseconds;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct NativeBluetoothDeviceInfo
+    {
+        public uint Size;
+        public ulong Address;
+        public uint ClassOfDevice;
+        [MarshalAs(UnmanagedType.Bool)] public bool Connected;
+        [MarshalAs(UnmanagedType.Bool)] public bool Remembered;
+        [MarshalAs(UnmanagedType.Bool)] public bool Authenticated;
+        public NativeSystemTime LastSeen;
+        public NativeSystemTime LastUsed;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 248)] public string Name;
+    }
+
+    [DllImport("bthprops.cpl", EntryPoint = "BluetoothFindFirstDevice", SetLastError = true)]
+    private static extern IntPtr BluetoothFindFirstDevice(
+        ref NativeBluetoothDeviceSearchParameters searchParameters,
+        ref NativeBluetoothDeviceInfo deviceInfo);
+
+    [DllImport("bthprops.cpl", EntryPoint = "BluetoothFindNextDevice", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool BluetoothFindNextDevice(
+        IntPtr findHandle,
+        ref NativeBluetoothDeviceInfo deviceInfo);
+
+    [DllImport("bthprops.cpl", EntryPoint = "BluetoothFindDeviceClose", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool BluetoothFindDeviceClose(IntPtr findHandle);
 
     private void BluetoothSelection_Changed(object sender, SelectionChangedEventArgs e)
     {

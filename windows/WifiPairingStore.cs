@@ -1,3 +1,4 @@
+using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -29,7 +30,7 @@ internal static class WifiPairingStore
         {
             if (!File.Exists(FilePath)) return Array.Empty<WifiTrustedPeer>();
             var document = JsonSerializer.Deserialize<StoreDocument>(File.ReadAllText(FilePath));
-            return document?.Peers ?? Array.Empty<WifiTrustedPeer>();
+            return document is null ? Array.Empty<WifiTrustedPeer>() : document.Peers;
         }
         catch
         {

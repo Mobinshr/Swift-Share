@@ -56,7 +56,14 @@ internal class WifiSecureSession private constructor(
         private val INFO = "SwiftShare-WiFi-v1".toByteArray(StandardCharsets.US_ASCII)
         private val VERIFY_LABEL = "SwiftShare-Verify-v1".toByteArray(StandardCharsets.US_ASCII)
 
-        fun establish(socket: Socket, initiator: Boolean): WifiSecureSession {
+        fun establish(
+            socket: Socket,
+            initiator: Boolean,
+            pairingSecret: ByteArray? = null
+        ): WifiSecureSession {
+            require(pairingSecret == null || pairingSecret.size == 32) {
+                "کلید جفت‌سازی باید دقیقاً ۲۵۶ بیت باشد."
+            }
             val networkInput = DataInputStream(BufferedInputStream(socket.getInputStream()))
             val networkOutput = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
             val localKeyPair = createKeyPair()
@@ -96,12 +103,38 @@ internal class WifiSecureSession private constructor(
                 "فقط کلید ECDH منحنی P-256 پذیرفته می‌شود."
             }
 
+            val clientPublicKey = if (initiator) localPublicKey else peerPublicKey
+            val serverPublicKey = if (initiator) peerPublicKey else localPublicKey
+            if (pairingSecret != null) {
+                val transcript = "SwiftShare-PairAuth-v1|".toByteArray(StandardCharsets.US_ASCII) +
+                    clientNonce + serverNonce + clientPublicKey + serverPublicKey
+                val localRole = if (initiator) "client" else "server"
+                val remoteRole = if (initiator) "server" else "client"
+                val localProof = hmac(
+                    pairingSecret,
+                    transcript + "|$localRole".toByteArray(StandardCharsets.US_ASCII)
+                )
+                networkOutput.write(localProof)
+                networkOutput.flush()
+                val remoteProof = ByteArray(32)
+                networkInput.readFully(remoteProof)
+                val expectedProof = hmac(
+                    pairingSecret,
+                    transcript + "|$remoteRole".toByteArray(StandardCharsets.US_ASCII)
+                )
+                if (!java.security.MessageDigest.isEqual(remoteProof, expectedProof)) {
+                    throw SecurityException("احراز هویت دستگاه جفت‌شده ناموفق بود.")
+                }
+            }
+
             val agreement = KeyAgreement.getInstance("ECDH")
             agreement.init(localKeyPair.private)
             agreement.doPhase(remoteKey, true)
             val sharedSecret = agreement.generateSecret()
             val salt = clientNonce + serverNonce
-            val pseudoRandomKey = hmac(salt, sharedSecret)
+            val inputKeyMaterial = if (pairingSecret == null) sharedSecret else sharedSecret + pairingSecret
+            val pseudoRandomKey = hmac(salt, inputKeyMaterial)
+            if (inputKeyMaterial !== sharedSecret) inputKeyMaterial.fill(0)
             val material = hkdfExpand(pseudoRandomKey, INFO, 72)
 
             val clientToServerKey = material.copyOfRange(0, 32)
@@ -113,7 +146,7 @@ internal class WifiSecureSession private constructor(
             val verificationHash = hmac(pseudoRandomKey, verificationInput)
             val number = (ByteBuffer.wrap(verificationHash, 0, 4)
                 .order(ByteOrder.BIG_ENDIAN).int.toLong() and 0xffffffffL) % 100_000_000L
-            val code = number.toString().padStart(8, '0')
+            val code = if (pairingSecret == null) number.toString().padStart(8, '0') else ""
 
             val outgoingKey = if (initiator) clientToServerKey else serverToClientKey
             val incomingKey = if (initiator) serverToClientKey else clientToServerKey

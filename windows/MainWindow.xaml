@@ -189,7 +189,7 @@
             </Grid>
         </Border>
 
-        <Border x:Name="MainContentCard" Grid.Row="2"
+        <Border x:Name="MainContentCard" Grid.Row="2" Visibility="Collapsed"
                 Background="{StaticResource AppPanelBrush}"
                 BorderBrush="{StaticResource AppPanelBorderBrush}"
                 BorderThickness="1" CornerRadius="22" Padding="18">
@@ -532,6 +532,77 @@
                             Click="Receive_Click"
                             Style="{StaticResource SecondaryButton}"/>
                 </Grid>
+            </Grid>
+        </Border>
+
+        <Border x:Name="GroupHomeCard" Grid.Row="2"
+                Background="{StaticResource AppPanelBrush}"
+                BorderBrush="{StaticResource AppPanelBorderBrush}"
+                BorderThickness="1" CornerRadius="22" Padding="24">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="اتصال گروهی"
+                           FontSize="24" FontWeight="SemiBold"
+                           HorizontalAlignment="Center"/>
+                <TextBlock x:Name="GroupConnectionStatus" Grid.Row="1"
+                           Text="برای اتصال مستقیم، یک گروه بسازید یا به گروه گوشی بپیوندید."
+                           Foreground="{StaticResource AppMutedBrush}"
+                           FontSize="13" TextAlignment="Center"
+                           TextWrapping="Wrap" Margin="12,12,12,22"/>
+                <Grid Grid.Row="2" HorizontalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="220"/>
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0" Content="ایجاد گروه"
+                            Click="CreateGroup_Click"
+                            Style="{StaticResource PrimaryButton}"
+                            Height="58" FontSize="16"/>
+                    <Button Grid.Column="2" Content="پیوستن به گروه"
+                            Click="JoinGroup_Click"
+                            Style="{StaticResource SecondaryButton}"
+                            Height="58" FontSize="16"/>
+                </Grid>
+                <Border x:Name="GroupQrPanel" Grid.Row="3"
+                        Background="#0D1728" BorderBrush="{StaticResource AppPanelBorderBrush}"
+                        BorderThickness="1" CornerRadius="16" Padding="14"
+                        Margin="0,20,0,14" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Background="White" CornerRadius="10" Padding="8"
+                                Width="176" Height="176">
+                            <Image x:Name="GroupQrImage" Stretch="Uniform"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="18,4,0,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="کد دعوت گروه"
+                                       FontWeight="SemiBold" FontSize="16"/>
+                            <TextBlock x:Name="GroupQrInstructions"
+                                       Text="به شبکهٔ هات‌اسپات میزبان وصل شوید و QR را با Swift Share اسکن کنید."
+                                       Foreground="{StaticResource AppMutedBrush}"
+                                       FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            <TextBlock x:Name="GroupQrAddress"
+                                       Foreground="#8EB9FF" FontSize="12"
+                                       TextWrapping="Wrap" Margin="0,8,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Button x:Name="GroupSendButton" Grid.Row="4"
+                        Content="انتخاب فایل و ارسال"
+                        Click="GroupSend_Click"
+                        Style="{StaticResource PrimaryButton}"
+                        HorizontalAlignment="Stretch" Height="50"
+                        FontSize="15" Visibility="Collapsed"/>
             </Grid>
         </Border>
 

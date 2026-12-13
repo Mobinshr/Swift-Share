@@ -11,6 +11,17 @@
     <sys:String x:Key="SaveFolderLabel">محل ذخیره فایل‌های دریافتی</sys:String>
     <sys:String x:Key="SaveFolderHint">این پوشه برای دریافت فایل با Bluetooth و Wi-Fi استفاده می‌شود.</sys:String>
     <sys:String x:Key="BrowseButton">انتخاب پوشه</sys:String>
+    <sys:String x:Key="DiagnosticsTitle">گزارش‌گیری و عیب‌یابی</sys:String>
+    <sys:String x:Key="DiagnosticsEnabledLabel">ثبت گزارش‌های فنی فعال باشد</sys:String>
+    <sys:String x:Key="DiagnosticsEnabledHint">رویدادهای اتصال، انتقال فایل، مجوزها و بروزرسانی ثبت می‌شوند. محتوای فایل‌ها، رمز Wi-Fi و کلیدهای جفت‌سازی ذخیره نمی‌شوند.</sys:String>
+    <sys:String x:Key="DiagnosticsLevelLabel">سطح جزئیات گزارش</sys:String>
+    <sys:String x:Key="DiagnosticsVerbose">کامل (جزئیات بیشتر)</sys:String>
+    <sys:String x:Key="DiagnosticsInfo">عادی (پیشنهادی)</sys:String>
+    <sys:String x:Key="DiagnosticsWarning">هشدارها و خطاها</sys:String>
+    <sys:String x:Key="DiagnosticsError">فقط خطاها</sys:String>
+    <sys:String x:Key="DiagnosticsRefresh">تازه‌سازی</sys:String>
+    <sys:String x:Key="DiagnosticsExport">خروجی ZIP</sys:String>
+    <sys:String x:Key="DiagnosticsClear">پاک کردن</sys:String>
     <sys:String x:Key="AboutLabel">درباره برنامه</sys:String>
     <sys:String x:Key="WifiSecurityHint">برای هر انتقال Wi-Fi کد امنیتی هشت‌رقمی دو دستگاه را دقیقاً مقایسه کنید؛ بدون تطبیق کد ادامه ندهید.</sys:String>
     <sys:String x:Key="CancelButton">انصراف</sys:String>

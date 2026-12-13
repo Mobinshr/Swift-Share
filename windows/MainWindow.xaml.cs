@@ -76,6 +76,7 @@ public partial class MainWindow : Window
             AnimateEntrance(MainContentCard, 75);
             AnimateEntrance(MainActionsBar, 140);
             UpdateTransportUi();
+            AppDiagnostics.Info("Startup", $"Main window ready. Version={UpdateManager.CurrentVersion}; Transport={_preferences.PreferredTransport}; OS={Environment.OSVersion.Version}");
             await RefreshDevicesAsync();
             _wifiDiscoveryTimer.Tick += async (_, _) =>
             {
@@ -443,6 +444,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) != true) return;
 
         var files = dialog.FileNames;
+        AppDiagnostics.Info("Bluetooth", $"Starting outgoing transfer queue. FileCount={files.Length}; DevicePaired={target.IsPaired}");
         var token = BeginSendOperation();
         TransferProgress.Value = 0;
         var progress = new ProgressUpdateThrottle(
@@ -483,6 +485,7 @@ public partial class MainWindow : Window
                 }, token);
             }
 
+            AppDiagnostics.Info("Bluetooth", $"Outgoing transfer queue completed. FileCount={files.Length}");
             StatusText.Text = AppLocalization.T(
                 files.Length == 1
                     ? "فایل با موفقیت ارسال شد و صحت آن در مقصد تأیید شد."
@@ -501,6 +504,7 @@ public partial class MainWindow : Window
         }
         catch (Exception error)
         {
+            AppDiagnostics.Error("Bluetooth", "Outgoing transfer failed.", error);
             StatusText.Text = AppLocalization.T("ارسال ناموفق بود: ", "Send failed: ") + error.Message;
             MessageBox.Show(this, error.Message, "Swift Share", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -528,6 +532,7 @@ public partial class MainWindow : Window
         }
         try
         {
+            AppDiagnostics.Info("Bluetooth", "Starting Bluetooth receive listener.");
             var listener = new BluetoothListener(TransferProtocol.ServiceUuid) { ServiceName = "Swift Share" };
             listener.Start();
             _listener = listener;
@@ -544,6 +549,7 @@ public partial class MainWindow : Window
         }
         catch (Exception error)
         {
+            AppDiagnostics.Error("Bluetooth", "Bluetooth receive listener failed.", error);
             if (_receiveCancellation?.IsCancellationRequested == true)
                 StatusText.Text = AppLocalization.T("دریافت متوقف شد.", "Receiving stopped.");
             else
@@ -705,8 +711,10 @@ public partial class MainWindow : Window
 
     private async Task DiscoverPairedWifiPeersAsync(bool updateStatus = true)
     {
+        AppDiagnostics.Verbose("Wi-Fi", "Starting paired-device discovery.");
         var found = await WifiTransport.DiscoverAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
         var trusted = found.Where(peer => WifiPairingStore.GetSecret(peer.DeviceId) is not null).ToArray();
+        AppDiagnostics.Info("Wi-Fi", $"Discovery completed. Visible={found.Count}; Paired={trusted.Length}");
         _wifiDevices.Clear();
         foreach (var peer in trusted) _wifiDevices.Add(peer);
         EmptyWifiDevicesText.Visibility = trusted.Length == 0
@@ -964,6 +972,7 @@ public partial class MainWindow : Window
         if (_wifiListener is not null) return;
         try
         {
+            AppDiagnostics.Info("Wi-Fi", "Starting direct Wi-Fi receive and discovery services.");
             if (_preferences.WifiDeviceId.Length != 32)
                 _preferences.WifiDeviceId = Guid.NewGuid().ToString("N");
             _preferences.Save();
@@ -1001,6 +1010,7 @@ public partial class MainWindow : Window
         }
         catch (Exception error)
         {
+            AppDiagnostics.Error("Wi-Fi", "Could not start Wi-Fi services.", error);
             if (_wifiCancellation?.IsCancellationRequested == true) return;
             WifiStatusText.Text = AppLocalization.T("راه‌اندازی Wi-Fi ناموفق بود: ", "Could not start Wi-Fi: ") + error.Message;
             StopWifiReceiving();
@@ -1036,6 +1046,7 @@ public partial class MainWindow : Window
                     client.SendTimeout = 120_000;
                     using var networkStream = client.GetStream();
                     var identity = WifiTransport.ReadPeerIdentity(networkStream);
+                    AppDiagnostics.Info("Wi-Fi", "Incoming peer identity received; validating pairing and secure session.");
                     var storedSecret = WifiPairingStore.GetSecret(identity.DeviceId);
                     var isPaired = storedSecret is not null;
                     var pairingSecret = storedSecret ?? _wifiInvitationSecret?.ToArray()
@@ -1073,6 +1084,7 @@ public partial class MainWindow : Window
                         MessageBoxImage.Question);
                     if (approval != MessageBoxResult.Yes)
                     {
+                        AppDiagnostics.Info("Wi-Fi", "Incoming transfer request declined by user.");
                         WifiStatusText.Text = AppLocalization.T("درخواست دریافت از ", "Incoming request from ") + identity.Name + AppLocalization.T(" رد شد.", " was rejected.");
                         continue;
                     }
@@ -1080,6 +1092,7 @@ public partial class MainWindow : Window
                     WifiStatusText.Text = AppLocalization.T("در حال دریافت و بررسی فایل رمزنگاری‌شده از طریق Wi-Fi…", "Receiving and verifying the encrypted Wi-Fi file…");
                     var path = await Task.Run(
                         () => TransferProtocol.ReceiveFileAsync(secureSession.Stream, progress, token, _preferences.SaveFolder), token);
+                    AppDiagnostics.Info("Wi-Fi", "Incoming encrypted file transfer completed and verified.");
                     WifiStatusText.Text = AppLocalization.T("فایل دریافت و صحت آن تأیید شد: ", "File received and verified: ") + Path.GetFileName(path);
                     StatusText.Text = AppLocalization.T("دریافت Wi-Fi کامل شد.", "Wi-Fi receiving completed.");
                 }
@@ -1089,6 +1102,7 @@ public partial class MainWindow : Window
                 }
                 catch (Exception error) when (!token.IsCancellationRequested)
                 {
+                    AppDiagnostics.Error("Wi-Fi", "Incoming file transfer failed.", error);
                     WifiStatusText.Text = AppLocalization.T("دریافت فایل ناموفق بود: ", "File receive failed: ") + error.Message;
                 }
                 finally
@@ -1210,6 +1224,7 @@ public partial class MainWindow : Window
 
         try
         {
+            AppDiagnostics.Info("Updates", "Checking GitHub release metadata.");
             if (_availableUpdate is null)
             {
                 _updateStatus = AppLocalization.T("در حال بررسی نسخه جدید در گیت‌هاب…", "Checking GitHub for updates…");
@@ -1224,6 +1239,7 @@ public partial class MainWindow : Window
 
                 if (update is null)
                 {
+                    AppDiagnostics.Info("Updates", "No newer stable version was found.");
                     _updateStatus = AppLocalization.T("برنامه به‌روز است · نسخه ", "App is up to date · version ")
                         + UpdateManager.CurrentVersion;
                     _updateButtonText = AppLocalization.T("بررسی به‌روزرسانی", "Check for updates");
@@ -1235,6 +1251,7 @@ public partial class MainWindow : Window
                 }
 
                 _availableUpdate = update;
+                AppDiagnostics.Info("Updates", $"New stable version available: {_availableUpdate.Version}");
             }
 
             _updateStatus = AppLocalization.T("نسخه ", "Version ") + _availableUpdate!.Version
@@ -1254,6 +1271,7 @@ public partial class MainWindow : Window
         }
         catch (Exception error)
         {
+            AppDiagnostics.Error("Updates", "Update check failed.", error);
             _updateStatus = AppLocalization.T("بررسی به‌روزرسانی ناموفق بود: ", "Update check failed: ") + error.Message;
             _availableUpdate = null;
             _preferences.UpdateAvailable = false;

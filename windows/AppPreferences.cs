@@ -8,6 +8,8 @@ internal sealed class AppPreferences
     internal string PreferredTransport { get; set; } = "wifi";
     internal string Language { get; set; } = "fa";
     internal bool AutoCheckUpdates { get; set; } = true;
+    internal bool DiagnosticsEnabled { get; set; } = true;
+    internal string DiagnosticsLevel { get; set; } = "INFO";
     internal DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;
     internal bool UpdateAvailable { get; set; }
     internal string SaveFolder { get; set; } = DefaultSaveFolder;
@@ -31,6 +33,9 @@ internal sealed class AppPreferences
             if (value.PreferredTransport is not ("wifi" or "bluetooth"))
                 value.PreferredTransport = "wifi";
             value.Language = value.Language == "en" ? "en" : "fa";
+            value.DiagnosticsLevel = value.DiagnosticsLevel?.Trim().ToUpperInvariant() is "VERBOSE" or "INFO" or "WARNING" or "ERROR"
+                ? value.DiagnosticsLevel.Trim().ToUpperInvariant()
+                : "INFO";
             if (string.IsNullOrWhiteSpace(value.SaveFolder))
                 value.SaveFolder = DefaultSaveFolder;
             return value;

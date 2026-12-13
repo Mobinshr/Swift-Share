@@ -27,6 +27,7 @@ public partial class App : Application
         try
         {
             var preferences = AppPreferences.Load();
+            AppDiagnostics.Configure(preferences.DiagnosticsEnabled, preferences.DiagnosticsLevel);
             AppLocalization.Apply(preferences.Language);
 
             var mainWindow = new MainWindow();

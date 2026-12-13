@@ -69,24 +69,6 @@
                         BorderThickness="1" CornerRadius="16"
                         Padding="17" Margin="0,11,0,0">
                     <StackPanel>
-                        <TextBlock Text="{DynamicResource TransportLabel}"
-                                   FontSize="15" FontWeight="SemiBold"/>
-                        <ComboBox x:Name="TransportCombo" Margin="0,10,0,0">
-                            <ComboBoxItem Content="Wi-Fi" Tag="wifi"/>
-                            <ComboBoxItem Content="Bluetooth" Tag="bluetooth"/>
-                        </ComboBox>
-                        <TextBlock Text="{DynamicResource TransportHint}"
-                                   Foreground="{StaticResource AppMutedBrush}"
-                                   FontSize="11" Margin="0,7,0,0"
-                                   TextWrapping="Wrap"/>
-                    </StackPanel>
-                </Border>
-
-                <Border Background="{StaticResource AppPanelBrush}"
-                        BorderBrush="{StaticResource AppPanelBorderBrush}"
-                        BorderThickness="1" CornerRadius="16"
-                        Padding="17" Margin="0,11,0,0">
-                    <StackPanel>
                         <CheckBox x:Name="AutoUpdatesCheck"
                                   Content="{DynamicResource AutoUpdatesLabel}"
                                   FontSize="13"/>

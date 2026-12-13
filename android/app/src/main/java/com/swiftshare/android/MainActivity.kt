@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
     private var appServicesStarted = false
     private var showSettings by mutableStateOf(false)
     private var selectedAddress by mutableStateOf("")
-    private var status by mutableStateOf("در حال آماده‌سازی بلوتوث")
+    private var status by mutableStateOf("در حال آماده‌سازی اتصال مستقیم")
     private var progress by mutableFloatStateOf(0f)
     private var sendInProgress by mutableStateOf(false)
     private var sendJob: Job? = null
@@ -1929,11 +1929,11 @@ private fun PermissionsIntroDialog(
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("برای کارکرد کامل Swift Share، دسترسی‌های زیر لازم‌اند:")
                 Text("• دوربین: اسکن کد QR و جفت‌سازی امن")
-                Text("• دستگاه‌های نزدیک: جست‌وجوی بلوتوث و اتصال به دستگاه‌ها")
+                Text("• شبکه Wi-Fi: ایجاد هات‌اسپات یا پیوستن به گروه دستگاه دیگر")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     Text("• دستگاه‌های Wi-Fi نزدیک: راه‌اندازی اتصال مستقیم")
                 } else {
-                    Text("• مکان‌یابی در Android 10 تا 12: الزام خود اندروید برای اسکن بلوتوث و ساخت هات‌اسپات؛ برنامه مختصات GPS را نمی‌خواند.")
+                    Text("• مکان‌یابی در Android 10 تا 12: الزام خود اندروید برای راه‌اندازی هات‌اسپات؛ برنامه مختصات GPS را نمی‌خواند.")
                 }
                 Text("پس از ادامه، پنجره‌های رسمی اندروید برای تأیید هر گروه مجوز نمایش داده می‌شوند. می‌توانی هر مجوز را جداگانه رد کنی؛ قابلیت مربوط به آن مجوز در دسترس نخواهد بود.")
                 Row(verticalAlignment = Alignment.CenterVertically) {

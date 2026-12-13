@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private Task? _wifiDiscoveryTask;
     private byte[]? _wifiInvitationSecret;
     private string _wifiQrAddress = "";
+    private bool _showGroupInvitation;
     private BluetoothListener? _listener;
     private BluetoothClient? _activeClient;
     private CancellationTokenSource? _receiveCancellation;
@@ -60,6 +61,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _preferences.PreferredTransport = "wifi";
+        _preferences.Save();
         NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
         FlowDirection = _preferences.Language == "fa"
             ? FlowDirection.RightToLeft
@@ -67,6 +70,7 @@ public partial class MainWindow : Window
         DevicesList.ItemsSource = _devices;
         PairedDevicesList.ItemsSource = _pairedDevices;
         WifiDevicesList.ItemsSource = _wifiDevices;
+        GroupDevicesList.ItemsSource = _wifiDevices;
         _updateStatus = AppLocalization.T("نسخه فعلی: ", "Current version: ") + UpdateManager.CurrentVersion;
         _updateButtonText = AppLocalization.T("بررسی به‌روزرسانی", "Check for updates");
         Loaded += async (_, _) =>
@@ -77,7 +81,6 @@ public partial class MainWindow : Window
             AnimateEntrance(MainActionsBar, 140);
             UpdateTransportUi();
             AppDiagnostics.Info("Startup", $"Main window ready. Version={UpdateManager.CurrentVersion}; Transport={_preferences.PreferredTransport}; OS={Environment.OSVersion.Version}");
-            await RefreshDevicesAsync();
             _wifiDiscoveryTimer.Tick += async (_, _) =>
             {
                 if (_preferences.PreferredTransport == "wifi" && _sendCancellation is null &&
@@ -118,6 +121,205 @@ public partial class MainWindow : Window
     }
 
     private async void RefreshDevices_Click(object sender, RoutedEventArgs e) => await RefreshDevicesAsync();
+
+    private async void CreateGroup_Click(object sender, RoutedEventArgs e)
+    {
+        _showGroupInvitation = true;
+        _preferences.PreferredTransport = "wifi";
+        _preferences.Save();
+        GroupQrPanel.Visibility = Visibility.Collapsed;
+        GroupConnectionStatus.Text = AppLocalization.T(
+            "در حال آماده‌سازی گروه و سرویس دریافت امن…",
+            "Preparing the group and secure receive service…");
+        await EnsureWifiServicesStartedAsync();
+        try
+        {
+            ShowWifiConnectionQr();
+            GroupConnectionStatus.Text = AppLocalization.T(
+                "گروه آماده است. دستگاه دیگر باید به همین شبکهٔ Wi-Fi یا هات‌اسپات متصل شود و کد را اسکن کند.",
+                "Group is ready. The other device must join this Wi-Fi network or hotspot and scan the invitation.");
+        }
+        catch (Exception)
+        {
+            GroupConnectionStatus.Text = AppLocalization.T(
+                "برای ایجاد گروه مستقیم، هات‌اسپات موبایل ویندوز را روشن کنید؛ سپس دوباره «ایجاد گروه» را بزنید. در صورت نیاز، اتصال Wi-Fi را نیز بررسی کنید.",
+                "Enable Windows Mobile Hotspot, then select Create group again. Check the Wi-Fi connection if the invitation still cannot be created.");
+            try
+            {
+                Process.Start(new ProcessStartInfo("ms-settings:network-mobilehotspot")
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception error)
+            {
+                AppDiagnostics.Warning("Group", "Could not open Windows Mobile Hotspot settings: " + error.Message);
+            }
+        }
+    }
+
+    private async void JoinGroup_Click(object sender, RoutedEventArgs e)
+    {
+        _showGroupInvitation = false;
+        var invitation = PromptForGroupInvitation();
+        if (string.IsNullOrWhiteSpace(invitation)) return;
+        GroupConnectionStatus.Text = AppLocalization.T(
+            "در حال اعتبارسنجی دعوت‌نامه و برقراری اتصال امن…",
+            "Validating the invitation and establishing a secure connection…");
+        try
+        {
+            await EnsureWifiServicesStartedAsync();
+            await JoinWifiInvitationAsync(invitation);
+        }
+        catch (Exception error)
+        {
+            AppDiagnostics.Error("Group", "Could not join the group.", error);
+            GroupConnectionStatus.Text = AppLocalization.T("پیوستن به گروه ناموفق بود: ", "Could not join the group: ") + error.Message;
+            MessageBox.Show(this, error.Message, "Swift Share", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void GroupSend_Click(object sender, RoutedEventArgs e) => await SendWifiAsync();
+
+    private void GroupDevicesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (GroupDevicesList.SelectedItem is WifiPeer selected)
+        {
+            WifiDevicesList.SelectedItem = _wifiDevices.FirstOrDefault(
+                peer => peer.DeviceId == selected.DeviceId);
+            GroupSendButton.IsEnabled = true;
+        }
+        else
+        {
+            WifiDevicesList.SelectedItem = null;
+            GroupSendButton.IsEnabled = false;
+        }
+    }
+
+
+    private string? PromptForGroupInvitation()
+    {
+        var dialog = new Window
+        {
+            Title = AppLocalization.T("پیوستن به گروه", "Join group"),
+            Owner = this,
+            Width = 560,
+            Height = 310,
+            MinWidth = 440,
+            MinHeight = 260,
+            ResizeMode = ResizeMode.CanResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (Brush)FindResource("AppBackgroundBrush"),
+            Foreground = (Brush)FindResource("AppPrimaryTextBrush"),
+            FontFamily = new System.Windows.Media.FontFamily("Segoe UI")
+        };
+        var grid = new Grid { Margin = new Thickness(20) };
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var description = new TextBlock
+        {
+            Text = AppLocalization.T(
+                "کد دعوتی را که دستگاه میزبان از صفحهٔ ایجاد گروه کپی کرده است، اینجا وارد کنید. ابتدا به هات‌اسپات میزبان وصل شوید.",
+                "Paste the invitation copied from the host's Create group screen. Connect to the host hotspot first."),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 12),
+            Foreground = (Brush)FindResource("AppMutedBrush")
+        };
+        Grid.SetRow(description, 0);
+        var input = new TextBox
+        {
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            FontSize = 12,
+            Padding = new Thickness(10),
+            MinHeight = 100
+        };
+        Grid.SetRow(input, 1);
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 14, 0, 0)
+        };
+        var join = new Button
+        {
+            Content = AppLocalization.T("اتصال", "Join"),
+            Style = (Style)FindResource("PrimaryButton"),
+            MinWidth = 110,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
+        var cancel = new Button
+        {
+            Content = AppLocalization.T("انصراف", "Cancel"),
+            Style = (Style)FindResource("SecondaryButton"),
+            MinWidth = 100
+        };
+        join.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(input.Text)) dialog.DialogResult = true;
+        };
+        cancel.Click += (_, _) => dialog.DialogResult = false;
+        buttons.Children.Add(cancel);
+        buttons.Children.Add(join);
+        Grid.SetRow(buttons, 2);
+        grid.Children.Add(description);
+        grid.Children.Add(input);
+        grid.Children.Add(buttons);
+        dialog.Content = grid;
+        dialog.Loaded += (_, _) => input.Focus();
+        return dialog.ShowDialog() == true ? input.Text.Trim() : null;
+    }
+
+    private async Task JoinWifiInvitationAsync(string payload)
+    {
+        if (!WifiTransport.TryParseConnectionInvitation(payload, out var target) ||
+            target is null || target.PairingSecret is null)
+            throw new InvalidDataException("کد دعوت گروه معتبر نیست یا کلید امن آن ناقص است.");
+
+        if (_preferences.WifiDeviceId.Length != 32)
+            _preferences.WifiDeviceId = Guid.NewGuid().ToString("N");
+        _preferences.Save();
+
+        using var client = new TcpClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await client.ConnectAsync(target.Address, target.Port, timeout.Token);
+        client.ReceiveTimeout = 20_000;
+        client.SendTimeout = 20_000;
+        using var networkStream = client.GetStream();
+        WifiTransport.WritePeerIdentity(
+            networkStream, _preferences.WifiDeviceId, Environment.MachineName);
+        using (var secureSession = await Task.Run(() => SecureWifiSession.Establish(
+            networkStream, initiator: true, pairingSecret: target.PairingSecret)))
+        {
+            secureSession.Stream.WriteByte(WifiTransport.PairCommand);
+            secureSession.Stream.Flush();
+            if (secureSession.Stream.ReadByte() != WifiTransport.PairAcceptedCommand)
+                throw new CryptographicException("دستگاه میزبان جفت‌سازی گروه را تأیید نکرد.");
+        }
+
+        WifiPairingStore.SavePeer(
+            target.DeviceId, target.Name, target.AddressText, target.PairingSecret);
+        var paired = target;
+        var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == paired.DeviceId);
+        if (existing is not null) _wifiDevices.Remove(existing);
+        _wifiDevices.Add(paired);
+        WifiDevicesList.SelectedItem = paired;
+        GroupDevicesList.SelectedItem = paired;
+        GroupActionsPanel.Visibility = Visibility.Collapsed;
+        GroupDevicesPanel.Visibility = Visibility.Visible;
+        GroupSendButton.Visibility = Visibility.Visible;
+        GroupQrPanel.Visibility = Visibility.Collapsed;
+        GroupActionsPanel.Visibility = Visibility.Collapsed;
+        GroupDevicesPanel.Visibility = Visibility.Visible;
+        GroupConnectionStatus.Text = AppLocalization.T("به گروه «", "Joined group with ") +
+            paired.Name + AppLocalization.T(" متصل شدید؛ ارسال و دریافت دوطرفه فعال است.",
+                ". Two-way file sending and receiving are now enabled.");
+        WifiStatusText.Text = GroupConnectionStatus.Text;
+        AppDiagnostics.Info("Group", "Secure group pairing completed with " + paired.DeviceId);
+    }
+
 
     private async Task RefreshDevicesAsync()
     {
@@ -715,15 +917,25 @@ public partial class MainWindow : Window
         var found = await WifiTransport.DiscoverAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
         var trusted = found.Where(peer => WifiPairingStore.GetSecret(peer.DeviceId) is not null).ToArray();
         AppDiagnostics.Info("Wi-Fi", $"Discovery completed. Visible={found.Count}; Paired={trusted.Length}");
+        var selectedIdBeforeRefresh = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId
+            ?? (WifiDevicesList.SelectedItem as WifiPeer)?.DeviceId;
         _wifiDevices.Clear();
         foreach (var peer in trusted) _wifiDevices.Add(peer);
         EmptyWifiDevicesText.Visibility = trusted.Length == 0
             ? Visibility.Visible
             : Visibility.Collapsed;
-        if (trusted.Length == 1) WifiDevicesList.SelectedIndex = 0;
-        else if (trusted.All(peer => peer.DeviceId != (WifiDevicesList.SelectedItem as WifiPeer)?.DeviceId))
-            WifiDevicesList.SelectedIndex = -1;
+        var selectedPeer = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == selectedIdBeforeRefresh)
+            ?? _wifiDevices.FirstOrDefault();
+        GroupDevicesList.SelectedItem = selectedPeer;
+        WifiDevicesList.SelectedItem = selectedPeer;
 
+        GroupSendButton.Visibility = trusted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        GroupDevicesPanel.Visibility = trusted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        GroupActionsPanel.Visibility = trusted.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (trusted.Length > 0)
+        {
+            GroupConnectionStatus.Text = AppLocalization.T("گروه متصل است؛ ارسال و دریافت دوطرفه فعال است.", "Group connected. Two-way sending and receiving are enabled.");
+        }
         if (updateStatus)
         {
             WifiStatusText.Text = trusted.Length == 0
@@ -875,6 +1087,12 @@ public partial class MainWindow : Window
         bitmap.Freeze();
 
         WifiQrImage.Source = bitmap;
+        GroupQrImage.Source = bitmap;
+        GroupQrPanel.Visibility = _showGroupInvitation ? Visibility.Visible : Visibility.Collapsed;
+        GroupQrAddress.Text = AppLocalization.T("نشانی میزبان: ", "Host address: ") + address;
+        GroupQrInstructions.Text = AppLocalization.T(
+            "دستگاه دیگر را به هات‌اسپات یا همین شبکه وصل کنید و QR را با Swift Share اسکن کنید.",
+            "Connect the other device to this hotspot or Wi-Fi network, then scan the QR using Swift Share.");
         _wifiQrAddress = address.ToString();
         WifiQrTitle.Text = AppLocalization.T(
             "برای جفت‌سازی، این کد را فقط یک‌بار با گوشی اسکن کنید.",
@@ -887,11 +1105,11 @@ public partial class MainWindow : Window
     }
     private static IPAddress GetPreferredLocalIpv4Address()
     {
-        var candidates = new List<(IPAddress Address, bool HasGateway)>();
+        var candidates = new List<(IPAddress Address, bool HasGateway, bool IsWireless)>();
         foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (network.OperationalStatus != OperationalStatus.Up ||
-                network.NetworkInterfaceType != NetworkInterfaceType.Wireless80211)
+                network.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
                 continue;
 
             try
@@ -913,7 +1131,7 @@ public partial class MainWindow : Window
                         (octets[0] == 169 && octets[1] == 254))
                         continue;
 
-                    candidates.Add((candidate, hasGateway));
+                    candidates.Add((candidate, hasGateway, network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211));
                 }
             }
             catch (NetworkInformationException)
@@ -923,7 +1141,9 @@ public partial class MainWindow : Window
         }
 
         var selected = candidates
-            .OrderByDescending(candidate => candidate.HasGateway)
+            .OrderByDescending(candidate => candidate.Address.ToString().StartsWith("192.168.137.", StringComparison.Ordinal))
+            .ThenByDescending(candidate => candidate.IsWireless)
+            .ThenByDescending(candidate => candidate.HasGateway)
             .FirstOrDefault();
         return selected.Address ?? throw new InvalidOperationException(
             "No active Wi-Fi IPv4 address was found. Connect the laptop to the phone's direct Wi-Fi hotspot first.");
@@ -1066,6 +1286,10 @@ public partial class MainWindow : Window
                             _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
                             ShowWifiConnectionQr();
                         }
+                        GroupActionsPanel.Visibility = Visibility.Collapsed;
+                        GroupDevicesPanel.Visibility = Visibility.Visible;
+                        GroupSendButton.Visibility = Visibility.Visible;
+                        GroupConnectionStatus.Text = AppLocalization.T("گروه با «", "Group connected with ") + identity.Name + AppLocalization.T("»؛ ارسال و دریافت دوطرفه فعال است.", ". Two-way sending and receiving are enabled.");
                         WifiStatusText.Text = AppLocalization.T("دستگاه با موفقیت جفت شد: ", "Device paired successfully: ") + identity.Name;
                         _ = DiscoverPairedWifiPeersAsync();
                         continue;

@@ -1,6 +1,7 @@
 package com.swiftshare.android
 
 import android.Manifest
+import android.graphics.Bitmap
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,6 +25,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.Wifi
@@ -48,6 +50,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -159,6 +162,8 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 
 private val SERVICE_UUID: UUID = UUID.fromString("A2B4C6D8-E0F1-4A23-9B5C-7D8E9F001122")
 private const val MINIMUM_FREE_SPACE = 16L * 1024L * 1024L
@@ -219,6 +224,9 @@ class MainActivity : ComponentActivity() {
     private val wifiPeers = mutableStateListOf<WifiPeer>()
     private var selectedWifiHost by mutableStateOf("")
     private var wifiStatus by mutableStateOf("هم‌اکنون دستگاهی جست‌وجو نشده است.")
+    private var groupInvitation by mutableStateOf("")
+    private var showGroupInvitationDialog by mutableStateOf(false)
+    private var groupInviteSecret: ByteArray? = null
     private var wifiReceiving by mutableStateOf(false)
     private var showQrScanner by mutableStateOf(false)
     private var pendingWifiSend = false
@@ -230,7 +238,7 @@ class MainActivity : ComponentActivity() {
     private var appServicesStarted = false
     private var showSettings by mutableStateOf(false)
     private var selectedAddress by mutableStateOf("")
-    private var status by mutableStateOf("در حال آماده‌سازی بلوتوث")
+    private var status by mutableStateOf("در حال آماده‌سازی اتصال مستقیم")
     private var progress by mutableFloatStateOf(0f)
     private var sendInProgress by mutableStateOf(false)
     private var sendJob: Job? = null
@@ -264,6 +272,9 @@ class MainActivity : ComponentActivity() {
     private var wifiHotspotPassword by mutableStateOf("")
     private var wifiHotspotStatus by mutableStateOf("در حال آماده‌سازی نقطه اتصال گوشی…")
     private var wifiLocationRequired by mutableStateOf(false)
+    private var groupJoinRequested = false
+    private var pendingJoinQrAfterWifiSettings = false
+    private var manualHotspotSetupPending = false
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -316,7 +327,7 @@ class MainActivity : ComponentActivity() {
         DiagnosticLogger.initialize(this)
         cleanupInstalledUpdate(this)
         val appPreferences = getSharedPreferences("swift_share_settings", MODE_PRIVATE)
-        preferredTransport = appPreferences.getString("preferred_transport", "wifi") ?: "wifi"
+        preferredTransport = "wifi"
         language = appPreferences.getString("language", "fa") ?: "fa"
         AppLanguage.currentLanguage = language
         dontShowPermissionsIntro = appPreferences.getBoolean(PERMISSIONS_INTRO_SEEN, false)
@@ -381,6 +392,7 @@ class MainActivity : ComponentActivity() {
                             wifiLocationRequired = wifiLocationRequired,
                             onCopyHotspotPassword = { copyHotspotPassword() },
                             onRetryHotspot = { openHotspotLocationSettings() },
+                            onManualHotspotSetup = { openManualHotspotSettings() },
                             preferredTransport = preferredTransport,
                             onPreferredChange = { savePreferredTransport(it) },
                             onRefresh = { refreshPairedDevices() },
@@ -394,6 +406,12 @@ class MainActivity : ComponentActivity() {
                             onSelectWifi = { selectWifiPeer(it) },
                             onScanWifiQr = { requestWifiQrScan() },
                             onOpenSettings = { showSettings = true },
+                            onCreateGroup = { createWifiGroup() },
+                            onJoinGroup = { prepareToJoinGroup() },
+                            groupInvitation = groupInvitation,
+                            showGroupInvitationDialog = showGroupInvitationDialog,
+                            onDismissGroupInvitation = { showGroupInvitationDialog = false },
+                            onCopyGroupInvitation = { copyGroupInvitation() },
                             onAcceptIncoming = { answerIncoming(true) },
                             onRejectIncoming = { answerIncoming(false) },
                         )
@@ -473,10 +491,6 @@ class MainActivity : ComponentActivity() {
             } else {
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(Manifest.permission.BLUETOOTH_SCAN)
-                add(Manifest.permission.BLUETOOTH_CONNECT)
-            }
         }.distinct().filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
@@ -496,22 +510,13 @@ class MainActivity : ComponentActivity() {
         if (appServicesStarted) return
         appServicesStarted = true
         DiagnosticLogger.info("App", "Starting device services. Transport=$preferredTransport; API=${Build.VERSION.SDK_INT}")
-        val bluetoothConnectGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-        val bluetoothScanPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-            Manifest.permission.BLUETOOTH_SCAN else Manifest.permission.ACCESS_FINE_LOCATION
-        val bluetoothScanGranted = ContextCompat.checkSelfPermission(this, bluetoothScanPermission) == PackageManager.PERMISSION_GRANTED
-        if (bluetoothConnectGranted && bluetoothScanGranted) refreshPairedDevices()
-        else status = "برای استفاده از بلوتوث، مجوز دستگاه‌های نزدیک را تأیید کن."
-        if (preferredTransport == "wifi") {
-            startWifiReceiving()
-            val hotspotPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-                Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
-            if (ContextCompat.checkSelfPermission(this, hotspotPermission) == PackageManager.PERMISSION_GRANTED)
-                startWifiHotspot()
-            else wifiHotspotStatus = "برای ساخت هات‌اسپات، مجوز Wi-Fi یا مکان‌یابی موردنیاز اندروید را تأیید کن."
-            discoverWifiPeers()
-        }
+        startWifiReceiving()
+        val hotspotPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
+        if (ContextCompat.checkSelfPermission(this, hotspotPermission) == PackageManager.PERMISSION_GRANTED)
+            startWifiHotspot()
+        else wifiHotspotStatus = "برای ساخت هات‌اسپات، مجوز Wi-Fi یا مکان‌یابی موردنیاز اندروید را تأیید کن."
+        discoverWifiPeers()
     }
 
     private fun withBluetoothPermission(action: () -> Unit) {
@@ -711,6 +716,97 @@ class MainActivity : ComponentActivity() {
         filePicker.launch(arrayOf("*/*"))
     }
 
+    private fun createWifiGroup() {
+        groupJoinRequested = false
+        pendingJoinQrAfterWifiSettings = false
+        showGroupInvitationDialog = true
+        groupInvitation = ""
+        groupInviteSecret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        startWifiReceiving()
+        startWifiHotspot()
+        wifiStatus = "در حال آماده‌سازی گروه و ساخت کد اتصال امن…"
+        lifecycleScope.launch {
+            repeat(30) {
+                val host = withContext(Dispatchers.IO) { findLocalWifiIpv4Address() }
+                if (wifiHotspotReservation != null && wifiServerSocket != null && !host.isNullOrBlank()) {
+                    val secret = groupInviteSecret ?: return@launch
+                    val deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                    groupInvitation = WifiTransport.createConnectionInvitation(
+                        deviceName,
+                        WifiPairingStore.localDeviceId(this@MainActivity),
+                        host,
+                        secret
+                    )
+                    wifiStatus = "گروه آماده است؛ رایانه را به هات‌اسپات گوشی وصل کنید و در Swift Share گزینه «پیوستن به گروه» را بزنید."
+                    return@launch
+                }
+                delay(500L)
+            }
+            if (groupInvitation.isBlank()) {
+                wifiStatus = if (wifiHotspotName.isBlank())
+                    "ساخت خودکار هات‌اسپات موفق نشد. از تنظیمات Wi-Fi گوشی یک نقطه اتصال روشن کنید و دوباره «ایجاد گروه» را بزنید."
+                else
+                    "هات‌اسپات آماده است، اما نشانی شبکه هنوز در دسترس نیست. Wi-Fi را یک‌بار خاموش و روشن کنید و دوباره تلاش کنید."
+            }
+        }
+    }
+
+    private fun findLocalWifiIpv4Address(): String? {
+        return try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return null
+            val addresses = mutableListOf<Pair<Int, String>>()
+            while (interfaces.hasMoreElements()) {
+                val network = interfaces.nextElement()
+                if (!network.isUp || network.isLoopback || network.isVirtual) continue
+                val preferredInterface = network.name.contains("wlan", ignoreCase = true) ||
+                    network.name.contains("ap", ignoreCase = true)
+                val entries = network.inetAddresses
+                while (entries.hasMoreElements()) {
+                    val address = entries.nextElement()
+                    if (address !is java.net.Inet4Address || address.isLoopbackAddress ||
+                        address.isLinkLocalAddress || address.isMulticastAddress) continue
+                    val host = address.hostAddress ?: continue
+                    val score = when {
+                        host == "192.168.49.1" -> 100
+                        host.startsWith("192.168.") && preferredInterface -> 90
+                        host.startsWith("192.168.") -> 80
+                        preferredInterface -> 50
+                        else -> 10
+                    }
+                    addresses += score to host
+                }
+            }
+            addresses.maxByOrNull { it.first }?.second
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun copyGroupInvitation() {
+        if (groupInvitation.isBlank()) return
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Swift Share group invitation", groupInvitation))
+        wifiStatus = "کد دعوت گروه کپی شد؛ آن را در ویندوز در بخش «پیوستن به گروه» وارد کنید."
+    }
+
+    private fun prepareToJoinGroup() {
+        groupJoinRequested = true
+        try { wifiHotspotReservation?.close() } catch (_: Exception) { }
+        wifiHotspotReservation = null
+        wifiHotspotStartRequested = false
+        wifiHotspotName = ""
+        wifiHotspotPassword = ""
+        wifiHotspotStatus = "هات‌اسپات محلی خاموش شد؛ اکنون به شبکهٔ Wi-Fi میزبان گروه متصل شوید."
+        wifiStatus = "برای پیوستن، ابتدا به هات‌اسپات یا شبکهٔ Wi-Fi دستگاه میزبان متصل شوید. پس از بازگشت، اسکن QR باز می‌شود."
+        pendingJoinQrAfterWifiSettings = true
+        try {
+            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+        } catch (_: Exception) {
+            pendingJoinQrAfterWifiSettings = false
+            requestWifiQrScan()
+        }
+    }
+
     private fun requestWifiQrScan() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             showQrScanner = true
@@ -721,6 +817,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleWifiQrInvitation(payload: String) {
         val peer = WifiTransport.parseConnectionInvitation(payload)
+        groupJoinRequested = true
         if (peer == null || peer.pairingSecret == null) {
             wifiStatus = "کد QR جفت‌سازی معتبر نیست؛ کد تازه برنامه ویندوز را اسکن کنید."
             showQrScanner = false
@@ -799,6 +896,54 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openManualHotspotSettings() {
+        if (groupInviteSecret == null || !showGroupInvitationDialog) {
+            createWifiGroup()
+            return
+        }
+        manualHotspotSetupPending = true
+        wifiHotspotStatus = "هات‌اسپات خودکار در دسترس نیست؛ در تنظیمات گوشی نقطه اتصال همراه را روشن کنید و سپس به Swift Share برگردید."
+        wifiStatus = "پس از روشن‌کردن هات‌اسپات دستی، به این برنامه برگردید تا کد دعوت گروه ساخته شود."
+        try {
+            startActivity(Intent("android.settings.TETHER_SETTINGS"))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+            } catch (error: Exception) {
+                manualHotspotSetupPending = false
+                wifiStatus = "بازکردن تنظیمات هات‌اسپات ناموفق بود: ${error.message ?: "خطا"}"
+            }
+        }
+    }
+
+    private fun resumeManualHotspotGroupSetup() {
+        if (!showGroupInvitationDialog || groupInviteSecret == null) return
+        startWifiReceiving()
+        wifiHotspotStatus = "در حال شناسایی شبکهٔ هات‌اسپات دستی…"
+        lifecycleScope.launch {
+            repeat(40) {
+                val host = withContext(Dispatchers.IO) { findLocalWifiIpv4Address() }
+                if (wifiServerSocket != null && !host.isNullOrBlank()) {
+                    val secret = groupInviteSecret ?: return@launch
+                    val deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                    groupInvitation = WifiTransport.createConnectionInvitation(
+                        deviceName,
+                        WifiPairingStore.localDeviceId(this@MainActivity),
+                        host,
+                        secret
+                    )
+                    wifiHotspotStatus = "هات‌اسپات دستی شناسایی شد؛ دستگاه دیگر را به همین شبکه وصل کنید."
+                    wifiStatus = "گروه آماده است؛ کد دعوت را در برنامهٔ دستگاه دیگر وارد یا اسکن کنید."
+                    DiagnosticLogger.info("Group", "Manual hotspot detected; group invitation created for $host.")
+                    return@launch
+                }
+                delay(500L)
+            }
+            wifiHotspotStatus = "شبکهٔ هات‌اسپات پیدا نشد. روشن‌بودن نقطه اتصال و اتصال Wi-Fi را بررسی کنید و دوباره تلاش کنید."
+            wifiStatus = wifiHotspotStatus
+        }
+    }
+
     private fun openHotspotLocationSettings() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !isWifiLocationModeEnabled()) {
             wifiLocationRequired = true
@@ -848,7 +993,7 @@ class MainActivity : ComponentActivity() {
             val callback = object : WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
                 DiagnosticLogger.info("Wi-Fi", "Local-only hotspot started successfully.")
-                    if (preferredTransport != "wifi" || isFinishing || isDestroyed) {
+                    if (preferredTransport != "wifi" || isFinishing || isDestroyed || groupJoinRequested) {
                         wifiHotspotStartRequested = false
                         try { reservation.close() } catch (_: Exception) { }
                         return
@@ -1208,8 +1353,10 @@ class MainActivity : ComponentActivity() {
                         }
                         val trustedPeer = withContext(Dispatchers.IO) {
                             WifiPairingStore.find(this@MainActivity, identity.deviceId)
-                        } ?: throw SecurityException("این دستگاه جفت نشده است؛ ابتدا QR رایانه را اسکن کنید.")
-                        val pairingSecret = requireNotNull(trustedPeer.pairingSecret)
+                        }
+                        val inviteSecret = groupInviteSecret?.copyOf()
+                        val pairingSecret = trustedPeer?.pairingSecret ?: inviteSecret
+                            ?: throw SecurityException("این دستگاه هنوز عضو گروه نیست؛ ابتدا کد دعوت فعال را وارد کنید.")
                         val session = withContext(Dispatchers.IO) {
                             WifiSecureSession.establish(
                                 client, initiator = false, pairingSecret = pairingSecret
@@ -1217,8 +1364,41 @@ class MainActivity : ComponentActivity() {
                         }
                         secureSession = session
                         val command = session.input.read()
-                        if (command != WifiTransport.COMMAND_TRANSFER) {
-                            throw SecurityException("درخواست انتقال فایل معتبر نیست.")
+                        if (command == WifiTransport.COMMAND_PAIR) {
+                            if (trustedPeer == null && groupInviteSecret == null) {
+                                throw SecurityException("کد دعوت گروه منقضی شده است.")
+                            }
+                            val host = client.inetAddress?.hostAddress.orEmpty()
+                            val pairedPeer = WifiPeer(
+                                identity.name, host, WifiTransport.TCP_PORT, identity.deviceId, pairingSecret
+                            )
+                            withContext(Dispatchers.IO) {
+                                WifiPairingStore.save(this@MainActivity, pairedPeer)
+                            }
+                            session.output.write(WifiTransport.COMMAND_PAIR_ACCEPTED)
+                            session.output.flush()
+                            if (inviteSecret != null) {
+                                val nextSecret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+                                groupInviteSecret = nextSecret
+                                val localHost = withContext(Dispatchers.IO) { findLocalWifiIpv4Address() }
+                                if (!localHost.isNullOrBlank()) {
+                                    val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                                    groupInvitation = WifiTransport.createConnectionInvitation(
+                                        localName,
+                                        WifiPairingStore.localDeviceId(this@MainActivity),
+                                        localHost,
+                                        nextSecret
+                                    )
+                                }
+                            }
+                            wifiPeers.removeAll { it.deviceId == identity.deviceId }
+                            wifiPeers.add(0, pairedPeer)
+                            selectedWifiHost = pairedPeer.host
+                            wifiStatus = "گروه با «${identity.name}» متصل شد؛ هر دو دستگاه می‌توانند فایل بفرستند و دریافت کنند."
+                            continue
+                        }
+                        if (trustedPeer == null || command != WifiTransport.COMMAND_TRANSFER) {
+                            throw SecurityException("درخواست انتقال از دستگاه عضو گروه معتبر نیست.")
                         }
                         incomingDeviceName = identity.name
                         incomingVerificationCode = null
@@ -1788,7 +1968,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (preferredTransport == "wifi" && wifiLocationRequired && isWifiLocationModeEnabled()) {
+        if (manualHotspotSetupPending) {
+            manualHotspotSetupPending = false
+            resumeManualHotspotGroupSetup()
+        }
+        if (pendingJoinQrAfterWifiSettings) {
+            pendingJoinQrAfterWifiSettings = false
+            requestWifiQrScan()
+            return
+        }
+        if (preferredTransport == "wifi" && !groupJoinRequested &&
+            wifiLocationRequired && isWifiLocationModeEnabled()) {
             wifiLocationRequired = false
             startWifiHotspot()
         }
@@ -1822,11 +2012,11 @@ private fun PermissionsIntroDialog(
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("برای کارکرد کامل Swift Share، دسترسی‌های زیر لازم‌اند:")
                 Text("• دوربین: اسکن کد QR و جفت‌سازی امن")
-                Text("• دستگاه‌های نزدیک: جست‌وجوی بلوتوث و اتصال به دستگاه‌ها")
+                Text("• شبکه Wi-Fi: ایجاد هات‌اسپات یا پیوستن به گروه دستگاه دیگر")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     Text("• دستگاه‌های Wi-Fi نزدیک: راه‌اندازی اتصال مستقیم")
                 } else {
-                    Text("• مکان‌یابی در Android 10 تا 12: الزام خود اندروید برای اسکن بلوتوث و ساخت هات‌اسپات؛ برنامه مختصات GPS را نمی‌خواند.")
+                    Text("• مکان‌یابی در Android 10 تا 12: الزام خود اندروید برای راه‌اندازی هات‌اسپات؛ برنامه مختصات GPS را نمی‌خواند.")
                 }
                 Text("پس از ادامه، پنجره‌های رسمی اندروید برای تأیید هر گروه مجوز نمایش داده می‌شوند. می‌توانی هر مجوز را جداگانه رد کنی؛ قابلیت مربوط به آن مجوز در دسترس نخواهد بود.")
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1873,30 +2063,77 @@ private fun MainScreen(
     wifiLocationRequired: Boolean,
     onCopyHotspotPassword: () -> Unit,
     onRetryHotspot: () -> Unit,
+    onManualHotspotSetup: () -> Unit,
     preferredTransport: String,
     onPreferredChange: (String) -> Unit,
     onSelectWifi: (String) -> Unit,
     onScanWifiQr: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onCreateGroup: () -> Unit,
+    onJoinGroup: () -> Unit,
+    groupInvitation: String,
+    showGroupInvitationDialog: Boolean,
+    onDismissGroupInvitation: () -> Unit,
+    onCopyGroupInvitation: () -> Unit
 ) {
-    val wifiMode = preferredTransport == "wifi"
-    val activeReceive = if (wifiMode) wifiReceiving else receiving
-    val currentStatus = if (wifiMode) wifiStatus else status
-    val bluetoothDevices = (devices + pairedHistory).distinctBy { it.address }
-    val bluetoothTargetIsPaired =
-        devices.any { it.address == selectedAddress && it.isPaired } ||
-            pairedHistory.any { it.address == selectedAddress && it.isPaired }
-    val canSend = if (wifiMode) true else bluetoothTargetIsPaired
+    val connected = wifiDevices.isNotEmpty()
+    val qrBitmap = remember(groupInvitation) {
+        if (groupInvitation.isBlank()) null else runCatching {
+            val matrix = QRCodeWriter().encode(groupInvitation, BarcodeFormat.QR_CODE, 640, 640)
+            Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888).apply {
+                for (y in 0 until matrix.height) {
+                    for (x in 0 until matrix.width) {
+                        setPixel(
+                            x, y,
+                            if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                        )
+                    }
+                }
+            }
+        }.getOrNull()
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings) }
-        item { ConnectionCard(wifiMode, activeReceive, currentStatus, progress, sending, onCancelSend) }
-        item { TransportTabs(preferredTransport, onPreferredChange) }
-        if (wifiMode) {
+        if (!connected) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .background(SharePalette.Surface, RoundedCornerShape(22.dp))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    Text(
+                        "اتصال مستقیم و امن",
+                        color = SharePalette.Text,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "یک گروه بسازید یا با اسکن کد QR به گروه دستگاه دیگر بپیوندید. بعد از اتصال، ارسال و دریافت برای هر دو دستگاه فعال است.",
+                        color = SharePalette.Muted,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    ActionButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "ایجاد گروه",
+                        icon = Icons.Rounded.Wifi,
+                        accent = SharePalette.Primary,
+                        onClick = onCreateGroup
+                    )
+                    ActionButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "پیوستن به گروه",
+                        icon = Icons.Rounded.QrCodeScanner,
+                        accent = SharePalette.Mint,
+                        onClick = onJoinGroup
+                    )
+                }
+            }
             item {
                 HotspotInfoCard(
                     ssid = wifiHotspotName,
@@ -1907,90 +2144,124 @@ private fun MainScreen(
                     onRetry = onRetryHotspot
                 )
             }
-        }
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ActionButton(
-                    modifier = Modifier.weight(1f),
-                    label = "ارسال",
-                    icon = Icons.Rounded.Send,
-                    accent = SharePalette.Primary,
-                    enabled = canSend && !sending,
-                    onClick = onSend
-                )
-                if (!wifiMode) {
-                    ActionButton(
-                        modifier = Modifier.weight(1f),
-                        label = if (activeReceive) "توقف" else "دریافت",
-                        icon = if (activeReceive) Icons.Rounded.Close else Icons.Rounded.Download,
-                        accent = SharePalette.Mint,
-                        onClick = onReceive
-                    )
-                }
-            }
-        }
-        if (wifiMode) {
-            item { SectionHeader(title = "دستگاه‌ها") }
-            item {
-                ActionButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "اسکن QR رایانه",
-                    icon = Icons.Rounded.QrCodeScanner,
-                    accent = SharePalette.Primary,
-                    onClick = onScanWifiQr
-                )
-            }
-            if (wifiDevices.isEmpty()) {
-                item {
-                    EmptyStateCard(
-                        icon = Icons.Rounded.Wifi,
-                        title = "پس از جفت‌سازی، دستگاه اینجا نمایش داده می‌شود"
-                    )
-                }
-            } else {
-                items(wifiDevices, key = { it.host }) { peer ->
-                    DeviceItem(
-                        name = peer.name,
-                        detail = peer.host,
-                        selected = selectedWifiHost == peer.host,
-                        icon = Icons.Rounded.Devices,
-                        onClick = { onSelectWifi(peer.host) }
-                    )
-                }
-            }
         } else {
             item {
-                SectionHeader(
-                    title = "دستگاه‌ها",
-                    action = "جست‌وجو",
-                    onAction = onRefresh
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .background(SharePalette.Surface, RoundedCornerShape(22.dp))
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SharePalette.Mint)
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            "گروه متصل است",
+                            color = SharePalette.Text,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text("اعضای گروه", color = SharePalette.Muted, style = MaterialTheme.typography.labelMedium)
+                    wifiDevices.forEach { peer ->
+                        DeviceItem(
+                            name = peer.name,
+                            detail = peer.host,
+                            selected = selectedWifiHost == peer.host,
+                            icon = Icons.Rounded.Devices,
+                            onClick = { onSelectWifi(peer.host) }
+                        )
+                    }
+                    Text(
+                        "هر دو دستگاه می‌توانند بدون انتخاب حالت جداگانه فایل ارسال یا دریافت کنند.",
+                        color = SharePalette.Muted,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    ActionButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        label = if (sending) "در حال ارسال…" else "انتخاب فایل و ارسال",
+                        icon = Icons.Rounded.Send,
+                        accent = SharePalette.Primary,
+                        enabled = !sending,
+                        onClick = onSend
+                    )
+                    if (sending || progress > 0f) {
+                        ConnectionCard(true, wifiReceiving, wifiStatus, progress, sending, onCancelSend)
+                    }
+                    Text(wifiStatus, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                }
             }
-            if (bluetoothDevices.isEmpty()) {
-                item {
-                    EmptyStateCard(
-                        icon = Icons.Rounded.Bluetooth,
-                        title = "دستگاهی پیدا نشد"
-                    )
-                }
-            } else {
-                items(bluetoothDevices, key = { it.address }) { device ->
-                    val paired = device.isPaired
-                    DeviceItem(
-                        name = device.name,
-                        detail = if (paired) "جفت‌شده" else "جفت‌نشده",
-                        selected = selectedAddress == device.address && paired,
-                        enabled = paired,
-                        icon = Icons.Rounded.Bluetooth,
-                        onClick = { if (paired) onSelect(device.address) }
-                    )
-                }
+        }
+        if (!wifiHotspotStatus.isBlank() && connected) {
+            item {
+                Text(wifiHotspotStatus, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
         item { RecentActivity(history) }
+    }
+
+    if (showGroupInvitationDialog) {
+        AlertDialog(
+            onDismissRequest = onDismissGroupInvitation,
+            title = { Text("دعوت به گروه Swift Share") },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        "ابتدا رایانه را به شبکهٔ هات‌اسپات گوشی وصل کنید؛ سپس در ویندوز «پیوستن به گروه» را بزنید و کد دعوت را وارد کنید.",
+                        color = SharePalette.Muted,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (qrBitmap != null) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "کد QR دعوت گروه",
+                            modifier = Modifier.size(220.dp)
+                                .background(Color.White, RoundedCornerShape(12.dp))
+                                .padding(8.dp)
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("در انتظار آماده‌شدن هات‌اسپات و نشانی شبکه…", color = SharePalette.Muted)
+                    }
+                    if (wifiHotspotName.isNotBlank()) {
+                        Text("نام شبکه: $wifiHotspotName", color = SharePalette.Text, fontWeight = FontWeight.SemiBold)
+                        Text("رمز شبکه: $wifiHotspotPassword", color = SharePalette.Muted)
+                    }
+                    if (groupInvitation.isNotBlank()) {
+                        Text("کد دعوت (برای واردکردن در ویندوز):", color = SharePalette.Muted)
+                        Text(
+                            groupInvitation,
+                            color = SharePalette.Primary,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    Text(
+                        wifiStatus,
+                        color = SharePalette.Muted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                if (groupInvitation.isBlank()) {
+                    TextButton(onClick = onManualHotspotSetup) {
+                        Text("راه‌اندازی دستی هات‌اسپات")
+                    }
+                } else {
+                    TextButton(onClick = onCopyGroupInvitation) {
+                        Text("کپی کد دعوت")
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = onDismissGroupInvitation) { Text("بستن") } },
+            containerColor = SharePalette.Surface,
+            titleContentColor = SharePalette.Text,
+            textContentColor = SharePalette.Muted
+        )
     }
 
     if (incomingDeviceName != null) {
@@ -2028,9 +2299,7 @@ private fun MainScreen(
                     )
                 ) { Text("تأیید") }
             },
-            dismissButton = {
-                TextButton(onClick = onRejectIncoming) { Text("رد") }
-            }
+            dismissButton = { TextButton(onClick = onRejectIncoming) { Text("رد") } }
         )
     }
 }
@@ -2625,11 +2894,6 @@ private fun SettingsScreen(
                         }
                     }
                 }
-            }
-        }
-        item {
-            SettingsInfoPanel("اتصال", Icons.Rounded.Devices) {
-                TransportTabs(preferredTransport, onPreferredChange)
             }
         }
         item {

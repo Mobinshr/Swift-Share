@@ -106,6 +106,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -188,7 +189,6 @@ private const val UPDATE_PREFS = "swift_share_update"
 private const val PENDING_UPDATE_VERSION = "pending_update_version"
 private const val UPDATE_APK_FILE = "swift-share-update.apk"
 private const val UPDATE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
-private const val PERMISSIONS_PREFS = "swift_share_permissions"
 private const val PERMISSIONS_INTRO_SEEN = "permissions_intro_seen"
 
 private fun cleanupInstalledUpdate(context: Context) {
@@ -226,6 +226,7 @@ class MainActivity : ComponentActivity() {
     private var preferredTransport by mutableStateOf("wifi")
     private var language by mutableStateOf("fa")
     private var showPermissionsIntro by mutableStateOf(false)
+    private var dontShowPermissionsIntro by mutableStateOf(false)
     private var appServicesStarted = false
     private var showSettings by mutableStateOf(false)
     private var selectedAddress by mutableStateOf("")
@@ -318,7 +319,8 @@ class MainActivity : ComponentActivity() {
         preferredTransport = appPreferences.getString("preferred_transport", "wifi") ?: "wifi"
         language = appPreferences.getString("language", "fa") ?: "fa"
         AppLanguage.currentLanguage = language
-        showPermissionsIntro = !appPreferences.getBoolean(PERMISSIONS_INTRO_SEEN, false)
+        dontShowPermissionsIntro = appPreferences.getBoolean(PERMISSIONS_INTRO_SEEN, false)
+        showPermissionsIntro = !dontShowPermissionsIntro
         setContent {
             CompositionLocalProvider(
                 LocalLayoutDirection provides AppLanguage.layoutDirection(language)
@@ -426,6 +428,8 @@ class MainActivity : ComponentActivity() {
                     }
                     if (showPermissionsIntro) {
                         PermissionsIntroDialog(
+                            dontShowAgain = dontShowPermissionsIntro,
+                            onDontShowAgainChange = { dontShowPermissionsIntro = it },
                             onContinue = { requestInitialPermissions() },
                             onDismiss = { completePermissionsIntro() }
                         )
@@ -482,8 +486,8 @@ class MainActivity : ComponentActivity() {
 
     private fun completePermissionsIntro() {
         DiagnosticLogger.info("Permissions", "Initial permission flow completed.")
-        getSharedPreferences(PERMISSIONS_PREFS, MODE_PRIVATE)
-            .edit().putBoolean(PERMISSIONS_INTRO_SEEN, true).apply()
+        getSharedPreferences("swift_share_settings", MODE_PRIVATE)
+            .edit().putBoolean(PERMISSIONS_INTRO_SEEN, dontShowPermissionsIntro).apply()
         showPermissionsIntro = false
         startAppServices()
     }
@@ -1805,7 +1809,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @androidx.compose.runtime.Composable
-private fun PermissionsIntroDialog(onContinue: () -> Unit, onDismiss: () -> Unit) {
+private fun PermissionsIntroDialog(
+    dontShowAgain: Boolean,
+    onDontShowAgainChange: (Boolean) -> Unit,
+    onContinue: () -> Unit,
+    onDismiss: () -> Unit
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("مجوزهای لازم") },
@@ -1820,6 +1829,10 @@ private fun PermissionsIntroDialog(onContinue: () -> Unit, onDismiss: () -> Unit
                     Text("• مکان‌یابی در Android 10 تا 12: الزام خود اندروید برای اسکن بلوتوث و ساخت هات‌اسپات؛ برنامه مختصات GPS را نمی‌خواند.")
                 }
                 Text("پس از ادامه، پنجره‌های رسمی اندروید برای تأیید هر گروه مجوز نمایش داده می‌شوند. می‌توانی هر مجوز را جداگانه رد کنی؛ قابلیت مربوط به آن مجوز در دسترس نخواهد بود.")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = dontShowAgain, onCheckedChange = onDontShowAgainChange)
+                    Text("دیگر نشان داده نشود", color = SharePalette.Text)
+                }
             }
         },
         confirmButton = { TextButton(onClick = onContinue) { Text("تأیید و ادامه") } },

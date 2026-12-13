@@ -506,15 +506,13 @@ class MainActivity : ComponentActivity() {
         if (appServicesStarted) return
         appServicesStarted = true
         DiagnosticLogger.info("App", "Starting device services. Transport=$preferredTransport; API=${Build.VERSION.SDK_INT}")
-        if (true) {
-            startWifiReceiving()
-            val hotspotPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-                Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
-            if (ContextCompat.checkSelfPermission(this, hotspotPermission) == PackageManager.PERMISSION_GRANTED)
-                startWifiHotspot()
-            else wifiHotspotStatus = "برای ساخت هات‌اسپات، مجوز Wi-Fi یا مکان‌یابی موردنیاز اندروید را تأیید کن."
-            discoverWifiPeers()
-        }
+        startWifiReceiving()
+        val hotspotPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
+        if (ContextCompat.checkSelfPermission(this, hotspotPermission) == PackageManager.PERMISSION_GRANTED)
+            startWifiHotspot()
+        else wifiHotspotStatus = "برای ساخت هات‌اسپات، مجوز Wi-Fi یا مکان‌یابی موردنیاز اندروید را تأیید کن."
+        discoverWifiPeers()
     }
 
     private fun withBluetoothPermission(action: () -> Unit) {
@@ -1306,7 +1304,20 @@ class MainActivity : ComponentActivity() {
                             }
                             session.output.write(WifiTransport.COMMAND_PAIR_ACCEPTED)
                             session.output.flush()
-                            groupInviteSecret = null
+                            if (inviteSecret != null) {
+                                val nextSecret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+                                groupInviteSecret = nextSecret
+                                val localHost = withContext(Dispatchers.IO) { findLocalWifiIpv4Address() }
+                                if (!localHost.isNullOrBlank()) {
+                                    val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                                    groupInvitation = WifiTransport.createConnectionInvitation(
+                                        localName,
+                                        WifiPairingStore.localDeviceId(this@MainActivity),
+                                        localHost,
+                                        nextSecret
+                                    )
+                                }
+                            }
                             wifiPeers.removeAll { it.deviceId == identity.deviceId }
                             wifiPeers.add(0, pairedPeer)
                             selectedWifiHost = pairedPeer.host

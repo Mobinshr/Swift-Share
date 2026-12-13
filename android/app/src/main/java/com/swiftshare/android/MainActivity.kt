@@ -16,7 +16,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -1997,9 +1996,10 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
     val updatePulse by updateTransition.animateFloat(
         initialValue = 1f,
         targetValue = if (updateAvailable) 0.18f else 1f,
-        animationSpec = if (updateAvailable) {
-            infiniteRepeatable(animation = tween(620, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse)
-        } else tween(120),
+        animationSpec = infiniteRepeatable(
+            animation = tween(620, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
         label = "update-indicator-pulse"
     )
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {

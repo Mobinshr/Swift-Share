@@ -15,6 +15,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.Wifi
@@ -173,6 +182,8 @@ private const val UPDATE_PREFS = "swift_share_update"
 private const val PENDING_UPDATE_VERSION = "pending_update_version"
 private const val UPDATE_APK_FILE = "swift-share-update.apk"
 private const val UPDATE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
+private const val PERMISSIONS_PREFS = "swift_share_permissions"
+private const val PERMISSIONS_INTRO_SEEN = "permissions_intro_seen"
 
 private fun cleanupInstalledUpdate(context: Context) {
     val preferences = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
@@ -208,6 +219,8 @@ class MainActivity : ComponentActivity() {
     private var pendingWifiUris: List<Uri> = emptyList()
     private var preferredTransport by mutableStateOf("wifi")
     private var language by mutableStateOf("fa")
+    private var showPermissionsIntro by mutableStateOf(false)
+    private var appServicesStarted = false
     private var showSettings by mutableStateOf(false)
     private var selectedAddress by mutableStateOf("")
     private var status by mutableStateOf("در حال آماده‌سازی بلوتوث")
@@ -265,6 +278,10 @@ class MainActivity : ComponentActivity() {
             if (granted) startWifiHotspot()
             else wifiHotspotStatus = "برای ایجاد نقطه اتصال مستقیم، مجوز دستگاه‌های نزدیک لازم است."
         }
+    private val initialPermissionsRequest =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            completePermissionsIntro()
+        }
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             val useWifi = pendingWifiSend
@@ -273,7 +290,7 @@ class MainActivity : ComponentActivity() {
                 if (useWifi) {
                     if (selectedWifiHost.isBlank()) {
                         pendingWifiUris = uris
-                        wifiStatus = "${uris.size} فایل انتخاب شد؛ حالا کد QR ویندوز را اسکن یا یک دستگاه را جست‌وجو و انتخاب کنید."
+                        wifiStatus = "${uris.size} فایل در صف قرار گرفت؛ لپ‌تاپ را به هات‌اسپات گوشی وصل کن و QR ویندوز را اسکن کن. ارسال پس از جفت‌سازی خودکار آغاز می‌شود."
                     } else {
                         sendWifiFiles(uris)
                     }
@@ -294,6 +311,7 @@ class MainActivity : ComponentActivity() {
         preferredTransport = appPreferences.getString("preferred_transport", "wifi") ?: "wifi"
         language = appPreferences.getString("language", "fa") ?: "fa"
         AppLanguage.currentLanguage = language
+        showPermissionsIntro = !appPreferences.getBoolean(PERMISSIONS_INTRO_SEEN, false)
         setContent {
             CompositionLocalProvider(
                 LocalLayoutDirection provides AppLanguage.layoutDirection(language)
@@ -337,6 +355,11 @@ class MainActivity : ComponentActivity() {
                             onCancelSend = { cancelSend() },
                             receiving = receiving,
                             history = history,
+                            updateAvailable = availableUpdate != null,
+                            onOpenUpdates = {
+                                if (availableUpdate != null) showUpdateDialog = true
+                                else checkForUpdates(showFeedback = true)
+                            },
                             incomingDeviceName = incomingDeviceName,
                             incomingVerificationCode = incomingVerificationCode,
                             wifiDevices = wifiPeers,
@@ -360,8 +383,6 @@ class MainActivity : ComponentActivity() {
                                 if (preferredTransport != "wifi") toggleReceiving()
                             },
                             onSelectWifi = { selectWifiPeer(it) },
-                            onSendWifi = { chooseWifiFile() },
-                            onWifiReceive = { },
                             onScanWifiQr = { requestWifiQrScan() },
                             onOpenSettings = { showSettings = true },
                             onAcceptIncoming = { answerIncoming(true) },
@@ -396,16 +417,17 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+                    if (showPermissionsIntro) {
+                        PermissionsIntroDialog(
+                            onContinue = { requestInitialPermissions() },
+                            onDismiss = { completePermissionsIntro() }
+                        )
+                    }
                 }
             }
             }
         }
-        refreshPairedDevices()
-        if (preferredTransport == "wifi") {
-            startWifiReceiving()
-            startWifiHotspot()
-            discoverWifiPeers()
-        }
+        if (!showPermissionsIntro) startAppServices()
         lifecycleScope.launch {
             while (isActive) {
                 delay(20_000L)
@@ -428,6 +450,53 @@ class MainActivity : ComponentActivity() {
                     checkForUpdates(showFeedback = false)
                 }
             }
+        }
+    }
+
+    private fun requestInitialPermissions() {
+        val requested = buildList {
+            add(Manifest.permission.CAMERA)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            } else {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_SCAN)
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        }.distinct().filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (requested.isEmpty()) completePermissionsIntro()
+        else initialPermissionsRequest.launch(requested.toTypedArray())
+    }
+
+    private fun completePermissionsIntro() {
+        getSharedPreferences(PERMISSIONS_PREFS, MODE_PRIVATE)
+            .edit().putBoolean(PERMISSIONS_INTRO_SEEN, true).apply()
+        showPermissionsIntro = false
+        startAppServices()
+    }
+
+    private fun startAppServices() {
+        if (appServicesStarted) return
+        appServicesStarted = true
+        val bluetoothConnectGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        val bluetoothScanPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            Manifest.permission.BLUETOOTH_SCAN else Manifest.permission.ACCESS_FINE_LOCATION
+        val bluetoothScanGranted = ContextCompat.checkSelfPermission(this, bluetoothScanPermission) == PackageManager.PERMISSION_GRANTED
+        if (bluetoothConnectGranted && bluetoothScanGranted) refreshPairedDevices()
+        else status = "برای استفاده از بلوتوث، مجوز دستگاه‌های نزدیک را تأیید کن."
+        if (preferredTransport == "wifi") {
+            startWifiReceiving()
+            val hotspotPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
+            if (ContextCompat.checkSelfPermission(this, hotspotPermission) == PackageManager.PERMISSION_GRANTED)
+                startWifiHotspot()
+            else wifiHotspotStatus = "برای ساخت هات‌اسپات، مجوز Wi-Fi یا مکان‌یابی موردنیاز اندروید را تأیید کن."
+            discoverWifiPeers()
         }
     }
 
@@ -717,6 +786,8 @@ class MainActivity : ComponentActivity() {
 
     private fun openHotspotLocationSettings() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !isWifiLocationModeEnabled()) {
+            wifiLocationRequired = true
+            wifiHotspotStatus = "برای ساخت هات‌اسپات محلی، سرویس مکان‌یابی گوشی را روشن کن. برنامه مختصات GPS را نمی‌خواند."
             try {
                 startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
             } catch (_: Exception) {
@@ -1702,6 +1773,31 @@ class MainActivity : ComponentActivity() {
 }
 
 @androidx.compose.runtime.Composable
+private fun PermissionsIntroDialog(onContinue: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("مجوزهای لازم") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("برای کارکرد کامل Swift Share، دسترسی‌های زیر لازم‌اند:")
+                Text("• دوربین: اسکن کد QR و جفت‌سازی امن")
+                Text("• دستگاه‌های نزدیک: جست‌وجوی بلوتوث و اتصال به دستگاه‌ها")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Text("• دستگاه‌های Wi-Fi نزدیک: راه‌اندازی اتصال مستقیم")
+                } else {
+                    Text("• مکان‌یابی در Android 10 تا 12: الزام خود اندروید برای اسکن بلوتوث و ساخت هات‌اسپات؛ برنامه مختصات GPS را نمی‌خواند.")
+                }
+                Text("پس از ادامه، پنجره‌های رسمی اندروید برای تأیید هر گروه مجوز نمایش داده می‌شوند. می‌توانی هر مجوز را جداگانه رد کنی؛ قابلیت مربوط به آن مجوز در دسترس نخواهد بود.")
+            }
+        },
+        confirmButton = { TextButton(onClick = onContinue) { Text("تأیید و ادامه") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("فعلاً نه") } },
+        containerColor = SharePalette.Surface,
+        titleContentColor = SharePalette.Text,
+        textContentColor = SharePalette.Muted
+    )
+}
+@androidx.compose.runtime.Composable
 private fun MainScreen(
     devices: List<PairedDevice>,
     pairedHistory: List<PairedDevice>,
@@ -1712,6 +1808,8 @@ private fun MainScreen(
     onCancelSend: () -> Unit,
     receiving: Boolean,
     history: String,
+    updateAvailable: Boolean,
+    onOpenUpdates: () -> Unit,
     incomingDeviceName: String?,
     incomingVerificationCode: String?,
     onRefresh: () -> Unit,
@@ -1733,8 +1831,6 @@ private fun MainScreen(
     preferredTransport: String,
     onPreferredChange: (String) -> Unit,
     onSelectWifi: (String) -> Unit,
-    onSendWifi: () -> Unit,
-    onWifiReceive: () -> Unit,
     onScanWifiQr: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -1752,7 +1848,7 @@ private fun MainScreen(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { HomeTopBar(onOpenSettings) }
+        item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings) }
         item { ConnectionCard(wifiMode, activeReceive, currentStatus, progress, sending, onCancelSend) }
         item { TransportTabs(preferredTransport, onPreferredChange) }
         if (wifiMode) {
@@ -1895,25 +1991,34 @@ private fun MainScreen(
 }
 
 @androidx.compose.runtime.Composable
-private fun HomeTopBar(onOpenSettings: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            "انتقال فایل",
-            color = SharePalette.Text,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
-        Surface(
-            modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
-            shape = CircleShape,
-            color = SharePalette.SurfaceRaised
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
+private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOpenSettings: () -> Unit) {
+    val updateTransition = rememberInfiniteTransition(label = "update-indicator")
+    val updatePulse by updateTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = if (updateAvailable) 0.18f else 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(620, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "update-indicator-pulse"
+    )
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("انتقال فایل", color = SharePalette.Text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenUpdates),
+                shape = CircleShape, color = Color(0xFF173B2C),
+                border = BorderStroke(1.dp, Color(0xFF2D704B))
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(24.dp).graphicsLayer { alpha = if (updateAvailable) updatePulse * 0.55f else 0.18f }.background(Color(0xFF52E68C).copy(alpha = 0.40f), CircleShape))
+                    Box(Modifier.size(12.dp).graphicsLayer { alpha = updatePulse }.background(Color(0xFF52E68C), CircleShape))
+                }
+            }
+            Surface(modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings), shape = CircleShape, color = SharePalette.SurfaceRaised) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
+                }
             }
         }
     }
@@ -1930,7 +2035,7 @@ private fun HotspotInfoCard(
     onRetry: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(240, easing = FastOutSlowInEasing)),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)
     ) {
@@ -1988,8 +2093,9 @@ private fun ConnectionCard(
     onCancelSend: () -> Unit
 ) {
     val accent = if (wifiMode) SharePalette.Primary else SharePalette.Mint
+    val animatedProgress by animateFloatAsState(targetValue = progress.coerceIn(0f, 1f), animationSpec = tween(220, easing = FastOutSlowInEasing), label = "transfer-progress")
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(260, easing = FastOutSlowInEasing)),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (wifiMode) Color(0xFF173450) else Color(0xFF173A3D)
@@ -2044,7 +2150,7 @@ private fun ConnectionCard(
                 Spacer(Modifier.weight(1f))
                 if (progress > 0f) {
                     Text(
-                        (progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪",
+                        (animatedProgress * 100).toInt().toString() + "٪",
                         color = SharePalette.Text,
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -2052,7 +2158,7 @@ private fun ConnectionCard(
             }
             if (progress > 0f) {
                 LinearProgressIndicator(
-                    progress = progress.coerceIn(0f, 1f),
+                    progress = animatedProgress,
                     modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
                     color = accent,
                     trackColor = Color.White.copy(alpha = 0.14f)
@@ -2148,7 +2254,7 @@ private fun ActionButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(52.dp),
+        modifier = modifier.height(52.dp).animateContentSize(animationSpec = tween(170)),
         shape = RoundedCornerShape(15.dp),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(

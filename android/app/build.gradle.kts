@@ -10,7 +10,11 @@ val defaultAppVersion = rootProject.file("../VERSION").readText().trim()
 require(defaultAppVersion.matches(Regex("""\d+\.\d+\.\d+"""))) {
     "VERSION must contain a semantic version such as 0.2.0"
 }
-val appVersion = providers.gradleProperty("appVersion").orElse(defaultAppVersion).get()
+val requestedAppVersion = providers.gradleProperty("appVersion").orElse(defaultAppVersion).get()
+require(requestedAppVersion == defaultAppVersion) {
+    "Android appVersion ($requestedAppVersion) must match the root VERSION file ($defaultAppVersion)."
+}
+val appVersion = defaultAppVersion
 val versionParts = appVersion.split(".").map { it.toIntOrNull() ?: 0 }
 val appVersionCode = (versionParts.getOrElse(0) { 0 } * 1_000_000) +
     (versionParts.getOrElse(1) { 0 } * 10_000) +

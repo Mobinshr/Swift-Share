@@ -44,6 +44,8 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -53,6 +55,8 @@ import android.location.LocationManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
@@ -234,6 +238,11 @@ class MainActivity : ComponentActivity() {
     private var activeWifiSendSocket: Socket? = null
     private var wifiReceiveJob: Job? = null
     private var wifiMulticastLock: WifiManager.MulticastLock? = null
+    private var wifiHotspotReservation: WifiManager.LocalOnlyHotspotReservation? = null
+    private var wifiHotspotStartRequested = false
+    private var wifiHotspotName by mutableStateOf("")
+    private var wifiHotspotPassword by mutableStateOf("")
+    private var wifiHotspotStatus by mutableStateOf("در حال آماده‌سازی نقطه اتصال گوشی…")
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -249,6 +258,11 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) showQrScanner = true
             else wifiStatus = "برای اسکن کد QR، مجوز دوربین لازم است."
+        }
+    private val hotspotPermissionRequest =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) startWifiHotspot()
+            else wifiHotspotStatus = "برای ایجاد نقطه اتصال مستقیم، مجوز دستگاه‌های نزدیک لازم است."
         }
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -328,6 +342,11 @@ class MainActivity : ComponentActivity() {
                             selectedWifiHost = selectedWifiHost,
                             wifiStatus = wifiStatus,
                             wifiReceiving = wifiReceiving,
+                            wifiHotspotName = wifiHotspotName,
+                            wifiHotspotPassword = wifiHotspotPassword,
+                            wifiHotspotStatus = wifiHotspotStatus,
+                            onCopyHotspotPassword = { copyHotspotPassword() },
+                            onRetryHotspot = { startWifiHotspot() },
                             preferredTransport = preferredTransport,
                             onPreferredChange = { savePreferredTransport(it) },
                             onRefresh = { refreshPairedDevices() },
@@ -383,6 +402,7 @@ class MainActivity : ComponentActivity() {
         refreshPairedDevices()
         if (preferredTransport == "wifi") {
             startWifiReceiving()
+            startWifiHotspot()
             discoverWifiPeers()
         }
         lifecycleScope.launch {
@@ -678,10 +698,111 @@ class MainActivity : ComponentActivity() {
             .edit().putString("preferred_transport", preferredTransport).apply()
         if (preferredTransport == "wifi") {
             startWifiReceiving()
+            startWifiHotspot()
             discoverWifiPeers()
         } else {
             stopWifiReceiving()
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startWifiHotspot() {
+        if (wifiHotspotReservation != null || wifiHotspotStartRequested) return
+
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.NEARBY_WIFI_DEVICES
+        } else {
+            Manifest.permission.ACCESS_FINE_LOCATION
+        }
+        if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
+            wifiHotspotStatus = "برای ایجاد نقطه اتصال مستقیم، مجوز لازم را تأیید کن."
+            hotspotPermissionRequest.launch(permission)
+            return
+        }
+
+        val manager = applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager
+        if (manager == null) {
+            wifiHotspotStatus = "مدیریت Wi-Fi در این گوشی در دسترس نیست."
+            return
+        }
+
+        wifiHotspotStartRequested = true
+        wifiHotspotStatus = "در حال روشن کردن نقطه اتصال مستقیم…"
+        try {
+            val callback = object : WifiManager.LocalOnlyHotspotCallback() {
+                override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
+                    if (preferredTransport != "wifi" || isFinishing || isDestroyed) {
+                        wifiHotspotStartRequested = false
+                        try { reservation.close() } catch (_: Exception) { }
+                        return
+                    }
+                    wifiHotspotReservation = reservation
+                    wifiHotspotStartRequested = false
+                    try {
+                        val rawSsid: String?
+                        val rawPassword: String?
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            val configuration = reservation.softApConfiguration
+                            rawSsid = configuration.ssid
+                            rawPassword = configuration.passphrase
+                        } else {
+                            @Suppress("DEPRECATION")
+                            val configuration = reservation.wifiConfiguration
+                            rawSsid = configuration?.SSID
+                            rawPassword = configuration?.preSharedKey
+                        }
+                        wifiHotspotName = rawSsid?.removeSurrounding("\"")?.trim().orEmpty()
+                        wifiHotspotPassword = rawPassword?.removeSurrounding("\"")?.trim().orEmpty()
+                        if (wifiHotspotName.isBlank() || wifiHotspotPassword.isBlank()) {
+                            wifiHotspotStatus = "نقطه اتصال روشن شد، اما خواندن مشخصات آن ممکن نشد. یک‌بار دوباره تلاش کن."
+                            wifiHotspotReservation?.close()
+                            wifiHotspotReservation = null
+                        } else {
+                            wifiHotspotStatus = "نقطه اتصال گوشی آماده است؛ لپ‌تاپ را به این شبکه وصل کن. اینترنت لازم نیست."
+                        }
+                    } catch (error: Exception) {
+                        wifiHotspotStatus = "خواندن مشخصات نقطه اتصال ناموفق بود: ${error.message ?: "خطای Wi-Fi"}"
+                        try { reservation.close() } catch (_: Exception) { }
+                        wifiHotspotReservation = null
+                    }
+                }
+
+                override fun onStopped() {
+                    wifiHotspotReservation = null
+                    wifiHotspotName = ""
+                    wifiHotspotPassword = ""
+                    wifiHotspotStartRequested = false
+                    wifiHotspotStatus = "نقطه اتصال متوقف شد؛ برای ادامه دوباره تلاش کن."
+                }
+
+                override fun onFailed(reason: Int) {
+                    wifiHotspotReservation = null
+                    wifiHotspotName = ""
+                    wifiHotspotPassword = ""
+                    wifiHotspotStartRequested = false
+                    wifiHotspotStatus = when (reason) {
+                        WifiManager.LocalOnlyHotspotCallback.ERROR_INCOMPATIBLE_MODE ->
+                            "حالت فعلی Wi-Fi اجازه ایجاد نقطه اتصال نمی‌دهد؛ هات‌اسپات عادی گوشی را خاموش کن و دوباره تلاش کن."
+                        WifiManager.LocalOnlyHotspotCallback.ERROR_TETHERING_DISALLOWED ->
+                            "ایجاد نقطه اتصال توسط تنظیمات یا محدودیت سیستم مسدود شده است."
+                        WifiManager.LocalOnlyHotspotCallback.ERROR_NO_CHANNEL ->
+                            "کانال مناسب Wi-Fi پیدا نشد؛ Wi-Fi گوشی را خاموش و روشن کن."
+                        else -> "ساخت نقطه اتصال ناموفق بود (کد خطا: $reason)."
+                    }
+                }
+            }
+            manager.startLocalOnlyHotspot(callback, Handler(Looper.getMainLooper()))
+        } catch (error: Exception) {
+            wifiHotspotStartRequested = false
+            wifiHotspotStatus = "ساخت نقطه اتصال ناموفق بود: ${error.message ?: "خطای Wi-Fi"}"
+        }
+    }
+
+    private fun copyHotspotPassword() {
+        if (wifiHotspotPassword.isBlank()) return
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Swift Share Wi-Fi", wifiHotspotPassword))
+        wifiHotspotStatus = "رمز نقطه اتصال کپی شد؛ لپ‌تاپ را به شبکه گوشی وصل کن."
     }
 
     private fun saveLanguage(value: String) {
@@ -1029,6 +1150,12 @@ class MainActivity : ComponentActivity() {
             wifiMulticastLock?.let { if (it.isHeld) it.release() }
         } catch (_: Exception) { }
         wifiMulticastLock = null
+        try { wifiHotspotReservation?.close() } catch (_: Exception) { }
+        wifiHotspotReservation = null
+        wifiHotspotStartRequested = false
+        wifiHotspotName = ""
+        wifiHotspotPassword = ""
+        wifiHotspotStatus = "نقطه اتصال گوشی متوقف شد."
         wifiStatus = "دریافت Wi-Fi متوقف شد."
     }
 
@@ -1552,6 +1679,11 @@ private fun MainScreen(
     selectedWifiHost: String,
     wifiStatus: String,
     wifiReceiving: Boolean,
+    wifiHotspotName: String,
+    wifiHotspotPassword: String,
+    wifiHotspotStatus: String,
+    onCopyHotspotPassword: () -> Unit,
+    onRetryHotspot: () -> Unit,
     preferredTransport: String,
     onPreferredChange: (String) -> Unit,
     onDiscoverWifi: () -> Unit,
@@ -1578,6 +1710,17 @@ private fun MainScreen(
         item { HomeTopBar(onOpenSettings) }
         item { ConnectionCard(wifiMode, activeReceive, currentStatus, progress, sending, onCancelSend) }
         item { TransportTabs(preferredTransport, onPreferredChange) }
+        if (wifiMode) {
+            item {
+                HotspotInfoCard(
+                    ssid = wifiHotspotName,
+                    password = wifiHotspotPassword,
+                    status = wifiHotspotStatus,
+                    onCopyPassword = onCopyHotspotPassword,
+                    onRetry = onRetryHotspot
+                )
+            }
+        }
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1743,6 +1886,62 @@ private fun HomeTopBar(onOpenSettings: () -> Unit) {
     }
 }
 
+
+@androidx.compose.runtime.Composable
+private fun HotspotInfoCard(
+    ssid: String,
+    password: String,
+    status: String,
+    onCopyPassword: () -> Unit,
+    onRetry: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Wifi, contentDescription = null, tint = SharePalette.Mint)
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    "نقطه اتصال گوشی",
+                    color = SharePalette.Text,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                status,
+                color = SharePalette.Muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (ssid.isNotBlank() && password.isNotBlank()) {
+                Text("نام شبکه: $ssid", color = SharePalette.Text, style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "رمز: $password",
+                        modifier = Modifier.weight(1f),
+                        color = SharePalette.Text,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    TextButton(onClick = onCopyPassword) { Text("کپی رمز") }
+                }
+                Text(
+                    "در لپ‌تاپ، از فهرست Wi-Fi به این شبکه وصل شو؛ سپس QR ویندوز را با گوشی اسکن کن. اینترنت یا مودم مشترک لازم نیست.",
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            } else {
+                TextButton(onClick = onRetry) { Text("تلاش دوباره") }
+            }
+        }
+    }
+}
+
 @androidx.compose.runtime.Composable
 private fun ConnectionCard(
     wifiMode: Boolean,
@@ -1770,7 +1969,7 @@ private fun ConnectionCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        if (sending) "در حال ارسال" else if (receiving) "دریافت فعال" else "آماده برای انتقال",
+                        if (sending) "در حال ارسال" else if (receiving && !wifiMode) "دریافت فعال" else if (receiving) "اتصال فعال" else "آماده برای انتقال",
                         color = SharePalette.Text,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
@@ -1802,7 +2001,7 @@ private fun ConnectionCard(
                 Box(Modifier.size(8.dp).background(accent, CircleShape))
                 Spacer(Modifier.size(7.dp))
                 Text(
-                    if (sending) "ارسال فعال" else if (receiving) "دریافت روشن" else "آماده",
+                    if (sending) "ارسال فعال" else if (receiving && wifiMode) "اتصال فعال" else if (receiving) "دریافت روشن" else "آماده",
                     color = Color(0xFFD4E0EF),
                     style = MaterialTheme.typography.labelMedium
                 )

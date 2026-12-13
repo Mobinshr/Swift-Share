@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private Task? _wifiAcceptTask;
     private Task? _wifiDiscoveryTask;
     private byte[]? _wifiInvitationSecret;
+    private string _wifiQrAddress = "";
     private BluetoothListener? _listener;
     private BluetoothClient? _activeClient;
     private CancellationTokenSource? _receiveCancellation;
@@ -56,6 +57,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
         FlowDirection = _preferences.Language == "fa"
             ? FlowDirection.RightToLeft
             : FlowDirection.LeftToRight;
@@ -98,6 +100,7 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
             _updateTimer.Stop();
             _wifiDiscoveryTimer.Stop();
             CancelActiveSend();
@@ -875,12 +878,13 @@ public partial class MainWindow : Window
         bitmap.Freeze();
 
         WifiQrImage.Source = bitmap;
+        _wifiQrAddress = address.ToString();
         WifiQrTitle.Text = AppLocalization.T(
             "برای جفت‌سازی، این کد را فقط یک‌بار با گوشی اسکن کنید.",
             "Scan this code once with the phone to pair the devices.");
         WifiQrInstructions.Text = AppLocalization.T(
-            "پس از جفت‌سازی، دریافت خودکار فعال می‌ماند و هر دو دستگاه می‌توانند بدون انتخاب حالت ارسال/دریافت فایل بفرستند.",
-            "After pairing, receiving stays automatic and either device can send files without switching send/receive modes.");
+            "۱) لپ‌تاپ را به نقطه اتصال Wi-Fi گوشی وصل کن. ۲) این کد را با گوشی اسکن کن. مودم و اینترنت لازم نیست؛ پس از جفت‌سازی هر دو طرف می‌توانند فایل بفرستند.",
+            "1) Connect the laptop to the phone's Wi-Fi hotspot. 2) Scan this code with the phone. No router or internet is needed; after pairing, both devices can send files.");
         WifiQrAddress.Text = AppLocalization.T("نشانی رایانه: ", "Computer address: ") + address;
         WifiQrPanel.Visibility = Visibility.Visible;
     }
@@ -924,11 +928,49 @@ public partial class MainWindow : Window
         }
 
         var selected = candidates
-            .OrderByDescending(candidate => candidate.HasGateway)
-            .ThenBy(candidate => candidate.TypePriority)
+            .OrderBy(candidate => candidate.TypePriority)
+            .ThenByDescending(candidate => candidate.HasGateway)
             .FirstOrDefault();
         return selected.Address ?? throw new InvalidOperationException(
-            "No active Wi-Fi or Ethernet IPv4 address was found. Connect the computer to the same Wi-Fi network as the phone.");
+            "No active Wi-Fi or Ethernet IPv4 address was found. Connect the laptop to the phone's Wi-Fi hotspot first.");
+    }
+
+    private void OnNetworkAddressChanged(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(RefreshWifiInvitationForActiveNetwork));
+            return;
+        }
+
+        RefreshWifiInvitationForActiveNetwork();
+    }
+
+    private void RefreshWifiInvitationForActiveNetwork()
+    {
+        if (!IsLoaded || _preferences.PreferredTransport != "wifi" || _wifiListener is null)
+            return;
+
+        try
+        {
+            var address = GetPreferredLocalIpv4Address().ToString();
+            if (string.Equals(address, _wifiQrAddress, StringComparison.Ordinal))
+                return;
+
+            ShowWifiConnectionQr();
+            WifiStatusText.Text = AppLocalization.T(
+                "نشانی شبکه به‌روز شد؛ حالا QR را با گوشی اسکن کن.",
+                "Network address updated. Scan the refreshed QR code with the phone.");
+            _ = DiscoverPairedWifiPeersAsync(updateStatus: false);
+        }
+        catch (Exception)
+        {
+            _wifiQrAddress = "";
+            WifiQrPanel.Visibility = Visibility.Collapsed;
+            WifiStatusText.Text = AppLocalization.T(
+                "ابتدا لپ‌تاپ را به نقطه اتصال گوشی وصل کن تا QR اتصال مستقیم ساخته شود.",
+                "Connect the laptop to the phone's hotspot first. The direct-connection QR will appear automatically.");
+        }
     }
 
     private async Task EnsureWifiServicesStartedAsync()
@@ -951,10 +993,21 @@ public partial class MainWindow : Window
             var discoveryServer = _wifiDiscoveryServer;
             _wifiDiscoveryTask = WifiTransport.RespondToDiscoveryAsync(
                 discoveryServer, Environment.MachineName, _preferences.WifiDeviceId, token);
-            ShowWifiConnectionQr();
-            WifiStatusText.Text = AppLocalization.T(
-                "Wi-Fi آماده است؛ جفت‌سازی با QR انجام می‌شود و دریافت خودکار فعال است.",
-                "Wi-Fi is ready. Pair with the QR code; automatic receiving is active.");
+            try
+            {
+                ShowWifiConnectionQr();
+                WifiStatusText.Text = AppLocalization.T(
+                    "Wi-Fi آماده است؛ لپ‌تاپ را به نقطه اتصال گوشی وصل کن و QR را اسکن کن.",
+                    "Wi-Fi is ready. Connect the laptop to the phone hotspot, then scan the QR code.");
+            }
+            catch (InvalidOperationException)
+            {
+                _wifiQrAddress = "";
+                WifiQrPanel.Visibility = Visibility.Collapsed;
+                WifiStatusText.Text = AppLocalization.T(
+                    "سرویس آماده است؛ ابتدا لپ‌تاپ را به نقطه اتصال گوشی وصل کن تا QR ساخته شود.",
+                    "The transfer service is ready. Connect the laptop to the phone hotspot to generate the QR code.");
+            }
             StatusText.Text = AppLocalization.T("در انتظار دستگاه جفت‌شده…", "Waiting for a paired device…");
             TransferProgress.Value = 0;
             _wifiAcceptTask = ReceiveWifiLoopAsync(listener, token);

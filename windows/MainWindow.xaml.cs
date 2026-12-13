@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private Task? _wifiDiscoveryTask;
     private byte[]? _wifiInvitationSecret;
     private string _wifiQrAddress = "";
+    private bool _showGroupInvitation;
     private BluetoothListener? _listener;
     private BluetoothClient? _activeClient;
     private CancellationTokenSource? _receiveCancellation;
@@ -122,6 +123,7 @@ public partial class MainWindow : Window
 
     private async void CreateGroup_Click(object sender, RoutedEventArgs e)
     {
+        _showGroupInvitation = true;
         _preferences.PreferredTransport = "wifi";
         _preferences.Save();
         GroupQrPanel.Visibility = Visibility.Collapsed;
@@ -157,6 +159,7 @@ public partial class MainWindow : Window
 
     private async void JoinGroup_Click(object sender, RoutedEventArgs e)
     {
+        _showGroupInvitation = false;
         var invitation = PromptForGroupInvitation();
         if (string.IsNullOrWhiteSpace(invitation)) return;
         GroupConnectionStatus.Text = AppLocalization.T(
@@ -1058,7 +1061,7 @@ public partial class MainWindow : Window
 
         WifiQrImage.Source = bitmap;
         GroupQrImage.Source = bitmap;
-        GroupQrPanel.Visibility = Visibility.Visible;
+        GroupQrPanel.Visibility = _showGroupInvitation ? Visibility.Visible : Visibility.Collapsed;
         GroupQrAddress.Text = AppLocalization.T("نشانی میزبان: ", "Host address: ") + address;
         GroupQrInstructions.Text = AppLocalization.T(
             "دستگاه دیگر را به هات‌اسپات یا همین شبکه وصل کنید و QR را با Swift Share اسکن کنید.",

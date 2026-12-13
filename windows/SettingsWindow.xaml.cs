@@ -63,10 +63,10 @@ public partial class SettingsWindow : Window
         var dialog = new SaveFileDialog
         {
             Title = _preferences.Language == "en" ? "Export diagnostic report" : "خروجی گزارش عیب‌یابی",
-            Filter = "Diagnostic archive (*.zip)|*.zip",
-            FileName = "Swift-Share-diagnostics.zip",
+            Filter = "Text file (*.txt)|*.txt",
+            FileName = "Swift-Share-diagnostics.txt",
             AddExtension = true,
-            DefaultExt = ".zip"
+            DefaultExt = ".txt"
         };
 
         if (dialog.ShowDialog(this) != true) return;
@@ -74,8 +74,8 @@ public partial class SettingsWindow : Window
         {
             AppDiagnostics.Export(dialog.FileName);
             DiagnosticsSummaryText.Text = _preferences.Language == "en"
-                ? "Diagnostic archive exported successfully."
-                : "گزارش عیب‌یابی با موفقیت خروجی گرفته شد.";
+                ? "Diagnostic text file exported successfully."
+                : "فایل متنی گزارش با موفقیت ذخیره شد.";
         }
         catch (Exception error)
         {

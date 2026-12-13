@@ -15,6 +15,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.Wifi
@@ -346,6 +356,11 @@ class MainActivity : ComponentActivity() {
                             onCancelSend = { cancelSend() },
                             receiving = receiving,
                             history = history,
+                            updateAvailable = availableUpdate != null,
+                            onOpenUpdates = {
+                                if (availableUpdate != null) showUpdateDialog = true
+                                else checkForUpdates(showFeedback = true)
+                            },
                             incomingDeviceName = incomingDeviceName,
                             incomingVerificationCode = incomingVerificationCode,
                             wifiDevices = wifiPeers,
@@ -1794,6 +1809,8 @@ private fun MainScreen(
     onCancelSend: () -> Unit,
     receiving: Boolean,
     history: String,
+    updateAvailable: Boolean,
+    onOpenUpdates: () -> Unit,
     incomingDeviceName: String?,
     incomingVerificationCode: String?,
     onRefresh: () -> Unit,
@@ -1832,7 +1849,7 @@ private fun MainScreen(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { HomeTopBar(onOpenSettings) }
+        item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings) }
         item { ConnectionCard(wifiMode, activeReceive, currentStatus, progress, sending, onCancelSend) }
         item { TransportTabs(preferredTransport, onPreferredChange) }
         if (wifiMode) {
@@ -1975,25 +1992,33 @@ private fun MainScreen(
 }
 
 @androidx.compose.runtime.Composable
-private fun HomeTopBar(onOpenSettings: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            "انتقال فایل",
-            color = SharePalette.Text,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
-        Surface(
-            modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
-            shape = CircleShape,
-            color = SharePalette.SurfaceRaised
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
+private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOpenSettings: () -> Unit) {
+    val updateTransition = rememberInfiniteTransition(label = "update-indicator")
+    val updatePulse by updateTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = if (updateAvailable) 0.18f else 1f,
+        animationSpec = if (updateAvailable) {
+            infiniteRepeatable(animation = tween(620, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse)
+        } else tween(120),
+        label = "update-indicator-pulse"
+    )
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("انتقال فایل", color = SharePalette.Text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenUpdates),
+                shape = CircleShape, color = Color(0xFF173B2C),
+                border = BorderStroke(1.dp, Color(0xFF2D704B))
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(24.dp).graphicsLayer { alpha = if (updateAvailable) updatePulse * 0.55f else 0.18f }.background(Color(0xFF52E68C).copy(alpha = 0.40f), CircleShape))
+                    Box(Modifier.size(12.dp).graphicsLayer { alpha = updatePulse }.background(Color(0xFF52E68C), CircleShape))
+                }
+            }
+            Surface(modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings), shape = CircleShape, color = SharePalette.SurfaceRaised) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
+                }
             }
         }
     }
@@ -2010,7 +2035,7 @@ private fun HotspotInfoCard(
     onRetry: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(240, easing = FastOutSlowInEasing)),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)
     ) {
@@ -2068,8 +2093,11 @@ private fun ConnectionCard(
     onCancelSend: () -> Unit
 ) {
     val accent = if (wifiMode) SharePalette.Primary else SharePalette.Mint
+    val connectionTransition = rememberInfiniteTransition(label = "connection-indicator")
+    val connectionPulse by connectionTransition.animateFloat(initialValue = 1f, targetValue = 0.35f, animationSpec = infiniteRepeatable(animation = tween(850), repeatMode = RepeatMode.Reverse), label = "connection-pulse")
+    val animatedProgress by animateFloatAsState(targetValue = progress.coerceIn(0f, 1f), animationSpec = tween(220, easing = FastOutSlowInEasing), label = "transfer-progress")
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(260, easing = FastOutSlowInEasing)),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (wifiMode) Color(0xFF173450) else Color(0xFF173A3D)
@@ -2114,7 +2142,7 @@ private fun ConnectionCard(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(accent, CircleShape))
+                Box(Modifier.size(8.dp).graphicsLayer { alpha = if (sending || receiving) connectionPulse else 1f }.background(accent, CircleShape))
                 Spacer(Modifier.size(7.dp))
                 Text(
                     if (sending) "ارسال فعال" else if (receiving && wifiMode) "اتصال فعال" else if (receiving) "دریافت روشن" else "آماده",
@@ -2124,7 +2152,7 @@ private fun ConnectionCard(
                 Spacer(Modifier.weight(1f))
                 if (progress > 0f) {
                     Text(
-                        (progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪",
+                        (animatedProgress * 100).toInt().toString() + "٪",
                         color = SharePalette.Text,
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -2132,7 +2160,7 @@ private fun ConnectionCard(
             }
             if (progress > 0f) {
                 LinearProgressIndicator(
-                    progress = progress.coerceIn(0f, 1f),
+                    progress = animatedProgress,
                     modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
                     color = accent,
                     trackColor = Color.White.copy(alpha = 0.14f)
@@ -2228,7 +2256,7 @@ private fun ActionButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(52.dp),
+        modifier = modifier.height(52.dp).animateContentSize(animationSpec = tween(170)),
         shape = RoundedCornerShape(15.dp),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(

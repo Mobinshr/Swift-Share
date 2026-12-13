@@ -274,6 +274,7 @@ class MainActivity : ComponentActivity() {
     private var wifiLocationRequired by mutableStateOf(false)
     private var groupJoinRequested = false
     private var pendingJoinQrAfterWifiSettings = false
+    private var manualHotspotSetupPending = false
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -391,6 +392,7 @@ class MainActivity : ComponentActivity() {
                             wifiLocationRequired = wifiLocationRequired,
                             onCopyHotspotPassword = { copyHotspotPassword() },
                             onRetryHotspot = { openHotspotLocationSettings() },
+                            onManualHotspotSetup = { openManualHotspotSettings() },
                             preferredTransport = preferredTransport,
                             onPreferredChange = { savePreferredTransport(it) },
                             onRefresh = { refreshPairedDevices() },
@@ -891,6 +893,54 @@ class MainActivity : ComponentActivity() {
             getSystemService(LocationManager::class.java)?.isLocationEnabled == true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun openManualHotspotSettings() {
+        if (groupInviteSecret == null || !showGroupInvitationDialog) {
+            createWifiGroup()
+            return
+        }
+        manualHotspotSetupPending = true
+        wifiHotspotStatus = "هات‌اسپات خودکار در دسترس نیست؛ در تنظیمات گوشی نقطه اتصال همراه را روشن کنید و سپس به Swift Share برگردید."
+        wifiStatus = "پس از روشن‌کردن هات‌اسپات دستی، به این برنامه برگردید تا کد دعوت گروه ساخته شود."
+        try {
+            startActivity(Intent("android.settings.TETHER_SETTINGS"))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+            } catch (error: Exception) {
+                manualHotspotSetupPending = false
+                wifiStatus = "بازکردن تنظیمات هات‌اسپات ناموفق بود: ${error.message ?: "خطا"}"
+            }
+        }
+    }
+
+    private fun resumeManualHotspotGroupSetup() {
+        if (!showGroupInvitationDialog || groupInviteSecret == null) return
+        startWifiReceiving()
+        wifiHotspotStatus = "در حال شناسایی شبکهٔ هات‌اسپات دستی…"
+        lifecycleScope.launch {
+            repeat(40) {
+                val host = withContext(Dispatchers.IO) { findLocalWifiIpv4Address() }
+                if (wifiServerSocket != null && !host.isNullOrBlank()) {
+                    val secret = groupInviteSecret ?: return@launch
+                    val deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                    groupInvitation = WifiTransport.createConnectionInvitation(
+                        deviceName,
+                        WifiPairingStore.localDeviceId(this@MainActivity),
+                        host,
+                        secret
+                    )
+                    wifiHotspotStatus = "هات‌اسپات دستی شناسایی شد؛ دستگاه دیگر را به همین شبکه وصل کنید."
+                    wifiStatus = "گروه آماده است؛ کد دعوت را در برنامهٔ دستگاه دیگر وارد یا اسکن کنید."
+                    DiagnosticLogger.info("Group", "Manual hotspot detected; group invitation created for $host.")
+                    return@launch
+                }
+                delay(500L)
+            }
+            wifiHotspotStatus = "شبکهٔ هات‌اسپات پیدا نشد. روشن‌بودن نقطه اتصال و اتصال Wi-Fi را بررسی کنید و دوباره تلاش کنید."
+            wifiStatus = wifiHotspotStatus
         }
     }
 
@@ -1918,6 +1968,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (manualHotspotSetupPending) {
+            manualHotspotSetupPending = false
+            resumeManualHotspotGroupSetup()
+        }
         if (pendingJoinQrAfterWifiSettings) {
             pendingJoinQrAfterWifiSettings = false
             requestWifiQrScan()
@@ -2009,6 +2063,7 @@ private fun MainScreen(
     wifiLocationRequired: Boolean,
     onCopyHotspotPassword: () -> Unit,
     onRetryHotspot: () -> Unit,
+    onManualHotspotSetup: () -> Unit,
     preferredTransport: String,
     onPreferredChange: (String) -> Unit,
     onSelectWifi: (String) -> Unit,
@@ -2192,8 +2247,14 @@ private fun MainScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = onCopyGroupInvitation, enabled = groupInvitation.isNotBlank()) {
-                    Text("کپی کد دعوت")
+                if (groupInvitation.isBlank()) {
+                    TextButton(onClick = onManualHotspotSetup) {
+                        Text("راه‌اندازی دستی هات‌اسپات")
+                    }
+                } else {
+                    TextButton(onClick = onCopyGroupInvitation) {
+                        Text("کپی کد دعوت")
+                    }
                 }
             },
             dismissButton = { TextButton(onClick = onDismissGroupInvitation) { Text("بستن") } },

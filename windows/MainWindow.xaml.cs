@@ -70,6 +70,7 @@ public partial class MainWindow : Window
         DevicesList.ItemsSource = _devices;
         PairedDevicesList.ItemsSource = _pairedDevices;
         WifiDevicesList.ItemsSource = _wifiDevices;
+        GroupDevicesList.ItemsSource = _wifiDevices;
         _updateStatus = AppLocalization.T("نسخه فعلی: ", "Current version: ") + UpdateManager.CurrentVersion;
         _updateButtonText = AppLocalization.T("بررسی به‌روزرسانی", "Check for updates");
         Loaded += async (_, _) =>
@@ -180,6 +181,22 @@ public partial class MainWindow : Window
 
     private async void GroupSend_Click(object sender, RoutedEventArgs e) => await SendWifiAsync();
 
+    private void GroupDevicesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (GroupDevicesList.SelectedItem is WifiPeer selected)
+        {
+            WifiDevicesList.SelectedItem = _wifiDevices.FirstOrDefault(
+                peer => peer.DeviceId == selected.DeviceId);
+            GroupSendButton.IsEnabled = true;
+        }
+        else
+        {
+            WifiDevicesList.SelectedItem = null;
+            GroupSendButton.IsEnabled = false;
+        }
+    }
+
+
     private string? PromptForGroupInvitation()
     {
         var dialog = new Window
@@ -289,8 +306,13 @@ public partial class MainWindow : Window
         if (existing is not null) _wifiDevices.Remove(existing);
         _wifiDevices.Add(paired);
         WifiDevicesList.SelectedItem = paired;
+        GroupDevicesList.SelectedItem = paired;
+        GroupActionsPanel.Visibility = Visibility.Collapsed;
+        GroupDevicesPanel.Visibility = Visibility.Visible;
         GroupSendButton.Visibility = Visibility.Visible;
         GroupQrPanel.Visibility = Visibility.Collapsed;
+        GroupActionsPanel.Visibility = Visibility.Collapsed;
+        GroupDevicesPanel.Visibility = Visibility.Visible;
         GroupConnectionStatus.Text = AppLocalization.T("به گروه «", "Joined group with ") +
             paired.Name + AppLocalization.T(" متصل شدید؛ ارسال و دریافت دوطرفه فعال است.",
                 ". Two-way file sending and receiving are now enabled.");
@@ -900,11 +922,16 @@ public partial class MainWindow : Window
         EmptyWifiDevicesText.Visibility = trusted.Length == 0
             ? Visibility.Visible
             : Visibility.Collapsed;
-        if (trusted.Length == 1) WifiDevicesList.SelectedIndex = 0;
-        else if (trusted.All(peer => peer.DeviceId != (WifiDevicesList.SelectedItem as WifiPeer)?.DeviceId))
-            WifiDevicesList.SelectedIndex = -1;
+        var selectedId = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId
+            ?? (WifiDevicesList.SelectedItem as WifiPeer)?.DeviceId;
+        var selectedPeer = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == selectedId)
+            ?? _wifiDevices.FirstOrDefault();
+        GroupDevicesList.SelectedItem = selectedPeer;
+        WifiDevicesList.SelectedItem = selectedPeer;
 
         GroupSendButton.Visibility = trusted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        GroupDevicesPanel.Visibility = trusted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        GroupActionsPanel.Visibility = trusted.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         if (trusted.Length > 0)
         {
             GroupConnectionStatus.Text = AppLocalization.T("گروه متصل است؛ ارسال و دریافت دوطرفه فعال است.", "Group connected. Two-way sending and receiving are enabled.");
@@ -1259,6 +1286,8 @@ public partial class MainWindow : Window
                             _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
                             ShowWifiConnectionQr();
                         }
+                        GroupActionsPanel.Visibility = Visibility.Collapsed;
+                        GroupDevicesPanel.Visibility = Visibility.Visible;
                         GroupSendButton.Visibility = Visibility.Visible;
                         GroupConnectionStatus.Text = AppLocalization.T("گروه با «", "Group connected with ") + identity.Name + AppLocalization.T("»؛ ارسال و دریافت دوطرفه فعال است.", ". Two-way sending and receiving are enabled.");
                         WifiStatusText.Text = AppLocalization.T("دستگاه با موفقیت جفت شد: ", "Device paired successfully: ") + identity.Name;

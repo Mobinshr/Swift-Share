@@ -27,7 +27,7 @@
     <sys:String x:Key="CancelButton">انصراف</sys:String>
     <sys:String x:Key="SaveButton">ذخیره تنظیمات</sys:String>
     <sys:String x:Key="MainTitle">انتقال فایل</sys:String>
-    <sys:String x:Key="TransportSubtitle">Bluetooth و Wi-Fi</sys:String>
+    <sys:String x:Key="TransportSubtitle">اتصال گروهی مستقیم</sys:String>
     <sys:String x:Key="DefaultSend">ارسال با روش پیش‌فرض</sys:String>
     <sys:String x:Key="SettingsButton">⚙  تنظیمات</sys:String>
     <sys:String x:Key="BluetoothTitle">Bluetooth</sys:String>

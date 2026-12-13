@@ -45,6 +45,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -103,16 +105,20 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
@@ -306,6 +312,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DiagnosticLogger.initialize(this)
         cleanupInstalledUpdate(this)
         val appPreferences = getSharedPreferences("swift_share_settings", MODE_PRIVATE)
         preferredTransport = appPreferences.getString("preferred_transport", "wifi") ?: "wifi"
@@ -454,6 +461,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestInitialPermissions() {
+        DiagnosticLogger.info("Permissions", "Requesting initial runtime permissions.")
         val requested = buildList {
             add(Manifest.permission.CAMERA)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -473,6 +481,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun completePermissionsIntro() {
+        DiagnosticLogger.info("Permissions", "Initial permission flow completed.")
         getSharedPreferences(PERMISSIONS_PREFS, MODE_PRIVATE)
             .edit().putBoolean(PERMISSIONS_INTRO_SEEN, true).apply()
         showPermissionsIntro = false
@@ -482,6 +491,7 @@ class MainActivity : ComponentActivity() {
     private fun startAppServices() {
         if (appServicesStarted) return
         appServicesStarted = true
+        DiagnosticLogger.info("App", "Starting device services. Transport=$preferredTransport; API=${Build.VERSION.SDK_INT}")
         val bluetoothConnectGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         val bluetoothScanPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
@@ -510,6 +520,7 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("MissingPermission")
     private fun refreshPairedDevices() {
+        DiagnosticLogger.verbose("Bluetooth", "Refreshing paired device list.")
         withBluetoothPermission {
             val adapter = bluetoothAdapter
             if (adapter == null) {
@@ -800,6 +811,7 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("MissingPermission")
     private fun startWifiHotspot() {
+        DiagnosticLogger.info("Wi-Fi", "Requesting local-only hotspot.")
         if (wifiHotspotReservation != null || wifiHotspotStartRequested) return
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !isWifiLocationModeEnabled()) {
@@ -831,6 +843,7 @@ class MainActivity : ComponentActivity() {
         try {
             val callback = object : WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
+                DiagnosticLogger.info("Wi-Fi", "Local-only hotspot started successfully.")
                     if (preferredTransport != "wifi" || isFinishing || isDestroyed) {
                         wifiHotspotStartRequested = false
                         try { reservation.close() } catch (_: Exception) { }
@@ -876,6 +889,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 override fun onFailed(reason: Int) {
+                DiagnosticLogger.warning("Wi-Fi", "Local-only hotspot failed. Reason=$reason")
                     wifiHotspotReservation = null
                     wifiHotspotName = ""
                     wifiHotspotPassword = ""
@@ -921,6 +935,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun discoverWifiPeers(silent: Boolean = false) {
+        if (!silent) DiagnosticLogger.info("Wi-Fi", "Manual device discovery started.")
         lifecycleScope.launch {
             if (!silent) wifiStatus = "در حال پیدا کردن دستگاه جفت‌شده در شبکه…"
             try {
@@ -934,6 +949,7 @@ class MainActivity : ComponentActivity() {
                 }
                 wifiPeers.clear()
                 wifiPeers.addAll(paired)
+                if (!silent) DiagnosticLogger.info("Wi-Fi", "Discovery completed. PeerCount=${paired.size}")
                 if (paired.none { it.host == selectedWifiHost }) {
                     selectedWifiHost = paired.firstOrNull()?.host.orEmpty()
                 }
@@ -943,6 +959,7 @@ class MainActivity : ComponentActivity() {
                     else "${paired.size} دستگاه جفت‌شده در هات‌اسپات گوشی آماده ارسال است."
                 }
             } catch (error: Exception) {
+                if (!silent) DiagnosticLogger.error("Wi-Fi", "Device discovery failed.", error)
                 if (!silent) wifiStatus = "پیدا کردن دستگاه جفت‌شده در هات‌اسپات ناموفق بود: ${error.message ?: "خطای اتصال"}"
             }
         }
@@ -950,6 +967,7 @@ class MainActivity : ComponentActivity() {
 
     private fun sendWifiFiles(uris: List<Uri>) {
         if (sendInProgress || uris.isEmpty()) return
+        DiagnosticLogger.info("Wi-Fi", "Outgoing transfer queue started. FileCount=${uris.size}")
         val target = wifiPeers.firstOrNull { it.host == selectedWifiHost } ?: run {
             pendingWifiUris = uris
             wifiStatus = "فایل‌ها انتخاب شدند؛ لپ‌تاپ را به هات‌اسپات همین گوشی وصل کن و QR ویندوز را اسکن کن."
@@ -1053,12 +1071,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
             progress = 1f
+            DiagnosticLogger.info("Wi-Fi", "Outgoing encrypted file transfer completed. QueueItem=$queueIndex/$queueSize; Bytes=${preparedFile.size}")
             wifiStatus = "فایل ${queueIndex} از ${queueSize} با Wi-Fi ارسال و در مقصد تأیید شد."
             history = "ارسال Wi-Fi به ${target.name}: ${preparedFile.name}"
             return true
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            DiagnosticLogger.error("Wi-Fi", "Outgoing file transfer failed. QueueItem=$queueIndex/$queueSize", error)
             currentCoroutineContext().ensureActive()
             wifiStatus = "ارسال فایل ${queueIndex} ناموفق بود: ${error.message ?: "خطای شبکه"}"
             return false
@@ -1111,6 +1131,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startWifiReceiving() {
         if (wifiReceiveJob?.isActive == true) return
+        DiagnosticLogger.info("Wi-Fi", "Starting Wi-Fi receive and discovery services.")
         try {
             val manager = applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager
             if (manager != null && wifiMulticastLock?.isHeld != true) {
@@ -1214,10 +1235,12 @@ class MainActivity : ComponentActivity() {
                         withContext(Dispatchers.IO) {
                             receiveOneFile(session.input, session.output)
                         }
+                        DiagnosticLogger.info("Wi-Fi", "Incoming encrypted file received and verified.")
                         wifiStatus = "فایل از طریق Wi-Fi دریافت و صحت آن تأیید شد."
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
+                        DiagnosticLogger.error("Wi-Fi", "Incoming Wi-Fi session or file transfer failed.", error)
                         if (wifiReceiving) {
                             wifiStatus = "درخواست Wi-Fi ناامن یا نامعتبر رد شد: ${error.message ?: "خطای امنیتی"}"
                         }
@@ -1230,6 +1253,7 @@ class MainActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                DiagnosticLogger.error("Wi-Fi", "Wi-Fi receiver loop failed.", error)
                 if (wifiReceiving) wifiStatus = "شروع یا ادامه دریافت Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
             } finally {
                 discoveryJob?.cancel()
@@ -1269,6 +1293,7 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("MissingPermission")
     private fun sendBluetoothFiles(uris: List<Uri>) {
+        DiagnosticLogger.info("Bluetooth", "Outgoing transfer queue started. FileCount=${uris.size}")
         if (sendInProgress || uris.isEmpty()) return
         val target = pairedDevices.firstOrNull { it.address == selectedAddress } ?: return
         sendJob = lifecycleScope.launch {
@@ -1284,6 +1309,7 @@ class MainActivity : ComponentActivity() {
                 if (completed > 1) {
                     status = "${completed} فایل از طریق Bluetooth ارسال و در مقصد تأیید شد."
                     history = "ارسال به ${target.name}: ${completed} فایل"
+                    DiagnosticLogger.info("Bluetooth", "Outgoing transfer queue completed. FileCount=$completed")
                 }
             } catch (cancelled: CancellationException) {
                 status = "ارسال لغو شد؛ ممکن است فایل جاری درست پیش از لغو در مقصد کامل شده باشد."
@@ -1430,6 +1456,7 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("MissingPermission")
     private fun startReceiving() {
+        DiagnosticLogger.info("Bluetooth", "Starting Bluetooth receive listener.")
         val adapter = bluetoothAdapter
         if (adapter == null || !adapter.isEnabled) {
             status = "ابتدا بلوتوث را از تنظیمات روشن کنید."
@@ -1486,6 +1513,7 @@ class MainActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                DiagnosticLogger.error("Bluetooth", "Bluetooth receive session failed.", error)
                 if (receiving) status = "دریافت متوقف شد: " + (error.message ?: "خطای بلوتوث")
             } finally {
                 try { server?.close() } catch (_: Exception) { }
@@ -1650,6 +1678,7 @@ class MainActivity : ComponentActivity() {
 
     private fun checkForUpdates(showFeedback: Boolean) {
         if (updateBusy) return
+        DiagnosticLogger.info("Updates", "Checking stable release metadata.")
         lifecycleScope.launch {
             updateBusy = true
             updateRetryAvailable = false
@@ -1664,6 +1693,7 @@ class MainActivity : ComponentActivity() {
                     .putBoolean("update_available", update != null)
                     .apply()
                 availableUpdate = update
+                DiagnosticLogger.info("Updates", if (update == null) "No newer stable version was found." else "Stable update is available: ${update.version}")
                 if (update == null) {
                     updateStatus = "برنامه به‌روز است · نسخه " + BuildConfig.VERSION_NAME
                     downloadedApk = null
@@ -1675,6 +1705,7 @@ class MainActivity : ComponentActivity() {
                     if (showFeedback) showUpdateDialog = true
                 }
             } catch (error: Exception) {
+                DiagnosticLogger.error("Updates", "Update metadata check failed.", error)
                 updateRetryAvailable = true
                 updateStatus = "بررسی به‌روزرسانی ناموفق بود: " + (error.message ?: "خطای شبکه")
                 if (showFeedback) updateFeedback = updateStatus
@@ -1716,6 +1747,7 @@ class MainActivity : ComponentActivity() {
                 showUpdateDialog = false
                 installDownloadedUpdate()
             } catch (error: Exception) {
+                DiagnosticLogger.error("Updates", "Update download or verification failed.", error)
                 updateRetryAvailable = true
                 updateStatus = "دانلود یا بررسی فایل ناموفق بود: " + (error.message ?: "خطای شبکه")
                 updateFeedback = updateStatus
@@ -2607,6 +2639,122 @@ private fun SettingsScreen(
                 onInstall = onInstallUpdate
             )
         }
+        item { DiagnosticsPanel() }
+    }
+}
+
+
+@androidx.compose.runtime.Composable
+private fun DiagnosticsPanel() {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(DiagnosticLogger.isEnabled()) }
+    var selectedLevel by remember { mutableStateOf(DiagnosticLogger.minimumLevel()) }
+    var entries by remember { mutableStateOf(DiagnosticLogger.readRecent(100)) }
+    var summary by remember { mutableStateOf(DiagnosticLogger.summary()) }
+    var showClearConfirmation by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf("") }
+
+    SettingsInfoPanel("گزارش‌گیری و عیب‌یابی", Icons.Rounded.Info) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("ثبت گزارش‌های فنی", color = SharePalette.Text, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (enabled) "ثبت گزارش‌ها فعال است" else "ثبت گزارش‌ها غیرفعال است",
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(checked = enabled, onCheckedChange = {
+                enabled = it
+                DiagnosticLogger.setEnabled(it)
+            })
+        }
+
+        Text("سطح جزئیات", color = SharePalette.Text, style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf("VERBOSE" to "کامل", "INFO" to "عادی", "WARNING" to "هشدار", "ERROR" to "خطا")
+                .forEach { (level, label) ->
+                    Surface(
+                        modifier = Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                selectedLevel = level
+                                DiagnosticLogger.setMinimumLevel(level)
+                            },
+                        color = if (selectedLevel == level) SharePalette.PrimaryDeep else SharePalette.SurfaceRaised,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(label, color = SharePalette.Text, fontSize = 10.sp,
+                                fontWeight = if (selectedLevel == level) FontWeight.Bold else FontWeight.Medium)
+                        }
+                    }
+                }
+        }
+
+        Text(summary, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+        Text("گزارش‌های اخیر", color = SharePalette.Text, style = MaterialTheme.typography.labelLarge)
+        Text(
+            entries.ifBlank { "هنوز گزارشی ثبت نشده است" },
+            modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp)
+                .verticalScroll(rememberScrollState())
+                .background(SharePalette.Background, RoundedCornerShape(10.dp))
+                .padding(10.dp),
+            color = SharePalette.Muted,
+            fontSize = 10.sp,
+            lineHeight = 14.sp
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            TextButton(onClick = {
+                entries = DiagnosticLogger.readRecent(100)
+                summary = DiagnosticLogger.summary()
+                feedback = "گزارش‌ها تازه‌سازی شدند"
+            }) { Text("تازه‌سازی") }
+            TextButton(onClick = {
+                try {
+                    val archive = DiagnosticLogger.exportToCache()
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", archive)
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/zip"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(sendIntent, "خروجی گزارش Swift Share"))
+                    feedback = "گزارش آماده اشتراک‌گذاری است"
+                } catch (error: Exception) {
+                    DiagnosticLogger.error("Diagnostics", "Could not export or share diagnostic archive.", error)
+                    feedback = "خروجی گزارش ناموفق بود"
+                }
+            }) { Text("خروجی و اشتراک") }
+            TextButton(onClick = { showClearConfirmation = true }) { Text("پاک کردن") }
+        }
+        if (feedback.isNotBlank()) {
+            Text(feedback, color = SharePalette.Mint, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+
+    if (showClearConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirmation = false },
+            title = { Text("پاک کردن گزارش‌ها") },
+            text = { Text("آیا همه گزارش‌های ذخیره‌شده پاک شوند؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    DiagnosticLogger.clear()
+                    entries = DiagnosticLogger.readRecent(100)
+                    summary = DiagnosticLogger.summary()
+                    feedback = "گزارش‌ها پاک شدند"
+                    showClearConfirmation = false
+                }) { Text("پاک کردن") }
+            },
+            dismissButton = { TextButton(onClick = { showClearConfirmation = false }) { Text("لغو") } },
+            containerColor = SharePalette.Surface,
+            titleContentColor = SharePalette.Text,
+            textContentColor = SharePalette.Muted
+        )
     }
 }
 

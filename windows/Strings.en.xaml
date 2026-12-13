@@ -11,6 +11,17 @@
     <sys:String x:Key="SaveFolderLabel">Received files location</sys:String>
     <sys:String x:Key="SaveFolderHint">This folder is used for files received over Bluetooth and Wi-Fi.</sys:String>
     <sys:String x:Key="BrowseButton">Browse</sys:String>
+    <sys:String x:Key="DiagnosticsTitle">Diagnostics and logging</sys:String>
+    <sys:String x:Key="DiagnosticsEnabledLabel">Enable technical logs</sys:String>
+    <sys:String x:Key="DiagnosticsEnabledHint">Connection, transfer, permission and update events are recorded. File contents, Wi-Fi passwords and pairing keys are not stored.</sys:String>
+    <sys:String x:Key="DiagnosticsLevelLabel">Log detail level</sys:String>
+    <sys:String x:Key="DiagnosticsVerbose">Verbose</sys:String>
+    <sys:String x:Key="DiagnosticsInfo">Normal (recommended)</sys:String>
+    <sys:String x:Key="DiagnosticsWarning">Warnings and errors</sys:String>
+    <sys:String x:Key="DiagnosticsError">Errors only</sys:String>
+    <sys:String x:Key="DiagnosticsRefresh">Refresh</sys:String>
+    <sys:String x:Key="DiagnosticsExport">Export ZIP</sys:String>
+    <sys:String x:Key="DiagnosticsClear">Clear</sys:String>
     <sys:String x:Key="AboutLabel">About</sys:String>
     <sys:String x:Key="WifiSecurityHint">Compare the eight-digit security code on both devices for every Wi-Fi file transfer. Never continue if it differs.</sys:String>
     <sys:String x:Key="CancelButton">Cancel</sys:String>

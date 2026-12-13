@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace SwiftShare;
 
@@ -184,6 +185,8 @@ internal static class AppDiagnostics
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!string.IsNullOrWhiteSpace(profile))
             text = text.Replace(profile, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+        text = Regex.Replace(text, @"(?i)\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b", "<device-address>");
+        text = Regex.Replace(text, @"\b(?:\d{1,3}\.){3}\d{1,3}\b", "<ip-address>");
         return text.Length <= maximumLength ? text : text[..maximumLength] + "…";
     }
 }

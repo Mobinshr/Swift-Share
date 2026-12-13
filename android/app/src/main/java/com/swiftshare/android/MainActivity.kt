@@ -189,7 +189,6 @@ private const val UPDATE_PREFS = "swift_share_update"
 private const val PENDING_UPDATE_VERSION = "pending_update_version"
 private const val UPDATE_APK_FILE = "swift-share-update.apk"
 private const val UPDATE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
-private const val PERMISSIONS_PREFS = "swift_share_permissions"
 private const val PERMISSIONS_INTRO_SEEN = "permissions_intro_seen"
 
 private fun cleanupInstalledUpdate(context: Context) {

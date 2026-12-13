@@ -917,14 +917,14 @@ public partial class MainWindow : Window
         var found = await WifiTransport.DiscoverAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
         var trusted = found.Where(peer => WifiPairingStore.GetSecret(peer.DeviceId) is not null).ToArray();
         AppDiagnostics.Info("Wi-Fi", $"Discovery completed. Visible={found.Count}; Paired={trusted.Length}");
+        var selectedIdBeforeRefresh = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId
+            ?? (WifiDevicesList.SelectedItem as WifiPeer)?.DeviceId;
         _wifiDevices.Clear();
         foreach (var peer in trusted) _wifiDevices.Add(peer);
         EmptyWifiDevicesText.Visibility = trusted.Length == 0
             ? Visibility.Visible
             : Visibility.Collapsed;
-        var selectedId = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId
-            ?? (WifiDevicesList.SelectedItem as WifiPeer)?.DeviceId;
-        var selectedPeer = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == selectedId)
+        var selectedPeer = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == selectedIdBeforeRefresh)
             ?? _wifiDevices.FirstOrDefault();
         GroupDevicesList.SelectedItem = selectedPeer;
         WifiDevicesList.SelectedItem = selectedPeer;

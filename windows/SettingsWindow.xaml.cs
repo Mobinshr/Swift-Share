@@ -19,7 +19,6 @@ public partial class SettingsWindow : Window
         Title = preferences.Language == "fa" ? "تنظیمات" : "Settings";
         VersionText.Text = (preferences.Language == "fa" ? "نسخه " : "Version ") + version;
         LanguageCombo.SelectedIndex = preferences.Language == "en" ? 1 : 0;
-        TransportCombo.SelectedIndex = preferences.PreferredTransport == "bluetooth" ? 1 : 0;
         AutoUpdatesCheck.IsChecked = preferences.AutoCheckUpdates;
         SaveFolderText.Text = preferences.SaveFolder;
         DiagnosticsEnabledCheck.IsChecked = preferences.DiagnosticsEnabled;
@@ -118,7 +117,6 @@ public partial class SettingsWindow : Window
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         var language = (LanguageCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-        var transport = (TransportCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
         var folder = string.IsNullOrWhiteSpace(SaveFolderText.Text)
             ? AppPreferences.DefaultSaveFolder
             : Environment.ExpandEnvironmentVariables(SaveFolderText.Text.Trim());
@@ -127,7 +125,7 @@ public partial class SettingsWindow : Window
         {
             Directory.CreateDirectory(folder);
             _preferences.Language = language == "en" ? "en" : "fa";
-            _preferences.PreferredTransport = transport == "bluetooth" ? "bluetooth" : "wifi";
+            _preferences.PreferredTransport = "wifi";
             _preferences.AutoCheckUpdates = AutoUpdatesCheck.IsChecked == true;
             _preferences.SaveFolder = Path.GetFullPath(folder);
             _preferences.DiagnosticsEnabled = DiagnosticsEnabledCheck.IsChecked == true;

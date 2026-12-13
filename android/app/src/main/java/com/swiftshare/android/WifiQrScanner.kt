@@ -1,12 +1,14 @@
 package com.swiftshare.android
 
 import android.graphics.ImageFormat
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -100,12 +103,36 @@ private fun CameraQrPreview(
         }
     }
     var cameraError by remember { mutableStateOf<String?>(null) }
+    var activeCamera by remember(previewView) { mutableStateOf<Camera?>(null) }
 
-    Box(modifier = modifier) {
+    Box(
+        modifier = modifier.pointerInput(activeCamera) {
+            detectTransformGestures { _, _, zoomChange, _ ->
+                val camera = activeCamera ?: return@detectTransformGestures
+                val zoomState = camera.cameraInfo.zoomState.value
+                    ?: return@detectTransformGestures
+                val nextZoom = (zoomState.zoomRatio * zoomChange)
+                    .coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+                camera.cameraControl.setZoomRatio(nextZoom)
+            }
+        }
+    ) {
         AndroidView(
             factory = { previewView },
             modifier = Modifier.fillMaxWidth().height(340.dp)
         )
+        Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Text(
+                "برای بزرگ‌نمایی، دو انگشت را باز یا جمع کن",
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
         cameraError?.let { message ->
             Text(
                 message,
@@ -156,7 +183,7 @@ private fun CameraQrPreview(
                         it.setSurfaceProvider(previewView.surfaceProvider)
                     }
                     cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(
+                    activeCamera = cameraProvider.bindToLifecycle(
                         lifecycleOwner,
                         CameraSelector.DEFAULT_BACK_CAMERA,
                         preview,
@@ -170,6 +197,7 @@ private fun CameraQrPreview(
 
         onDispose {
             disposed.set(true)
+            activeCamera = null
             runCatching { provider?.unbindAll() }
             runCatching { analysis.clearAnalyzer() }
             executor.shutdownNow()

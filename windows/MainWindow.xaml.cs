@@ -1124,25 +1124,12 @@ public partial class MainWindow : Window
             : AppLocalization.T("شروع دریافت", "Start receiving");
     }
 
-    private async void Update_Click(object sender, RoutedEventArgs e)
-    {
-        if (_availableUpdate is not null)
-            await ShowUpdatePromptAsync(_availableUpdate, this);
-        else
-            await CheckUpdatesAsync(showPrompt: true);
-    }
-
     private void RefreshSettingsUpdateUi(bool busy, double? progress = null)
     {
         if (_settingsWindow is { IsLoaded: true } window)
             window.SetUpdateState(_updateStatus, _updateButtonText, busy, progress);
         if (_updateWindow is { IsLoaded: true } updateWindow)
             updateWindow.SetUpdateState(_updateStatus, busy, progress);
-        UpdateButton.Content = _updateBusy
-            ? AppLocalization.T("در حال بررسی…", "Checking…")
-            : _availableUpdate is null
-                ? AppLocalization.T("به‌روزرسانی", "Updates")
-                : AppLocalization.T("نسخه جدید", "Update available");
     }
 
     private async Task CheckUpdatesAsync(bool showPrompt)

@@ -94,17 +94,11 @@
                                FontSize="12" Margin="0,4,0,0"/>
                 </StackPanel>
             </Grid>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="UpdateButton"
-                        Content="{DynamicResource UpdateProgram}"
-                        Click="Update_Click"
-                        Style="{StaticResource QuietButton}"
-                        MinWidth="124" Margin="0,0,9,0"/>
-                <Button Content="{DynamicResource SettingsButton}"
-                        Click="Settings_Click"
-                        Style="{StaticResource SecondaryButton}"
-                        MinWidth="116"/>
-            </StackPanel>
+            <Button Grid.Column="1"
+                    Content="{DynamicResource SettingsButton}"
+                    Click="Settings_Click"
+                    Style="{StaticResource SecondaryButton}"
+                    MinWidth="116"/>
         </Grid>
 
         <Border Grid.Row="1" Margin="0,0,0,14"

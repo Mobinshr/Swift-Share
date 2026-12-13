@@ -17,8 +17,8 @@ internal static class UpdateManager
     private const string ReleasesApi =
         "https://api.github.com/repos/Mobinshr/Swift-Share/releases/latest";
     private const long MaximumInstallerBytes = 400L * 1024L * 1024L;
-    internal const int DownloadBufferSizeBytes = 256 * 1024;
-    internal const int DownloadProgressIntervalMilliseconds = 150;
+    internal const int DownloadBufferSizeBytes = 1024 * 1024;
+    internal const int DownloadProgressIntervalMilliseconds = 250;
     internal const int DownloadTotalTimeoutMinutes = 15;
     internal const int DownloadIdleTimeoutMinutes = 3;
     private static readonly HttpClient Http = CreateHttpClient();
@@ -255,13 +255,14 @@ internal static class UpdateManager
                     DownloadBufferSizeBytes,
                     FileOptions.Asynchronous | FileOptions.SequentialScan))
                 {
+                    // Reuse one large buffer and one idle-timeout token for the entire stream.
+                    // This avoids per-chunk allocations and reduces async I/O overhead on Windows.
                     var buffer = new byte[DownloadBufferSizeBytes];
                     long received = 0;
+                    using var idleTimeout = CancellationTokenSource.CreateLinkedTokenSource(totalTimeout.Token);
+                    idleTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
                     while (true)
                     {
-                        using var idleTimeout = CancellationTokenSource.CreateLinkedTokenSource(totalTimeout.Token);
-                        idleTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
-
                         int count;
                         try
                         {
@@ -274,6 +275,8 @@ internal static class UpdateManager
                         }
 
                         if (count == 0) break;
+                        // Reset the idle timer only after data arrives; total timeout remains independent.
+                        idleTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
                         received += count;
                         if (received > MaximumInstallerBytes)
                             throw new InvalidDataException("The update installer exceeded the size limit.");

@@ -7,7 +7,7 @@ using System.Text;
 
 namespace SwiftShare;
 
-internal sealed record WifiPeer(string Name, IPAddress Address, int Port, string DeviceId)
+internal sealed record WifiPeer(string Name, IPAddress Address, int Port, string DeviceId, byte[]? PairingSecret = null)
 {
     internal string AddressText => Address.ToString();
 }
@@ -48,6 +48,40 @@ internal static class WifiTransport
 
         var secret = Convert.ToBase64String(pairingSecret).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         return $"{InvitationPrefix}|{TcpPort}|{Encode(deviceName)}|{address}|{deviceId}|{secret}";
+    }
+
+    internal static bool TryParseConnectionInvitation(string payload, out WifiPeer? peer)
+    {
+        peer = null;
+        if (string.IsNullOrWhiteSpace(payload) || payload.Length > 4096) return false;
+        var fields = payload.Trim().Split('|');
+        if (fields.Length != 6 || fields[0] != InvitationPrefix ||
+            !int.TryParse(fields[1], out var port) || port != TcpPort ||
+            !IsValidDeviceId(fields[4]))
+            return false;
+
+        if (!IPAddress.TryParse(fields[3], out var address) ||
+            address.AddressFamily != AddressFamily.InterNetwork)
+            return false;
+        var octets = address.GetAddressBytes();
+        if (octets[0] is 0 or 127 or >= 224 || IPAddress.IsLoopback(address))
+            return false;
+
+        try
+        {
+            var name = Decode(fields[2]);
+            if (string.IsNullOrWhiteSpace(name)) name = "Swift Share";
+            var normalizedSecret = fields[5].Replace('-', '+').Replace('_', '/');
+            normalizedSecret += new string('=', (4 - normalizedSecret.Length % 4) % 4);
+            var secret = Convert.FromBase64String(normalizedSecret);
+            if (secret.Length != 32) return false;
+            peer = new WifiPeer(name[..Math.Min(name.Length, 80)], address, port, fields[4], secret);
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     internal static bool TryParseResponse(

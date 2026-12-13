@@ -439,7 +439,7 @@ jobs:
           except ValueError:
               raise SystemExit(f"CHANGELOG.md has no exact section for VERSION={version}")
           end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
-          notes = "\\n".join(lines[start:end]).strip()
+          notes = "\n".join(lines[start:end]).strip()
           if not notes or not any(line.lstrip().startswith("- ") for line in notes.splitlines()):
               raise SystemExit(f"CHANGELOG.md section {heading} is empty")
           metadata = [
@@ -456,7 +456,7 @@ jobs:
               notes,
               "",
           ]
-          Path("release-notes.md").write_text("\\n".join(metadata), encoding="utf-8")
+          Path("release-notes.md").write_text("\n".join(metadata), encoding="utf-8")
           PY
       - name: Publish stable GitHub release
         uses: softprops/action-gh-release@v2

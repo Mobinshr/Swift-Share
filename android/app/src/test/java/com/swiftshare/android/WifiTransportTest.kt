@@ -1,0 +1,100 @@
+package com.swiftshare.android
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+
+class WifiTransportTest {
+    private val deviceId = "0123456789abcdef0123456789abcdef"
+    private val secret = ByteArray(32)
+
+    @Test
+    fun discoveryResponsesRoundTripDeviceNamePortAndStableId() {
+        val response = WifiTransport.createDiscoveryResponse("My Windows PC", deviceId)
+        val peer = WifiTransport.parseResponse(response, response.size, "192.168.1.25")
+
+        assertEquals("My Windows PC", peer?.name)
+        assertEquals("192.168.1.25", peer?.host)
+        assertEquals(WifiTransport.TCP_PORT, peer?.port)
+        assertEquals(deviceId, peer?.deviceId)
+    }
+
+    @Test
+    fun discoveryResponseUsesSharedVersionTwoWireFormat() {
+        val response = WifiTransport.createDiscoveryResponse("PC", deviceId)
+        assertEquals(
+            "SWIFT-SHARE-DEVICE/2|43821|$deviceId|UEM",
+            String(response)
+        )
+    }
+
+    @Test
+    fun connectionInvitationCarriesPairingSecretAndStableIdentity() {
+        val payload = WifiTransport.createConnectionInvitation(
+            "Swift Share", deviceId, "192.168.1.25", secret
+        )
+        assertEquals(
+            "SWIFT-SHARE-CONNECT/2|43821|U3dpZnQgU2hhcmU|192.168.1.25|$deviceId|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            payload
+        )
+        val peer = WifiTransport.parseConnectionInvitation(payload)
+        assertEquals("Swift Share", peer?.name)
+        assertEquals("192.168.1.25", peer?.host)
+        assertEquals(WifiTransport.TCP_PORT, peer?.port)
+        assertEquals(deviceId, peer?.deviceId)
+        assertArrayEquals(secret, peer?.pairingSecret)
+    }
+
+    @Test
+    fun malformedOrLegacyInvitationsAreRejected() {
+        assertNull(WifiTransport.parseConnectionInvitation(
+            "SWIFT-SHARE-CONNECT/1|43821|UEM|192.168.1.25"
+        ))
+        assertNull(WifiTransport.parseConnectionInvitation(
+            "SWIFT-SHARE-CONNECT/2|9999|UEM|192.168.1.25|$deviceId|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        ))
+        assertNull(WifiTransport.parseConnectionInvitation(
+            "SWIFT-SHARE-CONNECT/2|43821|UEM|127.0.0.1|$deviceId|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        ))
+        assertNull(WifiTransport.parseConnectionInvitation(
+            "SWIFT-SHARE-CONNECT/2|43821|UEM|192.168.1.25|bad-id|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        ))
+        assertNull(WifiTransport.parseConnectionInvitation(
+            "SWIFT-SHARE-CONNECT/2|43821|UEM|192.168.1.25|$deviceId|bad-secret"
+        ))
+    }
+
+    @Test
+    fun discoveryRequestMustMatchExactly() {
+        val request = "SWIFT-SHARE-DISCOVER/2".toByteArray()
+        assertTrue(WifiTransport.isDiscoveryRequest(request, request.size))
+        val extended = "SWIFT-SHARE-DISCOVER/2-extra".toByteArray()
+        assertFalse(WifiTransport.isDiscoveryRequest(extended, extended.size))
+        assertFalse(WifiTransport.isDiscoveryRequest(
+            "SWIFT-SHARE-DISCOVER/1".toByteArray(), "SWIFT-SHARE-DISCOVER/1".length
+        ))
+    }
+
+    @Test
+    fun peerIdentityRoundTripsAcrossTheSharedWireProtocol() {
+        val output = ByteArrayOutputStream()
+        WifiTransport.writePeerIdentity(output, deviceId, "My Android Phone")
+        val parsed = WifiTransport.readPeerIdentity(ByteArrayInputStream(output.toByteArray()))
+        assertEquals(deviceId, parsed.deviceId)
+        assertEquals("My Android Phone", parsed.name)
+    }
+
+    @Test
+    fun malformedDiscoveryResponsesAreIgnored() {
+        val malformed = "SWIFT-SHARE-DEVICE/2|not-a-port|$deviceId|???".toByteArray()
+        assertNull(WifiTransport.parseResponse(malformed, malformed.size, "192.168.1.5"))
+        val invalidId = "SWIFT-SHARE-DEVICE/2|43821|bad-id|UEM".toByteArray()
+        assertNull(WifiTransport.parseResponse(invalidId, invalidId.size, "192.168.1.5"))
+    }
+}

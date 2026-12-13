@@ -243,6 +243,7 @@ class MainActivity : ComponentActivity() {
     private var wifiHotspotName by mutableStateOf("")
     private var wifiHotspotPassword by mutableStateOf("")
     private var wifiHotspotStatus by mutableStateOf("در حال آماده‌سازی نقطه اتصال گوشی…")
+    private var wifiLocationRequired by mutableStateOf(false)
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -345,8 +346,9 @@ class MainActivity : ComponentActivity() {
                             wifiHotspotName = wifiHotspotName,
                             wifiHotspotPassword = wifiHotspotPassword,
                             wifiHotspotStatus = wifiHotspotStatus,
+                            wifiLocationRequired = wifiLocationRequired,
                             onCopyHotspotPassword = { copyHotspotPassword() },
-                            onRetryHotspot = { startWifiHotspot() },
+                            onRetryHotspot = { openHotspotLocationSettings() },
                             preferredTransport = preferredTransport,
                             onPreferredChange = { savePreferredTransport(it) },
                             onRefresh = { refreshPairedDevices() },
@@ -705,9 +707,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun isWifiLocationModeEnabled(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return true
+        return try {
+            getSystemService(LocationManager::class.java)?.isLocationEnabled == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openHotspotLocationSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !isWifiLocationModeEnabled()) {
+            try {
+                startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+        } else {
+            startWifiHotspot()
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun startWifiHotspot() {
         if (wifiHotspotReservation != null || wifiHotspotStartRequested) return
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !isWifiLocationModeEnabled()) {
+            wifiLocationRequired = true
+            wifiHotspotStatus = "برای ساخت نقطه اتصال محلی، مکان‌یابی گوشی را روشن کن. برنامه از موقعیت مکانی تو استفاده نمی‌کند؛ این شرط را خود اندروید برای راه‌اندازی Wi-Fi لازم می‌داند."
+            return
+        }
+        wifiLocationRequired = false
 
         val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.NEARBY_WIFI_DEVICES
@@ -794,7 +824,15 @@ class MainActivity : ComponentActivity() {
             manager.startLocalOnlyHotspot(callback, Handler(Looper.getMainLooper()))
         } catch (error: Exception) {
             wifiHotspotStartRequested = false
-            wifiHotspotStatus = "ساخت نقطه اتصال ناموفق بود: ${error.message ?: "خطای Wi-Fi"}"
+            val errorMessage = error.message.orEmpty()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU &&
+                errorMessage.contains("Location mode is not enabled", ignoreCase = true)
+            ) {
+                wifiLocationRequired = true
+                wifiHotspotStatus = "برای ساخت نقطه اتصال محلی، مکان‌یابی گوشی را روشن کن. برنامه از موقعیت مکانی تو استفاده نمی‌کند؛ این شرط را خود اندروید برای راه‌اندازی Wi-Fi لازم می‌داند."
+            } else {
+                wifiHotspotStatus = "ساخت نقطه اتصال ناموفق بود: ${errorMessage.ifBlank { "خطای Wi-Fi" }}"
+            }
         }
     }
 
@@ -1642,6 +1680,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (preferredTransport == "wifi" && wifiLocationRequired && isWifiLocationModeEnabled()) {
+            wifiLocationRequired = false
+            startWifiHotspot()
+        }
+    }
+
     override fun onDestroy() {
         sendJob?.cancel()
         try { activeWifiSocket?.close() } catch (_: Exception) { }
@@ -1682,6 +1728,7 @@ private fun MainScreen(
     wifiHotspotName: String,
     wifiHotspotPassword: String,
     wifiHotspotStatus: String,
+    wifiLocationRequired: Boolean,
     onCopyHotspotPassword: () -> Unit,
     onRetryHotspot: () -> Unit,
     preferredTransport: String,
@@ -1716,6 +1763,7 @@ private fun MainScreen(
                     ssid = wifiHotspotName,
                     password = wifiHotspotPassword,
                     status = wifiHotspotStatus,
+                    locationRequired = wifiLocationRequired,
                     onCopyPassword = onCopyHotspotPassword,
                     onRetry = onRetryHotspot
                 )
@@ -1892,6 +1940,7 @@ private fun HotspotInfoCard(
     ssid: String,
     password: String,
     status: String,
+    locationRequired: Boolean,
     onCopyPassword: () -> Unit,
     onRetry: () -> Unit
 ) {
@@ -1936,7 +1985,9 @@ private fun HotspotInfoCard(
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {
-                TextButton(onClick = onRetry) { Text("تلاش دوباره") }
+                TextButton(onClick = onRetry) {
+                    Text(if (locationRequired) "روشن‌کردن مکان‌یابی" else "تلاش دوباره")
+                }
             }
         }
     }

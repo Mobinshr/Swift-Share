@@ -731,6 +731,11 @@ class MainActivity : ComponentActivity() {
         try {
             val callback = object : WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
+                    if (preferredTransport != "wifi" || isFinishing || isDestroyed) {
+                        wifiHotspotStartRequested = false
+                        try { reservation.close() } catch (_: Exception) { }
+                        return
+                    }
                     wifiHotspotReservation = reservation
                     wifiHotspotStartRequested = false
                     try {

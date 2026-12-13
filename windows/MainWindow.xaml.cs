@@ -993,10 +993,21 @@ public partial class MainWindow : Window
             var discoveryServer = _wifiDiscoveryServer;
             _wifiDiscoveryTask = WifiTransport.RespondToDiscoveryAsync(
                 discoveryServer, Environment.MachineName, _preferences.WifiDeviceId, token);
-            ShowWifiConnectionQr();
-            WifiStatusText.Text = AppLocalization.T(
-                "Wi-Fi آماده است؛ جفت‌سازی با QR انجام می‌شود و دریافت خودکار فعال است.",
-                "Wi-Fi is ready. Pair with the QR code; automatic receiving is active.");
+            try
+            {
+                ShowWifiConnectionQr();
+                WifiStatusText.Text = AppLocalization.T(
+                    "Wi-Fi آماده است؛ لپ‌تاپ را به نقطه اتصال گوشی وصل کن و QR را اسکن کن.",
+                    "Wi-Fi is ready. Connect the laptop to the phone hotspot, then scan the QR code.");
+            }
+            catch (InvalidOperationException)
+            {
+                _wifiQrAddress = "";
+                WifiQrPanel.Visibility = Visibility.Collapsed;
+                WifiStatusText.Text = AppLocalization.T(
+                    "سرویس آماده است؛ ابتدا لپ‌تاپ را به نقطه اتصال گوشی وصل کن تا QR ساخته شود.",
+                    "The transfer service is ready. Connect the laptop to the phone hotspot to generate the QR code.");
+            }
             StatusText.Text = AppLocalization.T("در انتظار دستگاه جفت‌شده…", "Waiting for a paired device…");
             TransferProgress.Value = 0;
             _wifiAcceptTask = ReceiveWifiLoopAsync(listener, token);

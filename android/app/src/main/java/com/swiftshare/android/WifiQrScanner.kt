@@ -67,9 +67,9 @@ internal fun WifiQrScannerDialog(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(AppLanguage.text("اسکن کد اتصال"), style = MaterialTheme.typography.titleLarge)
+                Text("اسکن کد اتصال", style = MaterialTheme.typography.titleLarge)
                 Text(
-                    AppLanguage.text("کد QR نمایش‌داده‌شده در برنامه ویندوز را داخل کادر دوربین قرار دهید."),
+                    "کد QR نمایش‌داده‌شده در برنامه ویندوز را داخل کادر دوربین قرار دهید.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -81,7 +81,7 @@ internal fun WifiQrScannerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss) { Text(AppLanguage.text("بستن")) }
+                    TextButton(onClick = onDismiss) { Text("بستن") }
                 }
             }
         }
@@ -127,7 +127,7 @@ private fun CameraQrPreview(
             shape = MaterialTheme.shapes.medium
         ) {
             Text(
-                AppLanguage.text("برای بزرگ‌نمایی، دو انگشت را باز یا جمع کن"),
+                "برای بزرگ‌نمایی، دو انگشت را باز یا جمع کن",
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface

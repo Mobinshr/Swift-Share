@@ -272,6 +272,8 @@ class MainActivity : ComponentActivity() {
     private var wifiHotspotPassword by mutableStateOf("")
     private var wifiHotspotStatus by mutableStateOf("در حال آماده‌سازی نقطه اتصال گوشی…")
     private var wifiLocationRequired by mutableStateOf(false)
+    private var groupJoinRequested = false
+    private var pendingJoinQrAfterWifiSettings = false
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -403,7 +405,7 @@ class MainActivity : ComponentActivity() {
                             onScanWifiQr = { requestWifiQrScan() },
                             onOpenSettings = { showSettings = true },
                             onCreateGroup = { createWifiGroup() },
-                            onJoinGroup = { requestWifiQrScan() },
+                            onJoinGroup = { prepareToJoinGroup() },
                             groupInvitation = groupInvitation,
                             showGroupInvitationDialog = showGroupInvitationDialog,
                             onDismissGroupInvitation = { showGroupInvitationDialog = false },
@@ -783,6 +785,24 @@ class MainActivity : ComponentActivity() {
         wifiStatus = "کد دعوت گروه کپی شد؛ آن را در ویندوز در بخش «پیوستن به گروه» وارد کنید."
     }
 
+    private fun prepareToJoinGroup() {
+        groupJoinRequested = true
+        try { wifiHotspotReservation?.close() } catch (_: Exception) { }
+        wifiHotspotReservation = null
+        wifiHotspotStartRequested = false
+        wifiHotspotName = ""
+        wifiHotspotPassword = ""
+        wifiHotspotStatus = "هات‌اسپات محلی خاموش شد؛ اکنون به شبکهٔ Wi-Fi میزبان گروه متصل شوید."
+        wifiStatus = "برای پیوستن، ابتدا به هات‌اسپات یا شبکهٔ Wi-Fi دستگاه میزبان متصل شوید. پس از بازگشت، اسکن QR باز می‌شود."
+        pendingJoinQrAfterWifiSettings = true
+        try {
+            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+        } catch (_: Exception) {
+            pendingJoinQrAfterWifiSettings = false
+            requestWifiQrScan()
+        }
+    }
+
     private fun requestWifiQrScan() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             showQrScanner = true
@@ -793,6 +813,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleWifiQrInvitation(payload: String) {
         val peer = WifiTransport.parseConnectionInvitation(payload)
+        groupJoinRequested = true
         if (peer == null || peer.pairingSecret == null) {
             wifiStatus = "کد QR جفت‌سازی معتبر نیست؛ کد تازه برنامه ویندوز را اسکن کنید."
             showQrScanner = false
@@ -920,7 +941,7 @@ class MainActivity : ComponentActivity() {
             val callback = object : WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
                 DiagnosticLogger.info("Wi-Fi", "Local-only hotspot started successfully.")
-                    if (preferredTransport != "wifi" || isFinishing || isDestroyed) {
+                    if (preferredTransport != "wifi" || isFinishing || isDestroyed || groupJoinRequested) {
                         wifiHotspotStartRequested = false
                         try { reservation.close() } catch (_: Exception) { }
                         return
@@ -1895,7 +1916,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (preferredTransport == "wifi" && wifiLocationRequired && isWifiLocationModeEnabled()) {
+        if (pendingJoinQrAfterWifiSettings) {
+            pendingJoinQrAfterWifiSettings = false
+            requestWifiQrScan()
+            return
+        }
+        if (preferredTransport == "wifi" && !groupJoinRequested &&
+            wifiLocationRequired && isWifiLocationModeEnabled()) {
             wifiLocationRequired = false
             startWifiHotspot()
         }

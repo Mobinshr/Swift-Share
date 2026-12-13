@@ -2,12 +2,8 @@ package com.swiftshare.android
 
 import android.content.Context
 import android.os.Build
-import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.time.Instant
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 /**
  * Small, privacy-aware on-device diagnostic journal.
@@ -113,24 +109,24 @@ internal object DiagnosticLogger {
 
     fun exportToCache(): File {
         val context = appContext ?: throw IllegalStateException("Diagnostics are not initialized")
-        val output = File(context.cacheDir, "swift-share-diagnostics.zip")
+        val output = File(context.cacheDir, "Swift-Share-diagnostics.txt")
         synchronized(gate) {
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(output, false))).use { zip ->
+            output.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.appendLine("Swift Share diagnostic report")
+                writer.appendLine("Application: Swift Share ${BuildConfig.VERSION_NAME}")
+                writer.appendLine("Created UTC: ${Instant.now()}")
+                writer.appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                writer.appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                writer.appendLine("Privacy: transfer contents, filenames, Wi-Fi passwords, pairing secrets and device addresses are not intentionally collected.")
+                writer.appendLine()
+                writer.appendLine("===== LOG ENTRIES =====")
                 orderedLogFiles(context).filter { it.isFile }.forEach { file ->
-                    zip.putNextEntry(ZipEntry(file.name))
-                    file.inputStream().use { it.copyTo(zip) }
-                    zip.closeEntry()
+                    writer.appendLine()
+                    writer.appendLine("----- ${file.name} -----")
+                    file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                        lines.forEach { writer.appendLine(it) }
+                    }
                 }
-                val metadata = buildString {
-                    appendLine("Application: Swift Share ${BuildConfig.VERSION_NAME}")
-                    appendLine("Created UTC: ${Instant.now()}")
-                    appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
-                    appendLine("Privacy: file contents, filenames, Wi-Fi passwords, pairing secrets and device addresses are not collected intentionally.")
-                }
-                zip.putNextEntry(ZipEntry("diagnostic-info.txt"))
-                zip.write(metadata.toByteArray(Charsets.UTF_8))
-                zip.closeEntry()
             }
         }
         return output

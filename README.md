@@ -9,24 +9,24 @@ This page describes the project and stays version-independent. Release-specific 
 
 - **Android:** Kotlin, Android 10 (API 29) and newer.
 - **Windows:** C# / WPF, x64. Distributed as a per-user Setup installer only; no separate .NET runtime or administrator rights are required.
-- **Transports:** Bluetooth Classic RFCOMM and local-network TCP with automatic UDP device discovery.
+- **Transports:** Bluetooth Classic RFCOMM and direct Wi-Fi transfer over a local-only hotspot created by the Android phone.
 - **Integrity:** SHA-256 is checked while receiving; a file is finalized only after its digest matches.
 - **Updates:** Both apps use the latest stable GitHub Release metadata, select the exact versioned platform package, and verify its SHA-256 digest before installation.
 - **Android interface:** Refreshed Material 3 dark interface with a clear Wi-Fi/Bluetooth selector, focused device lists, distinct send/receive actions, and reorganized settings.
 
 ## Wi-Fi transfer
 
-Wi-Fi transfer works locally. Internet access is not required, but both devices must be connected to the same Wi-Fi/LAN and the receiving app must have Wi-Fi receiving enabled.
+Wi-Fi transfer now works only through a **direct hotspot created by the Android phone**. The phone is the hotspot; the Windows laptop joins that hotspot. The apps no longer use the old shared-router/shared-LAN connection method. No home router, office Wi-Fi, or internet access is required.
 
-1. Connect the phone and PC to the same private Wi-Fi network.
-2. On the receiving device, open Swift Share and select **Start Wi-Fi receiving**.
-3. On the sending device, select **Search for devices**.
-4. Select the destination device, choose a file, and send it.
-5. The receiving device asks for approval before it accepts the file.
+1. On Android, select **Wi-Fi**. Swift Share starts a local-only hotspot and shows its network name and password. On Android 10–12, Location Services may need to be enabled because Android requires it for this hotspot API; Swift Share does not read GPS coordinates.
+2. On Windows, connect the laptop's Wi-Fi to the hotspot name and password shown on the phone. The laptop must use Wi-Fi; Ethernet is not used for Wi-Fi transfers.
+3. Open Wi-Fi mode in Swift Share on Windows. Once the laptop is connected to the phone hotspot, the Windows QR invitation appears. Scan it once with the phone to pair.
+4. After pairing, the apps automatically discover the trusted device over this direct hotspot. Either side can choose files and send them; the receiving side asks for approval.
+5. Keep the laptop connected to the phone's hotspot during transfers. There is no separate Wi-Fi receiving mode and no manual device-search step.
 
-The apps discover receivers with UDP broadcast on port **43820** and transfer file data over TCP port **43821**. Received files are saved in `Downloads/Swift Share`.
+Within the phone-created hotspot, the apps use UDP discovery on port **43820** and TCP transfers on port **43821**. Received files are saved in `Downloads/Swift Share`.
 
-On Windows, allow Swift Share through Windows Defender Firewall on **Private networks** when prompted. Guest networks, client/AP isolation, VPN routing, or firewall rules may prevent discovery or connection. If automatic discovery does not work, first check that both devices are on the same local network and that ports 43820/UDP and 43821/TCP are not blocked.
+On Windows, allow Swift Share through Windows Defender Firewall on **Private networks** when prompted. VPN routing or firewall rules can still block the direct connection. If pairing or discovery fails, confirm that Windows is connected to the phone's hotspot (not another Wi-Fi network) and that ports 43820/UDP and 43821/TCP are not blocked.
 
 ### Wi-Fi security
 
@@ -57,8 +57,8 @@ Bluetooth uses Classic RFCOMM (not Bluetooth LE). Android only accepts paired Bl
 
 ## Settings and interface
 
-- **Android:** Material 3 dark interface with Wi-Fi/Bluetooth selection, nearby-device discovery, separate send/receive actions, Persian and English, and update management in Settings.
-- **Windows:** WPF interface aligned with the Android home-screen layout, with Wi-Fi/Bluetooth selection, separate send/receive actions, Persian and English, and update management in Settings.
+- **Android:** Material 3 dark interface with Wi-Fi/Bluetooth selection, phone-hosted hotspot setup, automatic paired-device discovery, one send action with automatic Wi-Fi receiving, Persian and English, and update management in Settings.
+- **Windows:** WPF interface aligned with the Android home-screen layout, with direct phone-hotspot Wi-Fi, Bluetooth, automatic paired-device discovery, one send action with automatic Wi-Fi receiving, Persian and English, and update management in Settings.
 - **Multi-file sending:** Select multiple files in one picker on either platform. Swift Share sends them sequentially as separate transfers; each file is independently hashed and acknowledged, and the receiving device asks for approval for each incoming file. The sender can cancel the current transfer and stop the remaining queue; an incoming partial file is discarded. If the receiver had already committed the current file at the moment of cancellation, it may still be present.
 - **Android Bluetooth discovery:** The app actively scans nearby Classic Bluetooth devices. Android 12+ requires the Nearby devices scan permission; Android 10/11 requires location permission and Location Services for scanning. Unpaired devices are visible but cannot be selected for sending until paired in system settings.
 - **Windows Bluetooth discovery:** The app uses the Windows Bluetooth API with active inquiry enabled and cached authenticated/remembered-device results disabled. Bonded devices remain selectable in a separate collapsed list.
@@ -101,7 +101,7 @@ Starting with v1.0.0, releases are published as standard stable GitHub Releases 
 - Android minimum version: Android 10 (API 29).
 - Windows recommended package: per-user Setup installer (self-contained, no separate .NET runtime, no administrator rights required).
 - Bluetooth requires a supported Bluetooth adapter and driver on Windows.
-- Wi-Fi requires both devices to be on the same reachable local network.
+- Wi-Fi requires the Windows laptop to join the local-only hotspot created by the Android phone; no shared router or internet is needed.
 - Wi-Fi discovery: UDP 43820. Wi-Fi file transfer: TCP 43821.
 - Bluetooth protocol v2 is compatible with v0.2.0 and newer. Wi-Fi transfer and discovery are included starting with v0.3.0.
 

@@ -359,7 +359,6 @@ class MainActivity : ComponentActivity() {
                             onReceive = {
                                 if (preferredTransport != "wifi") toggleReceiving()
                             },
-                            onDiscoverWifi = { discoverWifiPeers() },
                             onSelectWifi = { selectWifiPeer(it) },
                             onSendWifi = { chooseWifiFile() },
                             onWifiReceive = { },
@@ -869,11 +868,11 @@ class MainActivity : ComponentActivity() {
                 }
                 if (!silent) {
                     wifiStatus = if (paired.isEmpty())
-                        "هنوز دستگاه جفت‌شده‌ای پیدا نشد؛ QR رایانه را یک‌بار اسکن کنید و هر دو دستگاه را به یک شبکه وصل نگه دارید."
-                    else "${paired.size} دستگاه جفت‌شده آماده ارسال است."
+                        "هنوز دستگاه جفت‌شده‌ای پیدا نشد؛ ابتدا لپ‌تاپ را به هات‌اسپات همین گوشی وصل کن و QR ویندوز را یک‌بار اسکن کن."
+                    else "${paired.size} دستگاه جفت‌شده در هات‌اسپات گوشی آماده ارسال است."
                 }
             } catch (error: Exception) {
-                if (!silent) wifiStatus = "جست‌وجوی Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
+                if (!silent) wifiStatus = "پیدا کردن دستگاه جفت‌شده در هات‌اسپات ناموفق بود: ${error.message ?: "خطای اتصال"}"
             }
         }
     }
@@ -882,7 +881,7 @@ class MainActivity : ComponentActivity() {
         if (sendInProgress || uris.isEmpty()) return
         val target = wifiPeers.firstOrNull { it.host == selectedWifiHost } ?: run {
             pendingWifiUris = uris
-            wifiStatus = "فایل‌ها انتخاب شدند؛ برای ارسال، ابتدا رایانه را با QR متصل یا در شبکه انتخاب کنید."
+            wifiStatus = "فایل‌ها انتخاب شدند؛ لپ‌تاپ را به هات‌اسپات همین گوشی وصل کن و QR ویندوز را اسکن کن."
             return
         }
         pendingWifiUris = uris
@@ -1733,7 +1732,6 @@ private fun MainScreen(
     onRetryHotspot: () -> Unit,
     preferredTransport: String,
     onPreferredChange: (String) -> Unit,
-    onDiscoverWifi: () -> Unit,
     onSelectWifi: (String) -> Unit,
     onSendWifi: () -> Unit,
     onWifiReceive: () -> Unit,
@@ -1796,32 +1794,19 @@ private fun MainScreen(
         if (wifiMode) {
             item { SectionHeader(title = "دستگاه‌ها") }
             item {
-                Row(
+                ActionButton(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ActionButton(
-                        modifier = Modifier.weight(1f),
-                        label = "اسکن QR",
-                        icon = Icons.Rounded.QrCodeScanner,
-                        accent = SharePalette.Primary,
-                        onClick = onScanWifiQr
-                    )
-                    ActionButton(
-                        modifier = Modifier.weight(1f),
-                        label = "جست‌وجو",
-                        icon = Icons.Rounded.Search,
-                        accent = SharePalette.SurfaceRaised,
-                        contentColor = SharePalette.Text,
-                        onClick = onDiscoverWifi
-                    )
-                }
+                    label = "اسکن QR رایانه",
+                    icon = Icons.Rounded.QrCodeScanner,
+                    accent = SharePalette.Primary,
+                    onClick = onScanWifiQr
+                )
             }
             if (wifiDevices.isEmpty()) {
                 item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Wifi,
-                        title = "دستگاهی پیدا نشد"
+                        title = "پس از جفت‌سازی، دستگاه اینجا نمایش داده می‌شود"
                     )
                 }
             } else {

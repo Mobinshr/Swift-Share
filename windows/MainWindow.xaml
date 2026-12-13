@@ -369,7 +369,6 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
                             <Grid Grid.Row="0">
@@ -393,12 +392,7 @@
                                                FontSize="11" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Grid>
-                            <Button x:Name="WifiDiscoverButton" Grid.Row="1"
-                                    Content="{DynamicResource DiscoverWifi}"
-                                    Click="WifiDiscover_Click"
-                                    Style="{StaticResource QuietButton}"
-                                    HorizontalAlignment="Stretch" Margin="0,13,0,12"/>
-                            <Border x:Name="WifiQrPanel" Grid.Row="2"
+                            <Border x:Name="WifiQrPanel" Grid.Row="1"
                                     Background="#101F31" BorderBrush="#36536F"
                                     BorderThickness="1" CornerRadius="14"
                                     Padding="10" Margin="0,0,0,10"
@@ -430,7 +424,7 @@
                                     </StackPanel>
                                 </Grid>
                             </Border>
-                            <Grid Grid.Row="3" MinHeight="110">
+                            <Grid Grid.Row="2" MinHeight="110">
                                 <ListBox x:Name="WifiDevicesList"
                                          Background="Transparent" BorderThickness="0"
                                          Foreground="{StaticResource AppPrimaryTextBrush}"

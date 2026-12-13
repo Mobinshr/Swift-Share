@@ -696,24 +696,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void WifiDiscover_Click(object sender, RoutedEventArgs e)
-    {
-        WifiDiscoverButton.IsEnabled = false;
-        WifiStatusText.Text = AppLocalization.T("در حال پیدا کردن دستگاه جفت‌شده…", "Looking for paired devices…");
-        try
-        {
-            await DiscoverPairedWifiPeersAsync();
-        }
-        catch (Exception error)
-        {
-            WifiStatusText.Text = AppLocalization.T("جست‌وجوی Wi-Fi ناموفق بود: ", "Wi-Fi discovery failed: ") + error.Message;
-        }
-        finally
-        {
-            WifiDiscoverButton.IsEnabled = true;
-        }
-    }
-
     private async Task DiscoverPairedWifiPeersAsync(bool updateStatus = true)
     {
         var found = await WifiTransport.DiscoverAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
@@ -730,9 +712,9 @@ public partial class MainWindow : Window
         if (updateStatus)
         {
             WifiStatusText.Text = trusted.Length == 0
-                ? AppLocalization.T("برای جفت‌سازی اولیه، QR همین رایانه را در گوشی اسکن کنید؛ پس از آن دستگاه به‌صورت خودکار شناخته می‌شود.",
-                    "Scan this PC's QR code once to pair. The trusted phone will appear here automatically afterwards.")
-                : trusted.Length + AppLocalization.T(" دستگاه جفت‌شده آماده ارسال است.", " paired device(s) ready to send.");
+                ? AppLocalization.T("ابتدا لپ‌تاپ را به هات‌اسپات گوشی وصل کن و QR بالای صفحه را با گوشی اسکن کن؛ دستگاه جفت‌شده خودکار نمایش داده می‌شود.",
+                    "Connect the laptop to the phone's hotspot, then scan the QR above once. The paired phone will appear here automatically.")
+                : trusted.Length + AppLocalization.T(" دستگاه جفت‌شده روی هات‌اسپات گوشی آماده ارسال است.", " paired device(s) on the phone hotspot ready to send.");
         }
         UpdateSendButtonState();
     }
@@ -761,8 +743,8 @@ public partial class MainWindow : Window
             {
                 _pendingWifiFiles = files;
                 WifiStatusText.Text = AppLocalization.T(
-                    "فایل‌ها در صف هستند؛ QR ویندوز را در گوشی اسکن کنید و سپس دستگاه را جست‌وجو کنید.",
-                    "Files are queued. Scan the Windows QR code on the phone, then discover the paired device.");
+                    "فایل‌ها در صف هستند؛ لپ‌تاپ را به هات‌اسپات گوشی وصل کن و QR بالا را با گوشی اسکن کن. دستگاه به‌صورت خودکار ظاهر می‌شود.",
+                    "Files are queued. Connect the laptop to the phone hotspot and scan the QR above. The paired device will appear automatically.");
                 StatusText.Text = AppLocalization.T("فایل‌ها تا انتخاب دستگاه مقصد در صف می‌مانند.", "Files will stay queued until a destination is selected.");
                 return;
             }
@@ -771,8 +753,8 @@ public partial class MainWindow : Window
         if (target is null)
         {
             WifiStatusText.Text = AppLocalization.T(
-                "فایل‌ها در صف هستند؛ ابتدا گوشی را با QR جفت کنید و سپس جست‌وجو کنید.",
-                "Files are queued. Pair the phone using the QR code, then discover it.");
+                "برای ارسال Wi-Fi، لپ‌تاپ را به هات‌اسپات گوشی وصل کن و جفت‌سازی QR را کامل کن؛ دستگاه جفت‌شده خودکار پیدا می‌شود.",
+                "To send over Wi-Fi, connect the laptop to the phone hotspot and complete QR pairing; the paired device is discovered automatically.");
             return;
         }
 
@@ -890,11 +872,11 @@ public partial class MainWindow : Window
     }
     private static IPAddress GetPreferredLocalIpv4Address()
     {
-        var candidates = new List<(IPAddress Address, bool HasGateway, int TypePriority)>();
+        var candidates = new List<(IPAddress Address, bool HasGateway)>();
         foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (network.OperationalStatus != OperationalStatus.Up ||
-                network.NetworkInterfaceType is not (NetworkInterfaceType.Wireless80211 or NetworkInterfaceType.Ethernet))
+                network.NetworkInterfaceType != NetworkInterfaceType.Wireless80211)
                 continue;
 
             try
@@ -904,8 +886,6 @@ public partial class MainWindow : Window
                     gateway.Address.AddressFamily == AddressFamily.InterNetwork &&
                     !IPAddress.Any.Equals(gateway.Address) &&
                     !IPAddress.IsLoopback(gateway.Address));
-                var typePriority = network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? 0 : 1;
-
                 foreach (var entry in properties.UnicastAddresses)
                 {
                     var candidate = entry.Address;
@@ -918,7 +898,7 @@ public partial class MainWindow : Window
                         (octets[0] == 169 && octets[1] == 254))
                         continue;
 
-                    candidates.Add((candidate, hasGateway, typePriority));
+                    candidates.Add((candidate, hasGateway));
                 }
             }
             catch (NetworkInformationException)
@@ -928,11 +908,10 @@ public partial class MainWindow : Window
         }
 
         var selected = candidates
-            .OrderBy(candidate => candidate.TypePriority)
-            .ThenByDescending(candidate => candidate.HasGateway)
+            .OrderByDescending(candidate => candidate.HasGateway)
             .FirstOrDefault();
         return selected.Address ?? throw new InvalidOperationException(
-            "No active Wi-Fi or Ethernet IPv4 address was found. Connect the laptop to the phone's Wi-Fi hotspot first.");
+            "No active Wi-Fi IPv4 address was found. Connect the laptop to the phone's direct Wi-Fi hotspot first.");
     }
 
     private void OnNetworkAddressChanged(object? sender, EventArgs e)
@@ -959,8 +938,8 @@ public partial class MainWindow : Window
 
             ShowWifiConnectionQr();
             WifiStatusText.Text = AppLocalization.T(
-                "نشانی شبکه به‌روز شد؛ حالا QR را با گوشی اسکن کن.",
-                "Network address updated. Scan the refreshed QR code with the phone.");
+                "اتصال هات‌اسپات تغییر کرد؛ QR به‌روز شد. آن را با گوشی اسکن کن.",
+                "The hotspot connection changed. The QR code was refreshed; scan it with the phone.");
             _ = DiscoverPairedWifiPeersAsync(updateStatus: false);
         }
         catch (Exception)

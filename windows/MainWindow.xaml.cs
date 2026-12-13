@@ -901,6 +901,11 @@ public partial class MainWindow : Window
         else if (trusted.All(peer => peer.DeviceId != (WifiDevicesList.SelectedItem as WifiPeer)?.DeviceId))
             WifiDevicesList.SelectedIndex = -1;
 
+        GroupSendButton.Visibility = trusted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (trusted.Length > 0)
+        {
+            GroupConnectionStatus.Text = AppLocalization.T("گروه متصل است؛ ارسال و دریافت دوطرفه فعال است.", "Group connected. Two-way sending and receiving are enabled.");
+        }
         if (updateStatus)
         {
             WifiStatusText.Text = trusted.Length == 0
@@ -1251,6 +1256,8 @@ public partial class MainWindow : Window
                             _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
                             ShowWifiConnectionQr();
                         }
+                        GroupSendButton.Visibility = Visibility.Visible;
+                        GroupConnectionStatus.Text = AppLocalization.T("گروه با «", "Group connected with ") + identity.Name + AppLocalization.T("»؛ ارسال و دریافت دوطرفه فعال است.", ". Two-way sending and receiving are enabled.");
                         WifiStatusText.Text = AppLocalization.T("دستگاه با موفقیت جفت شد: ", "Device paired successfully: ") + identity.Name;
                         _ = DiscoverPairedWifiPeersAsync();
                         continue;

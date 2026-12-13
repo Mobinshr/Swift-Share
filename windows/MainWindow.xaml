@@ -546,6 +546,7 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <TextBlock Text="اتصال گروهی"
                            FontSize="24" FontWeight="SemiBold"
@@ -555,7 +556,7 @@
                            Foreground="{StaticResource AppMutedBrush}"
                            FontSize="13" TextAlignment="Center"
                            TextWrapping="Wrap" Margin="12,12,12,22"/>
-                <Grid Grid.Row="2" HorizontalAlignment="Center">
+                <Grid x:Name="GroupActionsPanel" Grid.Row="2" HorizontalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="220"/>
                         <ColumnDefinition Width="14"/>
@@ -597,7 +598,40 @@
                         </StackPanel>
                     </Grid>
                 </Border>
-                <Button x:Name="GroupSendButton" Grid.Row="4"
+                <Border x:Name="GroupDevicesPanel" Grid.Row="4"
+                        Background="#0D1728" BorderBrush="{StaticResource AppPanelBorderBrush}"
+                        BorderThickness="1" CornerRadius="13" Padding="10"
+                        Margin="0,0,0,12" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock Text="اعضای گروه"
+                                   FontWeight="SemiBold" FontSize="13"
+                                   Margin="3,0,0,6"/>
+                        <ListBox x:Name="GroupDevicesList"
+                                 Height="88"
+                                 SelectionChanged="GroupDevicesList_SelectionChanged"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="3,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Name}"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{StaticResource AppPrimaryTextBrush}"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding AddressText}"
+                                                   Foreground="{StaticResource AppMutedBrush}"
+                                                   FontSize="11" Margin="12,0,0,0"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </Border>
+                <Button x:Name="GroupSendButton" Grid.Row="5"
                         Content="انتخاب فایل و ارسال"
                         Click="GroupSend_Click"
                         Style="{StaticResource PrimaryButton}"

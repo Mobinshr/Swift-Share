@@ -77,6 +77,7 @@ public partial class MainWindow : Window
         {
             RefreshUpdateIndicator();
             AnimateEntrance(TransferStatusCard, 0);
+            AnimateEntrance(GroupHomeCard, 90);
             AnimateEntrance(MainContentCard, 75);
             AnimateEntrance(MainActionsBar, 140);
             UpdateTransportUi();

@@ -16,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -30,7 +31,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Update
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Info
@@ -2103,7 +2103,13 @@ private fun MainScreen(
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth()
-                        .background(SharePalette.Surface, RoundedCornerShape(22.dp))
+                        .animateContentSize(animationSpec = tween(280, easing = FastOutSlowInEasing))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(SharePalette.SurfaceRaised, SharePalette.Surface, Color(0xFF172B3D))
+                            ),
+                            RoundedCornerShape(22.dp)
+                        )
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
@@ -2148,7 +2154,13 @@ private fun MainScreen(
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth()
-                        .background(SharePalette.Surface, RoundedCornerShape(22.dp))
+                        .animateContentSize(animationSpec = tween(280, easing = FastOutSlowInEasing))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF183B3A), SharePalette.Surface, SharePalette.SurfaceRaised)
+                            ),
+                            RoundedCornerShape(22.dp)
+                        )
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -2309,35 +2321,72 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
     val updateTransition = rememberInfiniteTransition(label = "update-indicator")
     val updatePulse by updateTransition.animateFloat(
         initialValue = 1f,
-        targetValue = if (updateAvailable) 0.18f else 1f,
+        targetValue = if (updateAvailable) 0.28f else 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(620, easing = FastOutSlowInEasing),
+            animation = tween(760, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "update-indicator-pulse"
     )
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("انتقال فایل", color = SharePalette.Text, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenUpdates),
-                shape = CircleShape, color = Color(0xFF173B2C),
-                border = BorderStroke(1.dp, Color(0xFF2D704B))
+    val titleOffset by animateFloatAsState(
+        targetValue = if (updateAvailable) -1.5f else 0f,
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "home-title-motion"
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            "انتقال فایل",
+            modifier = Modifier.graphicsLayer { translationY = titleOffset },
+            color = SharePalette.Text,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(40.dp).clickable(onClick = onOpenUpdates),
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(24.dp).graphicsLayer { alpha = if (updateAvailable) updatePulse * 0.55f else 0.18f }.background(Color(0xFF52E68C).copy(alpha = 0.40f), CircleShape))
-                    Box(Modifier.size(12.dp).graphicsLayer { alpha = updatePulse }.background(Color(0xFF52E68C), CircleShape))
+                if (updateAvailable) {
+                    Box(
+                        Modifier.size(25.dp)
+                            .graphicsLayer { alpha = updatePulse * 0.32f }
+                            .background(SharePalette.Mint, CircleShape)
+                    )
                 }
+                Box(
+                    Modifier.size(10.dp)
+                        .graphicsLayer { alpha = if (updateAvailable) updatePulse else 0.92f }
+                        .background(if (updateAvailable) SharePalette.Mint else Color(0xFF52C98A), CircleShape)
+                )
             }
-            Surface(modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings), shape = CircleShape, color = SharePalette.SurfaceRaised) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات", tint = SharePalette.Text)
-                }
+            Box(
+                modifier = Modifier.size(40.dp).clickable(onClick = onOpenSettings),
+                contentAlignment = Alignment.Center
+            ) {
+                FourSquareMenuGlyph()
             }
         }
     }
 }
 
+@androidx.compose.runtime.Composable
+private fun FourSquareMenuGlyph() {
+    val dot = Modifier.size(5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.97f))
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(dot)
+            Box(dot)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(dot)
+            Box(dot)
+        }
+    }
+}
 
 @androidx.compose.runtime.Composable
 private fun HotspotInfoCard(

@@ -536,9 +536,18 @@
         </Border>
 
         <Border x:Name="GroupHomeCard" Grid.Row="2"
-                Background="{StaticResource AppPanelBrush}"
-                BorderBrush="{StaticResource AppPanelBorderBrush}"
-                BorderThickness="1" CornerRadius="22" Padding="24">
+                BorderBrush="#3A5C7D"
+                BorderThickness="1" CornerRadius="26" Padding="28">
+            <Border.Effect>
+                <DropShadowEffect Color="#050B14" BlurRadius="26" ShadowDepth="5" Opacity="0.28"/>
+            </Border.Effect>
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#1B3550" Offset="0"/>
+                    <GradientStop Color="#14243A" Offset="0.58"/>
+                    <GradientStop Color="#173B43" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -548,32 +557,51 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <TextBlock Text="اتصال گروهی"
-                           FontSize="24" FontWeight="SemiBold"
-                           HorizontalAlignment="Center"/>
-                <TextBlock x:Name="GroupConnectionStatus" Grid.Row="1"
-                           Text="برای اتصال مستقیم، یک گروه بسازید یا به گروه گوشی بپیوندید."
-                           Foreground="{StaticResource AppMutedBrush}"
-                           FontSize="13" TextAlignment="Center"
-                           TextWrapping="Wrap" Margin="12,12,12,22"/>
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Border Background="#274D65" CornerRadius="20" Padding="13,5"
+                            HorizontalAlignment="Center" Margin="0,0,0,13">
+                        <TextBlock Text="اتصال مستقیم و امن" FontSize="11"
+                                   FontWeight="SemiBold" Foreground="#A9E7DB"/>
+                    </Border>
+                    <TextBlock Text="اتصال گروهی" FontSize="29" FontWeight="Bold"
+                               HorizontalAlignment="Center"/>
+                </StackPanel>
+                <Border Grid.Row="1" Background="#182B40" BorderBrush="#35516C"
+                        BorderThickness="1" CornerRadius="13"
+                        Padding="14,10" Margin="18,15,18,24">
+                    <TextBlock x:Name="GroupConnectionStatus"
+                               Text="برای اتصال مستقیم، یک گروه بسازید یا به گروه گوشی بپیوندید."
+                               Foreground="#C3D2E3" FontSize="13"
+                               TextAlignment="Center" TextWrapping="Wrap"/>
+                </Border>
                 <Grid x:Name="GroupActionsPanel" Grid.Row="2" HorizontalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="220"/>
                         <ColumnDefinition Width="14"/>
                         <ColumnDefinition Width="220"/>
                     </Grid.ColumnDefinitions>
-                    <Button Grid.Column="0" Content="ایجاد گروه"
-                            Click="CreateGroup_Click"
+                    <Button Grid.Column="0" Click="CreateGroup_Click"
                             Style="{StaticResource PrimaryButton}"
-                            Height="58" FontSize="16"/>
-                    <Button Grid.Column="2" Content="پیوستن به گروه"
-                            Click="JoinGroup_Click"
+                            Height="88" MinWidth="220" Padding="18,12"
+                            Background="#78D8C1" BorderBrush="#8DE8D2" Foreground="#0B2430">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="＋" FontSize="25" FontWeight="Light" HorizontalAlignment="Center"/>
+                            <TextBlock Text="ایجاد گروه" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Grid.Column="2" Click="JoinGroup_Click"
                             Style="{StaticResource SecondaryButton}"
-                            Height="58" FontSize="16"/>
+                            Height="88" MinWidth="220" Padding="18,12"
+                            Background="#294866" BorderBrush="#52769A" Foreground="#F3F8FF">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock Text="↗" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                            <TextBlock Text="پیوستن به گروه" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </Grid>
                 <Border x:Name="GroupQrPanel" Grid.Row="3"
-                        Background="#0D1728" BorderBrush="{StaticResource AppPanelBorderBrush}"
-                        BorderThickness="1" CornerRadius="16" Padding="14"
+                        Background="#101F31" BorderBrush="#3A5B79"
+                        BorderThickness="1" CornerRadius="18" Padding="16"
                         Margin="0,20,0,14" Visibility="Collapsed">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -599,8 +627,8 @@
                     </Grid>
                 </Border>
                 <Border x:Name="GroupDevicesPanel" Grid.Row="4"
-                        Background="#0D1728" BorderBrush="{StaticResource AppPanelBorderBrush}"
-                        BorderThickness="1" CornerRadius="13" Padding="10"
+                        Background="#142B3E" BorderBrush="#365A70"
+                        BorderThickness="1" CornerRadius="15" Padding="12"
                         Margin="0,0,0,12" Visibility="Collapsed">
                     <StackPanel>
                         <TextBlock Text="اعضای گروه"
@@ -635,7 +663,8 @@
                         Content="انتخاب فایل و ارسال"
                         Click="GroupSend_Click"
                         Style="{StaticResource PrimaryButton}"
-                        HorizontalAlignment="Stretch" Height="50"
+                        Background="#78D8C1" BorderBrush="#8DE8D2" Foreground="#0B2430"
+                        HorizontalAlignment="Stretch" Height="54"
                         FontSize="15" Visibility="Collapsed"/>
             </Grid>
         </Border>

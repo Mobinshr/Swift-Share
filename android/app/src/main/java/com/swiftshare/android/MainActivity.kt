@@ -781,16 +781,23 @@ class MainActivity : ComponentActivity() {
             }
 
             if (!groupCreationPending) return@launch
-            if (wifiHotspotReservation == null && !wifiHotspotStartRequested &&
-                !groupManualFallbackAttempted
-            ) {
-                groupManualFallbackAttempted = true
-                wifiHotspotStatus = "هات‌اسپات خودکار توسط گوشی شروع نشد؛ تنظیمات نقطه اتصال باز می‌شود تا پس از روشن‌کردن آن، گروه خودکار آماده شود."
-                openManualHotspotSettings()
+            if (wifiHotspotReservation == null && !groupManualFallbackAttempted) {
+                fallbackToManualHotspotSettings(
+                    "هات‌اسپات خودکار توسط گوشی شروع نشد؛ تنظیمات نقطه اتصال باز می‌شود تا پس از روشن‌کردن آن، گروه آماده شود."
+                )
             } else {
                 wifiStatus = "هات‌اسپات شروع شده، اما نشانی شبکه یا سرویس دریافت هنوز آماده نیست. یک‌بار Wi-Fi را خاموش و روشن کن و دوباره تلاش کن."
             }
         }
+    }
+
+    private fun fallbackToManualHotspotSettings(message: String) {
+        if (!groupCreationPending || groupManualFallbackAttempted) return
+        groupManualFallbackAttempted = true
+        groupSetupJob?.cancel()
+        openManualHotspotSettings()
+        wifiHotspotStatus = message
+        DiagnosticLogger.warning("Group", "Falling back to Android hotspot settings.")
     }
 
     private fun completeWifiGroupSetup(host: String, manualHotspot: Boolean) {
@@ -980,6 +987,7 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
             } catch (error: Exception) {
                 manualHotspotSetupPending = false
+                groupManualFallbackActive = false
                 wifiStatus = "بازکردن تنظیمات هات‌اسپات ناموفق بود: ${error.message ?: "خطا"}"
             }
         }
@@ -1116,11 +1124,10 @@ class MainActivity : ComponentActivity() {
                             "کانال مناسب Wi-Fi پیدا نشد؛ Wi-Fi گوشی را خاموش و روشن کن."
                         else -> "ساخت نقطه اتصال ناموفق بود (کد خطا: $reason)."
                     }
-                    if (groupCreationPending && !groupManualFallbackAttempted) {
-                        groupManualFallbackAttempted = true
-                        groupSetupJob?.cancel()
-                        wifiHotspotStatus = "گوشی هات‌اسپات محلی خودکار را نپذیرفت؛ تنظیمات هات‌اسپات باز می‌شود تا گروه پس از روشن‌کردن آن آماده شود."
-                        openManualHotspotSettings()
+                    if (groupCreationPending) {
+                        fallbackToManualHotspotSettings(
+                            "گوشی هات‌اسپات محلی خودکار را نپذیرفت؛ تنظیمات هات‌اسپات باز می‌شود تا گروه پس از روشن‌کردن آن آماده شود."
+                        )
                     }
                 }
             }
@@ -1135,6 +1142,11 @@ class MainActivity : ComponentActivity() {
                 wifiHotspotStatus = "برای ساخت نقطه اتصال محلی، مکان‌یابی گوشی را روشن کن. برنامه از موقعیت مکانی تو استفاده نمی‌کند؛ این شرط را خود اندروید برای راه‌اندازی Wi-Fi لازم می‌داند."
             } else {
                 wifiHotspotStatus = "ساخت نقطه اتصال ناموفق بود: ${errorMessage.ifBlank { "خطای Wi-Fi" }}"
+                if (groupCreationPending) {
+                    fallbackToManualHotspotSettings(
+                        "هات‌اسپات خودکار اجرا نشد؛ تنظیمات نقطه اتصال باز می‌شود تا پس از روشن‌کردن آن، گروه آماده شود."
+                    )
+                }
             }
         }
     }

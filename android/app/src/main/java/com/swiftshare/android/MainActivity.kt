@@ -715,6 +715,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun createWifiGroup() {
+        groupJoinRequested = false
+        pendingJoinQrAfterWifiSettings = false
         showGroupInvitationDialog = true
         groupInvitation = ""
         groupInviteSecret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }

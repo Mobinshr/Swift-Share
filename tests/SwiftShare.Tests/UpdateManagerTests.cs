@@ -26,4 +26,20 @@ public sealed class UpdateManagerTests
     {
         Assert.Equal(string.Empty, UpdateManager.ExtractReleaseNotes("App version: 3.1.1"));
     }
+    [Fact]
+    public void WindowsUpdaterUsesLargeDownloadBuffer()
+    {
+        Assert.Equal(1024 * 1024, UpdateManager.DownloadBufferSizeBytes);
+    }
+
+    [Theory]
+    [InlineData(0, 100, 0)]
+    [InlineData(50, 100, 0.5)]
+    [InlineData(100, 100, 0.99)]
+    [InlineData(150, 100, 0.99)]
+    public void DownloadProgressIsBoundedUntilVerification(long received, long total, double expected)
+    {
+        Assert.Equal(expected, UpdateManager.GetDownloadProgress(received, total), 6);
+    }
+
 }

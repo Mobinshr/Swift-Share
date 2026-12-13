@@ -275,6 +275,10 @@ class MainActivity : ComponentActivity() {
     private var groupJoinRequested = false
     private var pendingJoinQrAfterWifiSettings = false
     private var manualHotspotSetupPending = false
+    private var groupCreationPending = false
+    private var groupManualFallbackAttempted = false
+    private var groupManualFallbackActive = false
+    private var groupSetupJob: Job? = null
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -293,8 +297,14 @@ class MainActivity : ComponentActivity() {
         }
     private val hotspotPermissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) startWifiHotspot()
-            else wifiHotspotStatus = "برای ایجاد نقطه اتصال مستقیم، مجوز دستگاه‌های نزدیک لازم است."
+            if (granted) {
+                if (groupCreationPending) prepareWifiGroupNetwork() else startWifiHotspot()
+            } else {
+                wifiHotspotStatus = "برای ایجاد نقطه اتصال مستقیم، مجوز لازم را تأیید کن."
+                if (groupCreationPending) {
+                    wifiStatus = "ساخت گروه متوقف شد؛ برای ادامه، مجوز Wi-Fi نزدیک را از تنظیمات برنامه فعال کن."
+                }
+            }
         }
     private val initialPermissionsRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -719,36 +729,101 @@ class MainActivity : ComponentActivity() {
     private fun createWifiGroup() {
         groupJoinRequested = false
         pendingJoinQrAfterWifiSettings = false
+        manualHotspotSetupPending = false
+        groupManualFallbackActive = false
+        groupManualFallbackAttempted = false
+        groupCreationPending = true
+        groupSetupJob?.cancel()
         showGroupInvitationDialog = true
         groupInvitation = ""
         groupInviteSecret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        wifiStatus = "در حال آماده‌سازی گروه و ساخت کد اتصال امن…"
+        DiagnosticLogger.info("Group", "Automatic group creation requested.")
+        prepareWifiGroupNetwork()
+    }
+
+    private fun prepareWifiGroupNetwork() {
+        if (!groupCreationPending || isFinishing || isDestroyed) return
+
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.NEARBY_WIFI_DEVICES
+        } else {
+            Manifest.permission.ACCESS_FINE_LOCATION
+        }
+        if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
+            wifiHotspotStatus = "برای ساخت نقطه اتصال، مجوز Wi-Fi یا مکان‌یابی لازم است."
+            wifiStatus = "در انتظار تأیید مجوز لازم برای ایجاد گروه…"
+            hotspotPermissionRequest.launch(permission)
+            return
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && !isWifiLocationModeEnabled()) {
+            wifiLocationRequired = true
+            wifiHotspotStatus = "برای ساخت هات‌اسپات محلی، سرویس مکان‌یابی گوشی را روشن کن. برنامه مختصات GPS را نمی‌خواند."
+            wifiStatus = "گروه آماده است؛ پس از روشن‌کردن مکان‌یابی، ساخت اتصال به‌صورت خودکار ادامه پیدا می‌کند."
+            return
+        }
+
+        wifiLocationRequired = false
         startWifiReceiving()
         startWifiHotspot()
-        wifiStatus = "در حال آماده‌سازی گروه و ساخت کد اتصال امن…"
-        lifecycleScope.launch {
-            repeat(30) {
+
+        groupSetupJob?.cancel()
+        groupSetupJob = lifecycleScope.launch {
+            repeat(60) {
+                if (!groupCreationPending) return@launch
                 val host = withContext(Dispatchers.IO) { findLocalWifiIpv4Address() }
                 if (wifiHotspotReservation != null && wifiServerSocket != null && !host.isNullOrBlank()) {
-                    val secret = groupInviteSecret ?: return@launch
-                    val deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
-                    groupInvitation = WifiTransport.createConnectionInvitation(
-                        deviceName,
-                        WifiPairingStore.localDeviceId(this@MainActivity),
-                        host,
-                        secret
-                    )
-                    wifiStatus = "گروه آماده است؛ رایانه را به هات‌اسپات گوشی وصل کنید و در Swift Share گزینه «پیوستن به گروه» را بزنید."
+                    completeWifiGroupSetup(host, manualHotspot = false)
                     return@launch
                 }
                 delay(500L)
             }
-            if (groupInvitation.isBlank()) {
-                wifiStatus = if (wifiHotspotName.isBlank())
-                    "ساخت خودکار هات‌اسپات موفق نشد. از تنظیمات Wi-Fi گوشی یک نقطه اتصال روشن کنید و دوباره «ایجاد گروه» را بزنید."
-                else
-                    "هات‌اسپات آماده است، اما نشانی شبکه هنوز در دسترس نیست. Wi-Fi را یک‌بار خاموش و روشن کنید و دوباره تلاش کنید."
+
+            if (!groupCreationPending) return@launch
+            if (wifiHotspotReservation == null && !groupManualFallbackAttempted) {
+                fallbackToManualHotspotSettings(
+                    "هات‌اسپات خودکار توسط گوشی شروع نشد؛ تنظیمات نقطه اتصال باز می‌شود تا پس از روشن‌کردن آن، گروه آماده شود."
+                )
+            } else {
+                wifiStatus = "هات‌اسپات شروع شده، اما نشانی شبکه یا سرویس دریافت هنوز آماده نیست. یک‌بار Wi-Fi را خاموش و روشن کن و دوباره تلاش کن."
             }
         }
+    }
+
+    private fun fallbackToManualHotspotSettings(message: String) {
+        if (!groupCreationPending || groupManualFallbackAttempted) return
+        groupManualFallbackAttempted = true
+        groupSetupJob?.cancel()
+        openManualHotspotSettings()
+        wifiHotspotStatus = message
+        DiagnosticLogger.warning("Group", "Falling back to Android hotspot settings.")
+    }
+
+    private fun completeWifiGroupSetup(host: String, manualHotspot: Boolean) {
+        if (!groupCreationPending || host.isBlank()) return
+        val secret = groupInviteSecret ?: return
+        val deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+        groupInvitation = WifiTransport.createConnectionInvitation(
+            deviceName,
+            WifiPairingStore.localDeviceId(this),
+            host,
+            secret
+        )
+        groupCreationPending = false
+        groupManualFallbackActive = false
+        manualHotspotSetupPending = false
+        groupSetupJob?.cancel()
+        wifiHotspotStatus = if (manualHotspot) {
+            "هات‌اسپات گوشی شناسایی شد و گروه آماده است."
+        } else {
+            "هات‌اسپات خودکار گوشی آماده است."
+        }
+        wifiStatus = "گروه آماده است؛ رایانه را به هات‌اسپات گوشی وصل کنید و در Swift Share گزینه «پیوستن به گروه» را بزنید."
+        DiagnosticLogger.info(
+            "Group",
+            "Group invitation created. ManualHotspot=$manualHotspot; Host=$host."
+        )
     }
 
     private fun findLocalWifiIpv4Address(): String? {
@@ -902,6 +977,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         manualHotspotSetupPending = true
+        groupManualFallbackActive = true
         wifiHotspotStatus = "هات‌اسپات خودکار در دسترس نیست؛ در تنظیمات گوشی نقطه اتصال همراه را روشن کنید و سپس به Swift Share برگردید."
         wifiStatus = "پس از روشن‌کردن هات‌اسپات دستی، به این برنامه برگردید تا کد دعوت گروه ساخته شود."
         try {
@@ -911,35 +987,27 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
             } catch (error: Exception) {
                 manualHotspotSetupPending = false
+                groupManualFallbackActive = false
                 wifiStatus = "بازکردن تنظیمات هات‌اسپات ناموفق بود: ${error.message ?: "خطا"}"
             }
         }
     }
 
     private fun resumeManualHotspotGroupSetup() {
-        if (!showGroupInvitationDialog || groupInviteSecret == null) return
+        if (!groupCreationPending || !showGroupInvitationDialog || groupInviteSecret == null) return
         startWifiReceiving()
         wifiHotspotStatus = "در حال شناسایی شبکهٔ هات‌اسپات دستی…"
-        lifecycleScope.launch {
-            repeat(40) {
+        groupSetupJob?.cancel()
+        groupSetupJob = lifecycleScope.launch {
+            repeat(60) {
                 val host = withContext(Dispatchers.IO) { findLocalWifiIpv4Address() }
                 if (wifiServerSocket != null && !host.isNullOrBlank()) {
-                    val secret = groupInviteSecret ?: return@launch
-                    val deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
-                    groupInvitation = WifiTransport.createConnectionInvitation(
-                        deviceName,
-                        WifiPairingStore.localDeviceId(this@MainActivity),
-                        host,
-                        secret
-                    )
-                    wifiHotspotStatus = "هات‌اسپات دستی شناسایی شد؛ دستگاه دیگر را به همین شبکه وصل کنید."
-                    wifiStatus = "گروه آماده است؛ کد دعوت را در برنامهٔ دستگاه دیگر وارد یا اسکن کنید."
-                    DiagnosticLogger.info("Group", "Manual hotspot detected; group invitation created for $host.")
+                    completeWifiGroupSetup(host, manualHotspot = true)
                     return@launch
                 }
                 delay(500L)
             }
-            wifiHotspotStatus = "شبکهٔ هات‌اسپات پیدا نشد. روشن‌بودن نقطه اتصال و اتصال Wi-Fi را بررسی کنید و دوباره تلاش کنید."
+            wifiHotspotStatus = "شبکهٔ هات‌اسپات پیدا نشد. نقطه اتصال را روشن کن و دوباره به Swift Share برگرد."
             wifiStatus = wifiHotspotStatus
         }
     }
@@ -953,6 +1021,10 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) {
                 startActivity(Intent(Settings.ACTION_SETTINGS))
             }
+        } else if (groupCreationPending && groupManualFallbackActive) {
+            openManualHotspotSettings()
+        } else if (groupCreationPending) {
+            prepareWifiGroupNetwork()
         } else {
             startWifiHotspot()
         }
@@ -1052,6 +1124,11 @@ class MainActivity : ComponentActivity() {
                             "کانال مناسب Wi-Fi پیدا نشد؛ Wi-Fi گوشی را خاموش و روشن کن."
                         else -> "ساخت نقطه اتصال ناموفق بود (کد خطا: $reason)."
                     }
+                    if (groupCreationPending) {
+                        fallbackToManualHotspotSettings(
+                            "گوشی هات‌اسپات محلی خودکار را نپذیرفت؛ تنظیمات هات‌اسپات باز می‌شود تا گروه پس از روشن‌کردن آن آماده شود."
+                        )
+                    }
                 }
             }
             manager.startLocalOnlyHotspot(callback, Handler(Looper.getMainLooper()))
@@ -1065,6 +1142,11 @@ class MainActivity : ComponentActivity() {
                 wifiHotspotStatus = "برای ساخت نقطه اتصال محلی، مکان‌یابی گوشی را روشن کن. برنامه از موقعیت مکانی تو استفاده نمی‌کند؛ این شرط را خود اندروید برای راه‌اندازی Wi-Fi لازم می‌داند."
             } else {
                 wifiHotspotStatus = "ساخت نقطه اتصال ناموفق بود: ${errorMessage.ifBlank { "خطای Wi-Fi" }}"
+                if (groupCreationPending) {
+                    fallbackToManualHotspotSettings(
+                        "هات‌اسپات خودکار اجرا نشد؛ تنظیمات نقطه اتصال باز می‌شود تا پس از روشن‌کردن آن، گروه آماده شود."
+                    )
+                }
             }
         }
     }
@@ -1971,13 +2053,26 @@ class MainActivity : ComponentActivity() {
         if (manualHotspotSetupPending) {
             manualHotspotSetupPending = false
             resumeManualHotspotGroupSetup()
+            return
         }
         if (pendingJoinQrAfterWifiSettings) {
             pendingJoinQrAfterWifiSettings = false
             requestWifiQrScan()
             return
         }
-        if (preferredTransport == "wifi" && !groupJoinRequested &&
+        if (groupCreationPending && !groupManualFallbackActive && !groupJoinRequested) {
+            val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.NEARBY_WIFI_DEVICES
+            } else {
+                Manifest.permission.ACCESS_FINE_LOCATION
+            }
+            val permissionGranted = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+            val locationReady = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU || isWifiLocationModeEnabled()
+            if (permissionGranted && locationReady) {
+                wifiLocationRequired = false
+                prepareWifiGroupNetwork()
+            }
+        } else if (preferredTransport == "wifi" && !groupJoinRequested &&
             wifiLocationRequired && isWifiLocationModeEnabled()) {
             wifiLocationRequired = false
             startWifiHotspot()

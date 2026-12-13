@@ -3044,7 +3044,7 @@ private fun DiagnosticsPanel() {
                     val archive = DiagnosticLogger.exportToCache()
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", archive)
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "application/zip"
+                        type = "text/plain"
                         putExtra(Intent.EXTRA_STREAM, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }

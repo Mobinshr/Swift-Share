@@ -27,7 +27,7 @@
     <sys:String x:Key="CancelButton">Cancel</sys:String>
     <sys:String x:Key="SaveButton">Save settings</sys:String>
     <sys:String x:Key="MainTitle">File transfer</sys:String>
-    <sys:String x:Key="TransportSubtitle">Bluetooth and Wi-Fi</sys:String>
+    <sys:String x:Key="TransportSubtitle">Direct group connection</sys:String>
     <sys:String x:Key="DefaultSend">Send using default method</sys:String>
     <sys:String x:Key="SettingsButton">⚙  Settings</sys:String>
     <sys:String x:Key="BluetoothTitle">Bluetooth</sys:String>

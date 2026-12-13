@@ -2107,9 +2107,15 @@ private fun MainScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                    Text("اعضای گروه", color = SharePalette.Muted, style = MaterialTheme.typography.labelMedium)
                     wifiDevices.forEach { peer ->
-                        Text(peer.name, color = SharePalette.Mint, fontWeight = FontWeight.SemiBold)
-                        Text(peer.host, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                        DeviceItem(
+                            name = peer.name,
+                            detail = peer.host,
+                            selected = selectedWifiHost == peer.host,
+                            icon = Icons.Rounded.Devices,
+                            onClick = { onSelectWifi(peer.host) }
+                        )
                     }
                     Text(
                         "هر دو دستگاه می‌توانند بدون انتخاب حالت جداگانه فایل ارسال یا دریافت کنند.",

@@ -2093,8 +2093,6 @@ private fun ConnectionCard(
     onCancelSend: () -> Unit
 ) {
     val accent = if (wifiMode) SharePalette.Primary else SharePalette.Mint
-    val connectionTransition = rememberInfiniteTransition(label = "connection-indicator")
-    val connectionPulse by connectionTransition.animateFloat(initialValue = 1f, targetValue = 0.35f, animationSpec = infiniteRepeatable(animation = tween(850), repeatMode = RepeatMode.Reverse), label = "connection-pulse")
     val animatedProgress by animateFloatAsState(targetValue = progress.coerceIn(0f, 1f), animationSpec = tween(220, easing = FastOutSlowInEasing), label = "transfer-progress")
     Card(
         modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(260, easing = FastOutSlowInEasing)),
@@ -2142,7 +2140,7 @@ private fun ConnectionCard(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).graphicsLayer { alpha = if (sending || receiving) connectionPulse else 1f }.background(accent, CircleShape))
+                Box(Modifier.size(8.dp).background(accent, CircleShape))
                 Spacer(Modifier.size(7.dp))
                 Text(
                     if (sending) "ارسال فعال" else if (receiving && wifiMode) "اتصال فعال" else if (receiving) "دریافت روشن" else "آماده",

@@ -75,7 +75,6 @@ public partial class MainWindow : Window
             AnimateEntrance(TransferStatusCard, 0);
             AnimateEntrance(MainContentCard, 75);
             AnimateEntrance(MainActionsBar, 140);
-            StartConnectionStatusPulse();
             UpdateTransportUi();
             await RefreshDevicesAsync();
             _wifiDiscoveryTimer.Tick += async (_, _) =>
@@ -1192,15 +1191,6 @@ public partial class MainWindow : Window
         });
     }
 
-    private void StartConnectionStatusPulse()
-    {
-        ConnectionStatusDot.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.62d, 1d, TimeSpan.FromMilliseconds(980))
-        {
-            AutoReverse = true,
-            RepeatBehavior = RepeatBehavior.Forever,
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-        });
-    }
 
     private void RefreshSettingsUpdateUi(bool busy, double? progress = null)
     {

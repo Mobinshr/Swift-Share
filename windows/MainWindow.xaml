@@ -12,8 +12,44 @@
         UseLayoutRounding="True"
         SnapsToDevicePixels="True">
     <Window.Resources>
+        <Style x:Key="AnimatedButtonBase" TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+            <Setter Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="1" ScaleY="1"/></Setter.Value></Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.025" Duration="0:0:0.12"/>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.025" Duration="0:0:0.12"/>
+                    </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                    <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.14"/>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.14"/>
+                    </Storyboard></BeginStoryboard></Trigger.ExitActions>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="0.985" Duration="0:0:0.07"/>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="0.985" Duration="0:0:0.07"/>
+                    </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                    <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.10"/>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.10"/>
+                    </Storyboard></BeginStoryboard></Trigger.ExitActions>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="UpdateIndicatorButtonStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource AnimatedButtonBase}">
+            <Setter Property="Width" Value="44"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        </Style>
         <Style x:Key="PrimaryButton" TargetType="{x:Type Button}"
-               BasedOn="{StaticResource {x:Type Button}}">
+               BasedOn="{StaticResource AnimatedButtonBase}">
             <Setter Property="Height" Value="46"/>
             <Setter Property="MinWidth" Value="132"/>
             <Setter Property="Background" Value="#8EB9FF"/>
@@ -23,7 +59,7 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
         <Style x:Key="SecondaryButton" TargetType="{x:Type Button}"
-               BasedOn="{StaticResource {x:Type Button}}">
+               BasedOn="{StaticResource AnimatedButtonBase}">
             <Setter Property="Height" Value="46"/>
             <Setter Property="MinWidth" Value="126"/>
             <Setter Property="Background" Value="#203A55"/>
@@ -32,7 +68,7 @@
             <Setter Property="BorderThickness" Value="1"/>
         </Style>
         <Style x:Key="QuietButton" TargetType="{x:Type Button}"
-               BasedOn="{StaticResource {x:Type Button}}">
+               BasedOn="{StaticResource AnimatedButtonBase}">
             <Setter Property="Height" Value="38"/>
             <Setter Property="MinWidth" Value="106"/>
             <Setter Property="Background" Value="#1B2B40"/>
@@ -41,7 +77,7 @@
             <Setter Property="BorderThickness" Value="1"/>
         </Style>
         <Style x:Key="ModeButton" TargetType="{x:Type Button}"
-               BasedOn="{StaticResource {x:Type Button}}">
+               BasedOn="{StaticResource AnimatedButtonBase}">
             <Setter Property="Height" Value="44"/>
             <Setter Property="MinWidth" Value="150"/>
             <Setter Property="Background" Value="#17263A"/>
@@ -94,14 +130,22 @@
                                FontSize="12" Margin="0,4,0,0"/>
                 </StackPanel>
             </Grid>
-            <Button Grid.Column="1"
-                    Content="{DynamicResource SettingsButton}"
-                    Click="Settings_Click"
-                    Style="{StaticResource SecondaryButton}"
-                    MinWidth="116"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="UpdateIndicatorButton" Click="UpdateIndicator_Click"
+                        Style="{StaticResource UpdateIndicatorButtonStyle}"
+                        ToolTip="Check for updates" Margin="0,0,7,0">
+                    <Grid Width="30" Height="30">
+                        <Ellipse x:Name="UpdateIndicatorHalo" Width="28" Height="28" Fill="#3452E68C" Opacity="0"/>
+                        <Ellipse x:Name="UpdateIndicatorDot" Width="13" Height="13"
+                                 Fill="#52E68C" Stroke="#C7FFDA" StrokeThickness="1"/>
+                    </Grid>
+                </Button>
+                <Button Content="{DynamicResource SettingsButton}" Click="Settings_Click"
+                        Style="{StaticResource SecondaryButton}" MinWidth="116"/>
+            </StackPanel>
         </Grid>
 
-        <Border Grid.Row="1" Margin="0,0,0,14"
+        <Border x:Name="TransferStatusCard" Grid.Row="1" Margin="0,0,0,14"
                 Background="{StaticResource AppPanelBrush}"
                 BorderBrush="{StaticResource AppPanelBorderBrush}"
                 BorderThickness="1" CornerRadius="18" Padding="15">
@@ -125,7 +169,7 @@
                                    FontSize="12" Margin="0,4,12,0"
                                    TextWrapping="Wrap"/>
                     </StackPanel>
-                    <TextBlock Grid.Column="1" Text="●"
+                    <TextBlock x:Name="ConnectionStatusDot" Grid.Column="1" Text="●"
                                Foreground="#75E2C3" FontSize="13"
                                VerticalAlignment="Center" Margin="0,0,2,0"/>
                 </Grid>
@@ -145,7 +189,7 @@
             </Grid>
         </Border>
 
-        <Border Grid.Row="2"
+        <Border x:Name="MainContentCard" Grid.Row="2"
                 Background="{StaticResource AppPanelBrush}"
                 BorderBrush="{StaticResource AppPanelBorderBrush}"
                 BorderThickness="1" CornerRadius="22" Padding="18">
@@ -470,7 +514,7 @@
                     </Border>
                 </Grid>
 
-                <Grid Grid.Row="2" Margin="0,14,0,0">
+                <Grid x:Name="MainActionsBar" Grid.Row="2" Margin="0,14,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="12"/>

@@ -13,6 +13,8 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
@@ -41,6 +43,7 @@ public partial class MainWindow : Window
     private volatile BluetoothClient? _activeSendBluetoothClient;
     private AppUpdate? _availableUpdate;
     private bool _updateBusy;
+    private bool _updateIndicatorBlinking;
     private string _updateStatus = "";
     private string _updateButtonText = "";
     private SettingsWindow? _settingsWindow;
@@ -68,6 +71,11 @@ public partial class MainWindow : Window
         _updateButtonText = AppLocalization.T("بررسی به‌روزرسانی", "Check for updates");
         Loaded += async (_, _) =>
         {
+            RefreshUpdateIndicator();
+            AnimateEntrance(TransferStatusCard, 0);
+            AnimateEntrance(MainContentCard, 75);
+            AnimateEntrance(MainActionsBar, 140);
+            StartConnectionStatusPulse();
             UpdateTransportUi();
             await RefreshDevicesAsync();
             _wifiDiscoveryTimer.Tick += async (_, _) =>
@@ -1124,8 +1132,79 @@ public partial class MainWindow : Window
             : AppLocalization.T("شروع دریافت", "Start receiving");
     }
 
+    private void RefreshUpdateIndicator()
+    {
+        var update = _availableUpdate;
+        UpdateIndicatorButton.ToolTip = update is null
+            ? AppLocalization.T("بررسی به‌روزرسانی", "Check for updates")
+            : AppLocalization.T("نسخهٔ جدید موجود است: ", "Update available: ") + update.Version;
+
+        var shouldBlink = update is not null;
+        if (shouldBlink == _updateIndicatorBlinking) return;
+        _updateIndicatorBlinking = shouldBlink;
+        if (shouldBlink)
+        {
+            UpdateIndicatorDot.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1d, 0.18d, TimeSpan.FromMilliseconds(620))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            });
+            UpdateIndicatorHalo.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.65d, 0.08d, TimeSpan.FromMilliseconds(620))
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            });
+        }
+        else
+        {
+            UpdateIndicatorDot.BeginAnimation(UIElement.OpacityProperty, null);
+            UpdateIndicatorHalo.BeginAnimation(UIElement.OpacityProperty, null);
+            UpdateIndicatorDot.Opacity = 1d;
+            UpdateIndicatorHalo.Opacity = 0d;
+        }
+    }
+
+    private async void UpdateIndicator_Click(object sender, RoutedEventArgs e)
+    {
+        if (_availableUpdate is not null)
+            await ShowUpdatePromptAsync(_availableUpdate, this);
+        else
+            await CheckUpdatesAsync(showPrompt: true);
+    }
+
+    private static void AnimateEntrance(UIElement element, double delayMilliseconds)
+    {
+        element.Opacity = 0d;
+        var translation = new TranslateTransform(0d, 9d);
+        element.RenderTransform = translation;
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+        element.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0d, 1d, TimeSpan.FromMilliseconds(320))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(delayMilliseconds),
+            EasingFunction = easing
+        });
+        translation.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(9d, 0d, TimeSpan.FromMilliseconds(320))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(delayMilliseconds),
+            EasingFunction = easing
+        });
+    }
+
+    private void StartConnectionStatusPulse()
+    {
+        ConnectionStatusDot.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.62d, 1d, TimeSpan.FromMilliseconds(980))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        });
+    }
+
     private void RefreshSettingsUpdateUi(bool busy, double? progress = null)
     {
+        RefreshUpdateIndicator();
         if (_settingsWindow is { IsLoaded: true } window)
             window.SetUpdateState(_updateStatus, _updateButtonText, busy, progress);
         if (_updateWindow is { IsLoaded: true } updateWindow)

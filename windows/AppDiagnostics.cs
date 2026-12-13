@@ -1,5 +1,4 @@
 using System.IO;
-using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -131,17 +130,22 @@ internal static class AppDiagnostics
 
         lock (Gate)
         {
-            using var archive = ZipFile.Open(fullPath, ZipArchiveMode.Create);
-            foreach (var path in GetLogFiles().Where(File.Exists))
-                archive.CreateEntryFromFile(path, Path.GetFileName(path), CompressionLevel.Optimal);
-
-            var info = archive.CreateEntry("diagnostic-info.txt", CompressionLevel.Optimal);
-            using var writer = new StreamWriter(info.Open(), new UTF8Encoding(false));
+            using var writer = new StreamWriter(fullPath, false, new UTF8Encoding(false));
+            writer.WriteLine("Swift Share diagnostic report");
             writer.WriteLine($"Application: Swift Share {UpdateManager.CurrentVersion}");
             writer.WriteLine($"Created UTC: {DateTimeOffset.UtcNow:O}");
             writer.WriteLine($"OS: {Environment.OSVersion}");
             writer.WriteLine($"Architecture: {(Environment.Is64BitProcess ? "x64" : "x86")}");
-            writer.WriteLine("Privacy: file contents, transfer payloads, pairing secrets and Wi-Fi passwords are not included.");
+            writer.WriteLine("Privacy: transfer contents, filenames, pairing secrets and Wi-Fi passwords are not included.");
+            writer.WriteLine();
+            writer.WriteLine("===== LOG ENTRIES =====");
+            foreach (var path in GetLogFiles().Where(File.Exists))
+            {
+                writer.WriteLine();
+                writer.WriteLine($"----- {Path.GetFileName(path)} -----");
+                foreach (var line in File.ReadLines(path))
+                    writer.WriteLine(line);
+            }
         }
     }
 

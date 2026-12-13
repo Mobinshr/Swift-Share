@@ -58,6 +58,34 @@ public sealed class WifiTransportTests
     }
 
     [Fact]
+    public void ConnectionInvitationParsesTheSharedWireFormatAndPairingSecret()
+    {
+        var secret = Enumerable.Range(0, 32).Select(value => (byte)value).ToArray();
+        var payload = WifiTransport.CreateConnectionInvitation(
+            "Android phone", DeviceId, IPAddress.Parse("192.168.49.1"), secret);
+
+        var parsed = WifiTransport.TryParseConnectionInvitation(payload, out var peer);
+
+        Assert.True(parsed);
+        Assert.NotNull(peer);
+        Assert.Equal("Android phone", peer!.Name);
+        Assert.Equal(IPAddress.Parse("192.168.49.1"), peer.Address);
+        Assert.Equal(WifiTransport.TcpPort, peer.Port);
+        Assert.Equal(DeviceId, peer.DeviceId);
+        Assert.Equal(secret, peer.PairingSecret);
+    }
+
+    [Theory]
+    [InlineData("SWIFT-SHARE-CONNECT/2|43820|UGM|192.168.49.1|0123456789abcdef0123456789abcdef|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("SWIFT-SHARE-CONNECT/2|43821|UGM|127.0.0.1|0123456789abcdef0123456789abcdef|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("SWIFT-SHARE-CONNECT/2|43821|UGM|192.168.49.1|bad-id|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    [InlineData("SWIFT-SHARE-CONNECT/2|43821|UGM|192.168.49.1|0123456789abcdef0123456789abcdef|AQ")]
+    public void ConnectionInvitationRejectsInvalidPortHostIdOrSecret(string payload)
+    {
+        Assert.False(WifiTransport.TryParseConnectionInvitation(payload, out _));
+    }
+
+    [Fact]
     public void PeerIdentityRoundTripsAcrossTheSharedWireProtocol()
     {
         using var output = new MemoryStream();

@@ -536,7 +536,6 @@
         </Border>
 
         <Border x:Name="GroupHomeCard" Grid.Row="2"
-                Background="{StaticResource AppPanelBrush}"
                 BorderBrush="#3A5C7D"
                 BorderThickness="1" CornerRadius="26" Padding="28">
             <Border.Effect>

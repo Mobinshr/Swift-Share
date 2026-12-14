@@ -32,6 +32,23 @@ jobs:
           APP_VERSION="$(tr -d '[:space:]' < VERSION)"
           [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           gradle -p android -PappVersion="$APP_VERSION" :app:testDebugUnitTest :app:assembleDebug --no-daemon
+          python3 - "$APP_VERSION" <<'PY'
+          import sys
+          from pathlib import Path
+
+          version = sys.argv[1]
+          lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          heading = f"## [{version}]"
+          try:
+              start = lines.index(heading) + 1
+          except ValueError:
+              raise SystemExit(f"CHANGELOG.md must contain an exact {heading} section.")
+          end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+          section = lines[start:end]
+          if not any(line.lstrip().startswith("- ") for line in section):
+              raise SystemExit(f"The {heading} section must contain at least one bullet.")
+          print(f"Validated changelog section for {version}.")
+          PY
       - name: Verify generated Android launcher icon
         shell: bash
         run: |
@@ -410,6 +427,46 @@ jobs:
           [[ "$(find release-assets -maxdepth 1 -type f | wc -l)" -eq 2 ]]
           sha256sum "release-assets/$APK_NAME" "release-assets/$SETUP_NAME"
 
+      - name: Prepare version-specific release notes
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
+          VERSION_CODE: ${{ needs.prepare-release.outputs.version_code }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          version = os.environ["APP_VERSION"]
+          lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          heading = f"## [{version}]"
+          try:
+              start = lines.index(heading) + 1
+          except ValueError:
+              raise SystemExit(f"CHANGELOG.md has no exact section for VERSION={version}")
+          end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+          notes = "\n".join(lines[start:end]).strip()
+          if not notes or not any(line.lstrip().startswith("- ") for line in notes.splitlines()):
+              raise SystemExit(f"CHANGELOG.md section {heading} is empty")
+          metadata = [
+              f"App version: {version}",
+              "Package: com.swiftshare.android",
+              f"Version code: {os.environ['VERSION_CODE']}",
+              "Minimum Android: 10",
+              f"Release tag: {os.environ['RELEASE_TAG']}",
+              f"APK file: Swift-Share-v{version}.apk",
+              f"Windows Setup file: Swift-Share-v{version}-win-x64-Setup.exe",
+              f"Commit: {os.environ['COMMIT_SHA']}",
+              "",
+              "## تغییرات",
+              notes,
+              "",
+          ]
+          Path("release-notes.md").write_text("\n".join(metadata), encoding="utf-8")
+          PY
       - name: Publish stable GitHub release
         uses: softprops/action-gh-release@v2
         with:
@@ -418,23 +475,6 @@ jobs:
           draft: false
           prerelease: false
           fail_on_unmatched_files: true
-          body: |
-            App version: ${{ needs.prepare-release.outputs.app_version }}
-            Package: com.swiftshare.android
-            Version code: ${{ needs.prepare-release.outputs.version_code }}
-            Minimum Android: 10
-            Release tag: ${{ needs.prepare-release.outputs.release_tag }}
-            APK file: Swift-Share-v${{ needs.prepare-release.outputs.app_version }}.apk
-            Windows Setup file: Swift-Share-v${{ needs.prepare-release.outputs.app_version }}-win-x64-Setup.exe
-            Commit: ${{ github.sha }}
-
-            ## تغییرات
-            - بهبود ظاهر صفحهٔ اصلی اندروید با نشانگر به‌روزرسانی ظریف، نشان چهار‌نقطه‌ای تنظیمات و انیمیشن‌های نرم‌تر.
-            - بازطراحی کارت اتصال گروهی ویندوز با پس‌زمینهٔ گرادیانی، وضعیت واضح‌تر و دکمه‌های بزرگ‌تر.
-            - بهبود نمایش پنل‌های QR، دستگاه‌ها و ارسال فایل در ویندوز؛ دکمه‌های استاندارد نوار عنوان حفظ شده‌اند.
-            - پنجرهٔ راهنمای مجوزهای اندروید و درخواست مجوزهای لازم در شروع برنامه.
-            - بزرگ‌نمایی و کوچک‌نمایی دوربین اسکن QR با حرکت دو انگشت.
-            - هماهنگی نسخهٔ اندروید و ویندوز از فایل واحد VERSION و حذف دکمهٔ تکراری به‌روزرسانی ویندوز.
-
+          body_path: release-notes.md
           files: |
             release-assets/*

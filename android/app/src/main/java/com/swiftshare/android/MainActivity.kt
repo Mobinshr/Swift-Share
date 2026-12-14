@@ -3136,8 +3136,8 @@ private fun DiagnosticsPanel() {
             }) { Text("تازه‌سازی") }
             TextButton(onClick = {
                 try {
-                    val archive = DiagnosticLogger.exportToCache()
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", archive)
+                    val reportFile = DiagnosticLogger.exportToCache()
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_STREAM, uri)
@@ -3146,7 +3146,7 @@ private fun DiagnosticsPanel() {
                     context.startActivity(Intent.createChooser(sendIntent, "خروجی گزارش Swift Share"))
                     feedback = "گزارش آماده اشتراک‌گذاری است"
                 } catch (error: Exception) {
-                    DiagnosticLogger.error("Diagnostics", "Could not export or share diagnostic archive.", error)
+                    DiagnosticLogger.error("Diagnostics", "Could not export or share diagnostic text report.", error)
                     feedback = "خروجی گزارش ناموفق بود"
                 }
             }) { Text("خروجی و اشتراک") }

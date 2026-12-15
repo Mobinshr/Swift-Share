@@ -71,7 +71,7 @@ class WifiProtocolVectorTest {
         val file = candidates.firstOrNull { it.isFile }
         assertNotNull("Could not locate shared Wi-Fi protocol vectors.", file)
         return Properties().also { properties ->
-            file!!.inputStream().use(properties::load)
+            file!!.inputStream().use { input -> properties.load(input) }
         }
     }
 

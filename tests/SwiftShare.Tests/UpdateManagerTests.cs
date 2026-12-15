@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using SwiftShare;
@@ -157,7 +158,7 @@ public sealed class UpdateManagerTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             var requestedRange = request.Headers.Range?.Ranges.SingleOrDefault();
-            if (requestedRange?.From is not long start)
+            if (requestedRange is null || requestedRange.From is not long start)
                 throw new InvalidOperationException("The test downloader must request an explicit byte range.");
 
             var end = requestedRange.To ?? (_payload.LongLength - 1);

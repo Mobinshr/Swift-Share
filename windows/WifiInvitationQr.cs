@@ -11,6 +11,6 @@ internal static class WifiInvitationQr
 
         using var generator = new QRCodeGenerator();
         using var data = generator.CreateQrCode(invitationPayload, QRCodeGenerator.ECCLevel.Q);
-        return new PngByteQRCode(data).GetGraphic(12, drawQuietZones: true);
+        return new PngByteQRCode(data).GetGraphic(16, drawQuietZones: true);
     }
 }

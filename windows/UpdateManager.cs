@@ -27,6 +27,12 @@ internal static class UpdateManager
     internal const int DownloadIdleTimeoutMinutes = 3;
     private static readonly HttpClient Http = CreateHttpClient();
 
+    private sealed class ByteRangeNotSupportedException : IOException
+    {
+        internal ByteRangeNotSupportedException()
+            : base("The download host stopped honoring HTTP byte-range requests.") { }
+    }
+
     private static HttpClient CreateHttpClient()
     {
         var client = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
@@ -256,19 +262,34 @@ internal static class UpdateManager
                 }
                 else
                 {
-                    await DownloadParallelRangesAsync(
-                        Http, update.DownloadUrl, partialPath, length, progress, totalTimeout.Token);
+                    try
+                    {
+                        await DownloadParallelRangesAsync(
+                            Http, update.DownloadUrl, partialPath, length, progress, totalTimeout.Token);
+                    }
+                    catch (ByteRangeNotSupportedException)
+                    {
+                        // A CDN may behave differently across redirected requests.
+                        // The parallel helper removes its partial file before we restart sequentially.
+                        using var response = await SendDownloadRequestAsync(
+                            Http, update.DownloadUrl, rangeStart: null, rangeEnd: null, totalTimeout.Token);
+                        actualHash = await DownloadSequentialResponseAsync(
+                            response, partialPath, progress, totalTimeout.Token);
+                    }
 
-                    // Range workers write disjoint file offsets in parallel. Hash the
-                    // completed file once, then publish it only after digest verification.
-                    await using var verifyStream = new FileStream(
-                        partialPath,
-                        FileMode.Open,
-                        FileAccess.Read,
-                        FileShare.Read,
-                        DownloadBufferSizeBytes,
-                        FileOptions.Asynchronous | FileOptions.SequentialScan);
-                    actualHash = await SHA256.HashDataAsync(verifyStream, totalTimeout.Token);
+                    if (actualHash is null)
+                    {
+                        // Range workers write disjoint file offsets in parallel. Hash the
+                        // completed file once, then publish it only after digest verification.
+                        await using var verifyStream = new FileStream(
+                            partialPath,
+                            FileMode.Open,
+                            FileAccess.Read,
+                            FileShare.Read,
+                            DownloadBufferSizeBytes,
+                            FileOptions.Asynchronous | FileOptions.SequentialScan);
+                        actualHash = await SHA256.HashDataAsync(verifyStream, totalTimeout.Token);
+                    }
                 }
             }
 
@@ -328,6 +349,9 @@ internal static class UpdateManager
         long end,
         long? expectedTotalLength)
     {
+        if (response.StatusCode == HttpStatusCode.OK)
+            throw new ByteRangeNotSupportedException();
+
         if (response.StatusCode != HttpStatusCode.PartialContent)
         {
             response.EnsureSuccessStatusCode();

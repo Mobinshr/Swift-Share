@@ -68,7 +68,6 @@ public partial class MainWindow : Window
             AnimateEntrance(GroupHomeCard, 90);
             AnimateEntrance(MainContentCard, 75);
             AnimateEntrance(MainActionsBar, 140);
-            UpdateTransportUi();
             AppDiagnostics.Info("Startup", $"Main window ready. Version={UpdateManager.CurrentVersion}; Transport={_preferences.PreferredTransport}; OS={Environment.OSVersion.Version}");
             _wifiDiscoveryTimer.Tick += async (_, _) =>
             {
@@ -420,6 +419,7 @@ public partial class MainWindow : Window
     private async Task SendWifiAsync()
     {
         var target = GroupDevicesList.SelectedItem as WifiPeer
+            ?? WifiDevicesList.SelectedItem as WifiPeer
             ?? (_wifiDevices.Count == 1 ? _wifiDevices[0] : null);
         string[] files;
 
@@ -830,15 +830,6 @@ public partial class MainWindow : Window
             WifiStatusText.Text = AppLocalization.T("دریافت خودکار Wi-Fi خاموش است.", "Automatic Wi-Fi receiving is stopped.");
     }
 
-    private void UpdateReceiveButtonText()
-    {
-        var active = _preferences.PreferredTransport == "wifi"
-            ? _wifiListener is not null
-            : _listener is not null;
-        ReceiveButton.Content = active
-            ? AppLocalization.T("توقف دریافت", "Stop receiving")
-            : AppLocalization.T("شروع دریافت", "Start receiving");
-    }
 
     private void RefreshUpdateIndicator()
     {

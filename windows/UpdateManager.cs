@@ -214,6 +214,7 @@ internal static class UpdateManager
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
         var partialPath = destinationPath + ".partial";
+        if (File.Exists(partialPath)) File.Delete(partialPath);
 
         using var totalTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         totalTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadTotalTimeoutMinutes));
@@ -375,6 +376,7 @@ internal static class UpdateManager
             RandomAccess.SetLength(output, totalLength);
 
             long received = 0;
+            var progressGate = new object();
             var throttledProgress = progress is null
                 ? null
                 : new ProgressUpdateThrottle(
@@ -442,8 +444,17 @@ internal static class UpdateManager
                             if (totalReceived > totalLength)
                                 throw new InvalidDataException("The parallel download exceeded the expected file size.");
 
-                            throttledProgress?.Report(
-                                GetDownloadProgress(totalReceived, totalLength));
+                            if (throttledProgress is not null)
+                            {
+                                // Several range workers report concurrently. Read the
+                                // latest aggregate under one gate so progress never moves backwards.
+                                lock (progressGate)
+                                {
+                                    var latestReceived = Interlocked.Read(ref received);
+                                    throttledProgress.Report(
+                                        GetDownloadProgress(latestReceived, totalLength));
+                                }
+                            }
                         }
 
                         if (segmentReceived != expectedBytes)

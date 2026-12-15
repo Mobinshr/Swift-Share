@@ -1,7 +1,6 @@
 using Microsoft.Win32;
 using QRCoder;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -118,25 +117,15 @@ public partial class MainWindow : Window
         {
             ShowWifiConnectionQr();
             GroupConnectionStatus.Text = AppLocalization.T(
-                "گروه آماده است؛ گوشی را به همین شبکه وصل کنید و QR را اسکن کنید.",
-                "Group ready. Connect the phone to this network and scan the QR code.");
+                "گروه آماده است؛ کد را با برنامهٔ Swift Share روی گوشیِ میزبان هات‌اسپات اسکن کنید.",
+                "Group ready. Scan this code in Swift Share on the phone hosting the hotspot.");
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            AppDiagnostics.Error("Group", "Could not create the group invitation.", error);
             GroupConnectionStatus.Text = AppLocalization.T(
-                "برای ایجاد گروه مستقیم، هات‌اسپات موبایل ویندوز را روشن کنید؛ سپس دوباره «ایجاد گروه» را بزنید. در صورت نیاز، اتصال Wi-Fi را نیز بررسی کنید.",
-                "Enable Windows Mobile Hotspot, then select Create group again. Check the Wi-Fi connection if the invitation still cannot be created.");
-            try
-            {
-                Process.Start(new ProcessStartInfo("ms-settings:network-mobilehotspot")
-                {
-                    UseShellExecute = true
-                });
-            }
-            catch (Exception error)
-            {
-                AppDiagnostics.Warning("Group", "Could not open Windows Mobile Hotspot settings: " + error.Message);
-            }
+                "هات‌اسپات گوشی را روشن کنید و لپ‌تاپ را به آن وصل کنید؛ پس از اتصال، کد QR نمایش داده می‌شود.",
+                "Turn on your phone's hotspot and connect this PC to it; the QR code will appear once the connection is ready.");
         }
     }
 
@@ -564,8 +553,8 @@ public partial class MainWindow : Window
         GroupQrPanel.Visibility = _showGroupInvitation ? Visibility.Visible : Visibility.Collapsed;
         GroupQrAddress.Text = AppLocalization.T("نشانی میزبان: ", "Host address: ") + address;
         GroupQrInstructions.Text = AppLocalization.T(
-            "دستگاه دیگر را به هات‌اسپات یا همین شبکه وصل کنید و QR را با Swift Share اسکن کنید.",
-            "Connect the other device to this hotspot or Wi-Fi network, then scan the QR using Swift Share.");
+            "کد را با برنامهٔ Swift Share روی گوشی‌ای که هات‌اسپات را ساخته اسکن کنید.",
+            "Scan this code in Swift Share on the phone hosting the hotspot.");
         _wifiQrAddress = address.ToString();
         WifiQrTitle.Text = AppLocalization.T(
             "برای جفت‌سازی، این کد را فقط یک‌بار با گوشی اسکن کنید.",

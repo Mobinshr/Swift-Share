@@ -4,12 +4,10 @@
     <sys:String x:Key="SettingsTitle">Settings</sys:String>
     <sys:String x:Key="LanguageLabel">Application language</sys:String>
     <sys:String x:Key="LanguageHint">Persian is the default. The layout direction changes with the selected language.</sys:String>
-    <sys:String x:Key="TransportLabel">Default transfer method</sys:String>
-    <sys:String x:Key="TransportHint">Bluetooth and Wi-Fi remain available from the main screen.</sys:String>
     <sys:String x:Key="AutoUpdatesLabel">Check for updates automatically on startup</sys:String>
     <sys:String x:Key="AutoUpdatesHint">When enabled, the app checks for a newer version when it starts.</sys:String>
     <sys:String x:Key="SaveFolderLabel">Received files location</sys:String>
-    <sys:String x:Key="SaveFolderHint">This folder is used for files received over Bluetooth and Wi-Fi.</sys:String>
+    <sys:String x:Key="SaveFolderHint">This folder is used for files received over Wi-Fi.</sys:String>
     <sys:String x:Key="BrowseButton">Browse</sys:String>
     <sys:String x:Key="DiagnosticsTitle">Diagnostics and logging</sys:String>
     <sys:String x:Key="DiagnosticsEnabledLabel">Enable technical logs</sys:String>
@@ -23,19 +21,14 @@
     <sys:String x:Key="DiagnosticsExport">Export ZIP</sys:String>
     <sys:String x:Key="DiagnosticsClear">Clear</sys:String>
     <sys:String x:Key="AboutLabel">About</sys:String>
-    <sys:String x:Key="WifiSecurityHint">Compare the eight-digit security code on both devices for every Wi-Fi file transfer. Never continue if it differs.</sys:String>
+    <sys:String x:Key="WifiSecurityHint">Scan the QR code only from the intended device. Wi-Fi sessions are encrypted and every incoming request requires approval.</sys:String>
     <sys:String x:Key="CancelButton">Cancel</sys:String>
     <sys:String x:Key="SaveButton">Save settings</sys:String>
     <sys:String x:Key="MainTitle">File transfer</sys:String>
     <sys:String x:Key="TransportSubtitle">Direct group connection</sys:String>
     <sys:String x:Key="DefaultSend">Send using default method</sys:String>
     <sys:String x:Key="SettingsButton">⚙  Settings</sys:String>
-    <sys:String x:Key="BluetoothTitle">Bluetooth</sys:String>
-    <sys:String x:Key="BluetoothChecking">Checking for devices…</sys:String>
-    <sys:String x:Key="RefreshDevices">Search nearby devices</sys:String>
-    <sys:String x:Key="NoPairedDevices">No paired devices found.</sys:String>
     <sys:String x:Key="SendFile">Choose file and send</sys:String>
-    <sys:String x:Key="StartReceive">Start receiving</sys:String>
     <sys:String x:Key="WifiTitle">Wi-Fi</sys:String>
     <sys:String x:Key="WifiIntro">To discover devices, enable Wi-Fi receiving on the destination device.</sys:String>
     <sys:String x:Key="DiscoverWifi">Discover network devices</sys:String>
@@ -48,10 +41,8 @@
     
     <sys:String x:Key="CheckUpdates">Check for updates</sys:String>
     <sys:String x:Key="UpdateProgram">Updates</sys:String>
-    <sys:String x:Key="NearbyDevicesTitle">Nearby devices</sys:String>
     <sys:String x:Key="PairFirstHint">Pair before sending</sys:String>
     <sys:String x:Key="PreviouslyPairedTitle">Paired devices</sys:String>
     <sys:String x:Key="PairedLabel">Paired</sys:String>
-    <sys:String x:Key="NoNearbyDevices">No new discoverable Bluetooth devices found. Turn on Bluetooth and make the other device discoverable.</sys:String>
-    <sys:String x:Key="TransferSecurityFooter">Wi-Fi is encrypted; compare the eight-digit code on both devices for every file and cancel if it differs.</sys:String>
+    <sys:String x:Key="TransferSecurityFooter">Wi-Fi uses an encrypted session. Pair only the intended device through QR and approve incoming requests.</sys:String>
 </ResourceDictionary>

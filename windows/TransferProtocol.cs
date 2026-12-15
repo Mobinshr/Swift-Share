@@ -9,7 +9,6 @@ internal sealed record TransferHeader(string FileName, long FileSize, byte[] Sha
 
 internal static class TransferProtocol
 {
-    internal static readonly Guid ServiceUuid = new("A2B4C6D8-E0F1-4A23-9B5C-7D8E9F001122");
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWFT");
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private const int Version = 2;

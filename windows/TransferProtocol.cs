@@ -179,7 +179,7 @@ internal static class TransferProtocol
                     var requested = (int)Math.Min(buffer.Length, header.FileSize - received);
                     var count = await ReadWithIdleTimeoutAsync(stream, buffer.AsMemory(0, requested), token).ConfigureAwait(false);
                     if (count == 0)
-                        throw new EndOfStreamException("The Bluetooth connection ended before the file was complete.");
+                        throw new EndOfStreamException("The network connection ended before the file was complete.");
 
                     await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                     digest.AppendData(buffer, 0, count);

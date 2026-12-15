@@ -1,10 +1,9 @@
 # Swift Share Transfer Protocol
 
-Protocol version 2 defines the file frame shared by Bluetooth Classic and Wi-Fi transports. Each connection carries one file. When multiple files are selected, the sender opens one connection per file and sends the queue sequentially; the receiver approves each incoming file independently.
+Protocol version 2 defines the file frame used by the Wi-Fi transport. Each connection carries one file. When multiple files are selected, the sender opens one connection per file and sends the queue sequentially; the receiver approves each incoming file independently.
 
 ## Transports
 
-- **Bluetooth Classic:** RFCOMM using service UUID `A2B4C6D8-E0F1-4A23-9B5C-7D8E9F001122`. Android accepts paired Bluetooth devices; Windows outgoing connections request authentication and encryption from the operating system.
 - **Wi-Fi direct hotspot:** The Android phone creates a local-only hotspot and the Windows laptop joins it. The transfer does not require a separate home/office router, shared LAN, or internet access. Automatic discovery uses UDP broadcast on port `43820`; file transfers use TCP on port `43821`.
 
 The Android local-only hotspot API can be unavailable or rejected by some device or OS configurations. During group creation, the Android app requests the required Wi-Fi permission and, on Android 10–12, may require Location Services to be enabled. If automatic hotspot startup fails, the app opens the system hotspot settings as a manual fallback and resumes group setup when the user returns with the hotspot active. This fallback is platform-dependent and must be validated on real devices.
@@ -15,7 +14,7 @@ Before a file frame is exchanged, both peers establish a mandatory encrypted ses
 
 The QR invitation is used to establish a remembered peer relationship. It contains connection information and a 256-bit pairing secret; it must only be scanned by the intended Swift Share device and should be treated as sensitive. The apps store the pairing secret locally: Android protects the pairing store with Android Keystore-backed AES-GCM encryption, while Windows protects it with current-user DPAPI.
 
-For a remembered peer, the handshake authenticates both sides using the stored pairing secret together with fresh ephemeral ECDH session material. A successful paired connection does not require a repeated eight-digit code comparison. For an unpaired peer, the apps expose an eight-digit short authentication string; users must compare all digits on both devices and cancel if they differ. The receiving app still asks the user to approve every incoming file.
+File transfers require a remembered QR-paired peer. The handshake authenticates both sides using the stored pairing secret together with fresh ephemeral ECDH session material. The receiving app still asks the user to approve every incoming file.
 
 This is a custom application-level protocol, not TLS, and it has not received an independent security audit.
 
@@ -44,10 +43,9 @@ After the verified file has been committed to storage, the receiver sends one by
 ## Consent and limitations
 
 - The receiving app asks the user to approve every incoming file.
-- Bluetooth receivers only accept paired devices.
 - Wi-Fi pairing should only be performed with a device the user intends to trust; QR invitations contain pairing material.
 - One file per connection. Multiple files are queued sequentially. No cloud relay or background receiving is provided.
 
 ## Compatibility
 
-Protocol v2 is not wire-compatible with v1. Both devices must run Swift Share v3.0.0 or newer for the secure Wi-Fi session. Bluetooth file transfer remains compatible with prior protocol-v2 versions.
+Protocol v2 is not wire-compatible with v1. Both devices must run Swift Share v3.0.0 or newer for the secure Wi-Fi session.

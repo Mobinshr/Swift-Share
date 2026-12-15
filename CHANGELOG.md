@@ -2,6 +2,12 @@
 
 Release notes are maintained per version. The release workflow reads the section matching the exact value in the root `VERSION` file. Add a new `## [x.y.z]` section before preparing each release.
 
+## [3.5.4]
+
+- Removed the legacy Bluetooth transport implementation, controls, Android permissions, Windows dependency, and obsolete Bluetooth settings; existing transport preferences are normalized to Wi-Fi.
+- Fixed the Windows group invitation QR layout with a larger dedicated panel, high-resolution rendering, and the required quiet zone to prevent clipping.
+- Simplified group creation, joining, and connection status text in Persian and English while preserving encrypted pairing and two-way file transfer.
+
 ## [3.5.3]
 
 - Increase the Windows in-app updater's reusable download and file buffers from 1 MiB to 5 MiB, with regression tests for the configured buffer size.

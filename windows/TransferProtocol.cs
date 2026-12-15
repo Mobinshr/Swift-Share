@@ -9,7 +9,6 @@ internal sealed record TransferHeader(string FileName, long FileSize, byte[] Sha
 
 internal static class TransferProtocol
 {
-    internal static readonly Guid ServiceUuid = new("A2B4C6D8-E0F1-4A23-9B5C-7D8E9F001122");
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("SWFT");
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private const int Version = 2;
@@ -179,7 +178,7 @@ internal static class TransferProtocol
                     var requested = (int)Math.Min(buffer.Length, header.FileSize - received);
                     var count = await ReadWithIdleTimeoutAsync(stream, buffer.AsMemory(0, requested), token).ConfigureAwait(false);
                     if (count == 0)
-                        throw new EndOfStreamException("The Bluetooth connection ended before the file was complete.");
+                        throw new EndOfStreamException("The network connection ended before the file was complete.");
 
                     await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                     digest.AppendData(buffer, 0, count);

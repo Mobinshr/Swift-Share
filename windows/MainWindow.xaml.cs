@@ -1,15 +1,10 @@
-using InTheHand.Net;
-using InTheHand.Net.Bluetooth;
-using InTheHand.Net.Sockets;
 using Microsoft.Win32;
 using QRCoder;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,8 +17,6 @@ namespace SwiftShare;
 
 public partial class MainWindow : Window
 {
-    private readonly ObservableCollection<DeviceItem> _devices = new();
-    private readonly ObservableCollection<DeviceItem> _pairedDevices = new();
     private readonly ObservableCollection<WifiPeer> _wifiDevices = new();
     private string[] _pendingWifiFiles = Array.Empty<string>();
     private readonly AppPreferences _preferences = AppPreferences.Load();
@@ -36,12 +29,8 @@ public partial class MainWindow : Window
     private byte[]? _wifiInvitationSecret;
     private string _wifiQrAddress = "";
     private bool _showGroupInvitation;
-    private BluetoothListener? _listener;
-    private BluetoothClient? _activeClient;
-    private CancellationTokenSource? _receiveCancellation;
     private CancellationTokenSource? _sendCancellation;
     private volatile TcpClient? _activeSendWifiClient;
-    private volatile BluetoothClient? _activeSendBluetoothClient;
     private AppUpdate? _availableUpdate;
     private bool _updateBusy;
     private bool _updateIndicatorBlinking;
@@ -67,8 +56,6 @@ public partial class MainWindow : Window
         FlowDirection = _preferences.Language == "fa"
             ? FlowDirection.RightToLeft
             : FlowDirection.LeftToRight;
-        DevicesList.ItemsSource = _devices;
-        PairedDevicesList.ItemsSource = _pairedDevices;
         WifiDevicesList.ItemsSource = _wifiDevices;
         GroupDevicesList.ItemsSource = _wifiDevices;
         _updateStatus = AppLocalization.T("نسخه فعلی: ", "Current version: ") + UpdateManager.CurrentVersion;
@@ -80,19 +67,14 @@ public partial class MainWindow : Window
             AnimateEntrance(GroupHomeCard, 90);
             AnimateEntrance(MainContentCard, 75);
             AnimateEntrance(MainActionsBar, 140);
-            UpdateTransportUi();
             AppDiagnostics.Info("Startup", $"Main window ready. Version={UpdateManager.CurrentVersion}; Transport={_preferences.PreferredTransport}; OS={Environment.OSVersion.Version}");
             _wifiDiscoveryTimer.Tick += async (_, _) =>
             {
-                if (_preferences.PreferredTransport == "wifi" && _sendCancellation is null &&
-                    _wifiListener is not null)
+                if (_sendCancellation is null && _wifiListener is not null)
                     await DiscoverPairedWifiPeersAsync(updateStatus: false);
             };
-            if (_preferences.PreferredTransport == "wifi")
-            {
-                _wifiDiscoveryTimer.Start();
-                await EnsureWifiServicesStartedAsync();
-            }
+            _wifiDiscoveryTimer.Start();
+            await EnsureWifiServicesStartedAsync();
             if (_preferences.AutoCheckUpdates &&
                 (_preferences.UpdateAvailable ||
                  DateTime.UtcNow - _preferences.LastUpdateCheckUtc >= TimeSpan.FromHours(6)))
@@ -116,12 +98,10 @@ public partial class MainWindow : Window
             _updateTimer.Stop();
             _wifiDiscoveryTimer.Stop();
             CancelActiveSend();
-            StopReceiving();
             StopWifiReceiving();
         };
     }
 
-    private async void RefreshDevices_Click(object sender, RoutedEventArgs e) => await RefreshDevicesAsync();
 
     private async void CreateGroup_Click(object sender, RoutedEventArgs e)
     {
@@ -130,32 +110,22 @@ public partial class MainWindow : Window
         _preferences.Save();
         GroupQrPanel.Visibility = Visibility.Collapsed;
         GroupConnectionStatus.Text = AppLocalization.T(
-            "در حال آماده‌سازی گروه و سرویس دریافت امن…",
-            "Preparing the group and secure receive service…");
+            "در حال ساخت گروه…",
+            "Creating group…");
         await EnsureWifiServicesStartedAsync();
         try
         {
             ShowWifiConnectionQr();
             GroupConnectionStatus.Text = AppLocalization.T(
-                "گروه آماده است. دستگاه دیگر باید به همین شبکهٔ Wi-Fi یا هات‌اسپات متصل شود و کد را اسکن کند.",
-                "Group is ready. The other device must join this Wi-Fi network or hotspot and scan the invitation.");
+                "گروه آماده است؛ کد را با برنامهٔ Swift Share روی گوشیِ میزبان هات‌اسپات اسکن کنید.",
+                "Group ready. Scan this code in Swift Share on the phone hosting the hotspot.");
         }
-        catch (Exception)
+        catch (Exception error)
         {
+            AppDiagnostics.Error("Group", "Could not create the group invitation.", error);
             GroupConnectionStatus.Text = AppLocalization.T(
-                "برای ایجاد گروه مستقیم، هات‌اسپات موبایل ویندوز را روشن کنید؛ سپس دوباره «ایجاد گروه» را بزنید. در صورت نیاز، اتصال Wi-Fi را نیز بررسی کنید.",
-                "Enable Windows Mobile Hotspot, then select Create group again. Check the Wi-Fi connection if the invitation still cannot be created.");
-            try
-            {
-                Process.Start(new ProcessStartInfo("ms-settings:network-mobilehotspot")
-                {
-                    UseShellExecute = true
-                });
-            }
-            catch (Exception error)
-            {
-                AppDiagnostics.Warning("Group", "Could not open Windows Mobile Hotspot settings: " + error.Message);
-            }
+                "هات‌اسپات گوشی را روشن کنید و لپ‌تاپ را به آن وصل کنید؛ پس از اتصال، کد QR نمایش داده می‌شود.",
+                "Turn on your phone's hotspot and connect this PC to it; the QR code will appear once the connection is ready.");
         }
     }
 
@@ -184,17 +154,7 @@ public partial class MainWindow : Window
 
     private void GroupDevicesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (GroupDevicesList.SelectedItem is WifiPeer selected)
-        {
-            WifiDevicesList.SelectedItem = _wifiDevices.FirstOrDefault(
-                peer => peer.DeviceId == selected.DeviceId);
-            GroupSendButton.IsEnabled = true;
-        }
-        else
-        {
-            WifiDevicesList.SelectedItem = null;
-            GroupSendButton.IsEnabled = false;
-        }
+        GroupSendButton.IsEnabled = GroupDevicesList.SelectedItem is WifiPeer;
     }
 
 
@@ -306,7 +266,6 @@ public partial class MainWindow : Window
         var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == paired.DeviceId);
         if (existing is not null) _wifiDevices.Remove(existing);
         _wifiDevices.Add(paired);
-        WifiDevicesList.SelectedItem = paired;
         GroupDevicesList.SelectedItem = paired;
         GroupActionsPanel.Visibility = Visibility.Collapsed;
         GroupDevicesPanel.Visibility = Visibility.Visible;
@@ -322,164 +281,6 @@ public partial class MainWindow : Window
     }
 
 
-    private async Task RefreshDevicesAsync()
-    {
-        BluetoothStatus.Text = AppLocalization.T("در حال جست‌وجوی دستگاه‌های حاضر در اطراف…", "Discovering nearby Bluetooth devices…");
-        StatusText.Text = AppLocalization.T("در حال بررسی دستگاه‌های بلوتوث…", "Scanning for Bluetooth devices…");
-        try
-        {
-            var results = await Task.Run(() =>
-            {
-                using var client = new BluetoothClient();
-                var paired = client.PairedDevices
-                    .Select(device => new DeviceItem(device.DeviceName, device.DeviceAddress, isPaired: true))
-                    .OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
-                    .ToArray();
-
-                var pairedAddresses = paired.Select(device => device.Address).ToHashSet();
-                var nearby = DiscoverCurrentlyVisibleBluetoothDevices()
-                    .Where(device => !pairedAddresses.Contains(device.Address))
-                    .Select(device => new DeviceItem(
-                        device.Name,
-                        device.Address,
-                        isPaired: false))
-                    .OrderBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
-                    .ToArray();
-
-                // Keep every bonded device in the separate list. Windows discovery APIs can
-                // merge remembered devices into inquiry results, so do not label them "nearby".
-                return (Nearby: nearby, Paired: paired);
-            });
-
-            _devices.Clear();
-            foreach (var device in results.Nearby) _devices.Add(device);
-            _pairedDevices.Clear();
-            foreach (var device in results.Paired) _pairedDevices.Add(device);
-
-            EmptyDevicesText.Visibility = results.Nearby.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            EmptyPairedDevicesText.Visibility = results.Paired.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            PairedDevicesCount.Text = results.Paired.Length == 0
-                ? string.Empty
-                : "(" + results.Paired.Length + ")";
-
-            BluetoothStatus.Text = results.Nearby.Length == 0
-                ? AppLocalization.T("دستگاه قابل‌شناسایی جدیدی پیدا نشد.", "No new discoverable Bluetooth devices found.")
-                : results.Nearby.Length + AppLocalization.T(" دستگاه جدید برای Pair پیدا شد.", " new device(s) found to pair.");
-            StatusText.Text = AppLocalization.T(
-                "دستگاه‌های Pair‌شده همیشه در فهرست جداگانه باقی می‌مانند. برای ارسال به دستگاه جدید، ابتدا آن را در تنظیمات ویندوز Pair کنید.",
-                "Bonded devices remain in the separate paired list. Pair a new device in Windows Settings before sending.");
-            UpdateSendButtonState();
-        }
-        catch (Exception error)
-        {
-            BluetoothStatus.Text = AppLocalization.T("وضعیت نامشخص", "Status unavailable");
-            StatusText.Text = AppLocalization.T("جست‌وجوی دستگاه‌ها ناموفق بود: ", "Device discovery failed: ") + error.Message;
-        }
-    }
-
-    private static IEnumerable<(string? Name, BluetoothAddress Address)> DiscoverCurrentlyVisibleBluetoothDevices()
-    {
-        var search = new NativeBluetoothDeviceSearchParameters
-        {
-            Size = (uint)Marshal.SizeOf<NativeBluetoothDeviceSearchParameters>(),
-            ReturnAuthenticated = false,
-            ReturnRemembered = false,
-            ReturnUnknown = true,
-            ReturnConnected = false,
-            IssueInquiry = true,
-            TimeoutMultiplier = 8,
-            Radio = IntPtr.Zero
-        };
-        var device = new NativeBluetoothDeviceInfo
-        {
-            Size = (uint)Marshal.SizeOf<NativeBluetoothDeviceInfo>()
-        };
-
-        // Ask the Windows Bluetooth stack for inquiry results, not its cached remembered-device list.
-        var findHandle = BluetoothFindFirstDevice(ref search, ref device);
-        if (findHandle == IntPtr.Zero) yield break;
-
-        try
-        {
-            do
-            {
-                yield return (device.Name, (BluetoothAddress)device.Address);
-                device = new NativeBluetoothDeviceInfo
-                {
-                    Size = (uint)Marshal.SizeOf<NativeBluetoothDeviceInfo>()
-                };
-            }
-            while (BluetoothFindNextDevice(findHandle, ref device));
-        }
-        finally
-        {
-            BluetoothFindDeviceClose(findHandle);
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeBluetoothDeviceSearchParameters
-    {
-        public uint Size;
-        [MarshalAs(UnmanagedType.Bool)] public bool ReturnAuthenticated;
-        [MarshalAs(UnmanagedType.Bool)] public bool ReturnRemembered;
-        [MarshalAs(UnmanagedType.Bool)] public bool ReturnUnknown;
-        [MarshalAs(UnmanagedType.Bool)] public bool ReturnConnected;
-        [MarshalAs(UnmanagedType.Bool)] public bool IssueInquiry;
-        public byte TimeoutMultiplier;
-        public IntPtr Radio;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeSystemTime
-    {
-        public ushort Year;
-        public ushort Month;
-        public ushort DayOfWeek;
-        public ushort Day;
-        public ushort Hour;
-        public ushort Minute;
-        public ushort Second;
-        public ushort Milliseconds;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct NativeBluetoothDeviceInfo
-    {
-        public uint Size;
-        public ulong Address;
-        public uint ClassOfDevice;
-        [MarshalAs(UnmanagedType.Bool)] public bool Connected;
-        [MarshalAs(UnmanagedType.Bool)] public bool Remembered;
-        [MarshalAs(UnmanagedType.Bool)] public bool Authenticated;
-        public NativeSystemTime LastSeen;
-        public NativeSystemTime LastUsed;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 248)] public string Name;
-    }
-
-    [DllImport("bthprops.cpl", EntryPoint = "BluetoothFindFirstDevice", SetLastError = true)]
-    private static extern IntPtr BluetoothFindFirstDevice(
-        ref NativeBluetoothDeviceSearchParameters searchParameters,
-        ref NativeBluetoothDeviceInfo deviceInfo);
-
-    [DllImport("bthprops.cpl", EntryPoint = "BluetoothFindNextDevice", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool BluetoothFindNextDevice(
-        IntPtr findHandle,
-        ref NativeBluetoothDeviceInfo deviceInfo);
-
-    [DllImport("bthprops.cpl", EntryPoint = "BluetoothFindDeviceClose", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool BluetoothFindDeviceClose(IntPtr findHandle);
-
-    private void BluetoothSelection_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (ReferenceEquals(sender, DevicesList) && DevicesList.SelectedItem is not null)
-            PairedDevicesList.SelectedItem = null;
-        else if (ReferenceEquals(sender, PairedDevicesList) && PairedDevicesList.SelectedItem is not null)
-            DevicesList.SelectedItem = null;
-        UpdateSendButtonState();
-    }
 
     private void WifiSelection_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -488,86 +289,15 @@ public partial class MainWindow : Window
 
     private void UpdateSendButtonState()
     {
-        if (_sendCancellation is not null)
-        {
-            SendButton.IsEnabled = false;
-            return;
-        }
-        if (_preferences.PreferredTransport == "wifi")
-        {
-            // File selection is independent of pairing; a chosen batch can wait for a target.
-            SendButton.IsEnabled = true;
-            return;
-        }
-
-        var selectedDevice = DevicesList.SelectedItem as DeviceItem
-            ?? PairedDevicesList.SelectedItem as DeviceItem;
-        SendButton.IsEnabled = selectedDevice?.IsPaired == true;
+        // Wi-Fi sends may be queued before the paired target appears.
+        SendButton.IsEnabled = _sendCancellation is null;
     }
 
-    private void UpdateTransportUi()
-    {
-        var wifi = _preferences.PreferredTransport == "wifi";
-        WifiPanel.Visibility = wifi ? Visibility.Visible : Visibility.Collapsed;
-        BluetoothPanel.Visibility = wifi ? Visibility.Collapsed : Visibility.Visible;
 
-        WifiModeButton.Background = wifi ? (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
-            System.Windows.Media.Color.FromRgb(35, 75, 120)) : (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
-            System.Windows.Media.Color.FromRgb(23, 38, 58));
-        WifiModeButton.Foreground = new System.Windows.Media.SolidColorBrush(
-            wifi ? System.Windows.Media.Color.FromRgb(244, 247, 252) : System.Windows.Media.Color.FromRgb(168, 183, 204));
-        BluetoothModeButton.Background = !wifi ? (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
-            System.Windows.Media.Color.FromRgb(35, 75, 120)) : (System.Windows.Media.Brush)new System.Windows.Media.SolidColorBrush(
-            System.Windows.Media.Color.FromRgb(23, 38, 58));
-        BluetoothModeButton.Foreground = new System.Windows.Media.SolidColorBrush(
-            !wifi ? System.Windows.Media.Color.FromRgb(244, 247, 252) : System.Windows.Media.Color.FromRgb(168, 183, 204));
 
-        ReceiveButton.Visibility = wifi ? Visibility.Collapsed : Visibility.Visible;
-        Grid.SetColumnSpan(SendButton, wifi ? 3 : 1);
-        UpdateSendButtonState();
-        UpdateReceiveButtonText();
-    }
 
-    private void SetPreferredTransport(string transport)
-    {
-        var next = transport == "bluetooth" ? "bluetooth" : "wifi";
-        if (next != _preferences.PreferredTransport)
-        {
-            if (next == "wifi" && _listener is not null) StopReceiving();
-            if (next == "bluetooth" && _wifiListener is not null) StopWifiReceiving();
-        }
-        _preferences.PreferredTransport = next;
-        _preferences.Save();
-        UpdateTransportUi();
-        if (next == "wifi")
-        {
-            _wifiDiscoveryTimer.Start();
-            _ = EnsureWifiServicesStartedAsync();
-        }
-        else
-        {
-            _wifiDiscoveryTimer.Stop();
-        }
-        StatusText.Text = _preferences.PreferredTransport == "wifi"
-            ? AppLocalization.T("روش انتقال Wi-Fi انتخاب شد؛ دریافت خودکار فعال است.", "Wi-Fi selected; automatic receiving is active.")
-            : AppLocalization.T("روش انتقال Bluetooth انتخاب شد.", "Bluetooth transfer selected.");
-    }
 
-    private void WifiMode_Click(object sender, RoutedEventArgs e) => SetPreferredTransport("wifi");
-
-    private async void BluetoothMode_Click(object sender, RoutedEventArgs e)
-    {
-        SetPreferredTransport("bluetooth");
-        await RefreshDevicesAsync();
-    }
-
-    private async void Send_Click(object sender, RoutedEventArgs e)
-    {
-        if (_preferences.PreferredTransport == "wifi")
-            await SendWifiAsync();
-        else
-            await SendBluetoothAsync();
-    }
+    private async void Send_Click(object sender, RoutedEventArgs e) => await SendWifiAsync();
 
     private CancellationToken BeginSendOperation()
     {
@@ -585,7 +315,6 @@ public partial class MainWindow : Window
     {
         _sendCancellation?.Cancel();
         try { _activeSendWifiClient?.Close(); } catch { }
-        try { _activeSendBluetoothClient?.Close(); } catch { }
     }
 
     private void CancelTransfer_Click(object sender, RoutedEventArgs e)
@@ -606,7 +335,6 @@ public partial class MainWindow : Window
         _sendCancellation = null;
         cancellation?.Dispose();
         _activeSendWifiClient = null;
-        _activeSendBluetoothClient = null;
         CancelTransferButton.IsEnabled = true;
         CancelTransferButton.Visibility = Visibility.Collapsed;
         UpdateSendButtonState();
@@ -619,273 +347,6 @@ public partial class MainWindow : Window
             "Sending was cancelled. The current file may still have been saved if the receiver completed it just before cancellation.");
         StatusText.Text = message;
         WifiStatusText.Text = message;
-    }
-
-    private async Task SendBluetoothAsync()
-    {
-        var target = PairedDevicesList.SelectedItem as DeviceItem
-            ?? DevicesList.SelectedItem as DeviceItem;
-        if (target is null)
-        {
-            StatusText.Text = AppLocalization.T("ابتدا یک دستگاه را انتخاب کنید.", "Select a device first.");
-            return;
-        }
-        if (!target.IsPaired)
-        {
-            StatusText.Text = AppLocalization.T(
-                "این دستگاه هنوز Pair نشده است. ابتدا آن را در تنظیمات Bluetooth ویندوز جفت کنید.",
-                "This device is not paired yet. Pair it in Windows Bluetooth settings first.");
-            return;
-        }
-
-        var dialog = new OpenFileDialog
-        {
-            Title = AppLocalization.T("انتخاب یک یا چند فایل برای ارسال", "Choose one or more files to send"),
-            CheckFileExists = true,
-            Multiselect = true
-        };
-        if (dialog.ShowDialog(this) != true) return;
-
-        var files = dialog.FileNames;
-        AppDiagnostics.Info("Bluetooth", $"Starting outgoing transfer queue. FileCount={files.Length}; DevicePaired={target.IsPaired}");
-        var token = BeginSendOperation();
-        TransferProgress.Value = 0;
-        var progress = new ProgressUpdateThrottle(
-            new Progress<double>(value => TransferProgress.Value = value * 100));
-        try
-        {
-            for (var index = 0; index < files.Length; index++)
-            {
-                token.ThrowIfCancellationRequested();
-                var filePath = files[index];
-                StatusText.Text = AppLocalization.T(
-                    $"در حال ارسال فایل {index + 1} از {files.Length}: {Path.GetFileName(filePath)}",
-                    $"Sending file {index + 1} of {files.Length}: {Path.GetFileName(filePath)}");
-                TransferProgress.Value = 0;
-                await Task.Run(async () =>
-                {
-                    token.ThrowIfCancellationRequested();
-                    using var client = new BluetoothClient
-                    {
-                        Authenticate = true,
-                        Encrypt = true
-                    };
-                    _activeSendBluetoothClient = client;
-                    try
-                    {
-                        await Task.Run(
-                            () => client.Connect(target.Address, TransferProtocol.ServiceUuid),
-                            token).WaitAsync(TimeSpan.FromSeconds(20), token);
-                        token.ThrowIfCancellationRequested();
-                        using var stream = client.GetStream();
-                        await TransferProtocol.SendFileAsync(stream, filePath, progress, token);
-                    }
-                    finally
-                    {
-                        if (ReferenceEquals(_activeSendBluetoothClient, client))
-                            _activeSendBluetoothClient = null;
-                    }
-                }, token);
-            }
-
-            AppDiagnostics.Info("Bluetooth", $"Outgoing transfer queue completed. FileCount={files.Length}");
-            StatusText.Text = AppLocalization.T(
-                files.Length == 1
-                    ? "فایل با موفقیت ارسال شد و صحت آن در مقصد تأیید شد."
-                    : $"{files.Length} فایل با موفقیت ارسال شد و صحت همه در مقصد تأیید شد.",
-                files.Length == 1
-                    ? "File sent successfully and verified by the receiver."
-                    : $"{files.Length} files sent successfully and verified by the receiver.");
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            SetSendCancelledStatus();
-        }
-        catch (Exception) when (token.IsCancellationRequested)
-        {
-            SetSendCancelledStatus();
-        }
-        catch (Exception error)
-        {
-            AppDiagnostics.Error("Bluetooth", "Outgoing transfer failed.", error);
-            StatusText.Text = AppLocalization.T("ارسال ناموفق بود: ", "Send failed: ") + error.Message;
-            MessageBox.Show(this, error.Message, "Swift Share", MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
-        finally
-        {
-            FinishSendOperation();
-        }
-    }
-
-    private async void Receive_Click(object sender, RoutedEventArgs e)
-    {
-        if (_preferences.PreferredTransport == "wifi")
-            await EnsureWifiServicesStartedAsync();
-        else
-            await ReceiveBluetoothAsync();
-    }
-
-    private async Task ReceiveBluetoothAsync()
-    {
-        if (_listener is not null)
-        {
-            StopReceiving();
-            StatusText.Text = AppLocalization.T("دریافت متوقف شد.", "Receiving stopped.");
-            return;
-        }
-        try
-        {
-            AppDiagnostics.Info("Bluetooth", "Starting Bluetooth receive listener.");
-            var listener = new BluetoothListener(TransferProtocol.ServiceUuid) { ServiceName = "Swift Share" };
-            listener.Start();
-            _listener = listener;
-            _receiveCancellation = new CancellationTokenSource();
-            UpdateReceiveButtonText();
-            StatusText.Text = AppLocalization.T("در انتظار اتصال امن دستگاه جفت‌شده…", "Waiting for a paired device to connect securely…");
-            BluetoothStatus.Text = AppLocalization.T("آماده دریافت", "Ready to receive");
-            TransferProgress.Value = 0;
-            await ReceiveLoopAsync(listener, _receiveCancellation.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            StatusText.Text = AppLocalization.T("دریافت متوقف شد.", "Receiving stopped.");
-        }
-        catch (Exception error)
-        {
-            AppDiagnostics.Error("Bluetooth", "Bluetooth receive listener failed.", error);
-            if (_receiveCancellation?.IsCancellationRequested == true)
-                StatusText.Text = AppLocalization.T("دریافت متوقف شد.", "Receiving stopped.");
-            else
-            {
-                StatusText.Text = AppLocalization.T("شروع دریافت ناموفق بود: ", "Could not start receiving: ") + error.Message;
-                MessageBox.Show(this, error.Message, "Swift Share", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        }
-        finally
-        {
-            StopReceiving();
-            _receiveCancellation?.Dispose();
-            _receiveCancellation = null;
-        }
-    }
-
-    private async Task ReceiveLoopAsync(BluetoothListener listener, CancellationToken token)
-    {
-        var progress = new ProgressUpdateThrottle(
-            new Progress<double>(value => TransferProgress.Value = value * 100));
-        while (!token.IsCancellationRequested)
-        {
-            BluetoothClient client;
-            try
-            {
-                client = await listener.AcceptBluetoothClientAsync().WaitAsync(token);
-            }
-            catch (Exception) when (token.IsCancellationRequested)
-            {
-                break;
-            }
-
-            _activeClient = client;
-            using (client)
-            {
-                try
-                {
-                    if (!TrySecureIncomingBluetoothClient(client, out var securityError))
-                    {
-                        StatusText.Text = securityError;
-                        continue;
-                    }
-
-                    var remoteName = string.IsNullOrWhiteSpace(client.RemoteMachineName)
-                        ? AppLocalization.T("دستگاه بلوتوث ناشناس", "Unknown Bluetooth device")
-                        : client.RemoteMachineName;
-                    var approval = MessageBox.Show(
-                        this,
-                        remoteName + AppLocalization.T(" درخواست ارسال فایل دارد. فقط درصورت اعتماد به این دستگاه دریافت را تأیید کنید.", " wants to send a file. Accept only if you trust this device."),
-                        AppLocalization.T("Swift Share · درخواست دریافت", "Swift Share · Incoming transfer"),
-                        MessageBoxButton.YesNo,
-                        MessageBoxImage.Question);
-                    if (approval != MessageBoxResult.Yes)
-                    {
-                        StatusText.Text = AppLocalization.T("درخواست دریافت از ", "Incoming request from ") + remoteName + AppLocalization.T(" رد شد.", " was rejected.");
-                        continue;
-                    }
-
-                    StatusText.Text = AppLocalization.T("در حال دریافت و بررسی صحت فایل از ", "Receiving and verifying a file from ") + remoteName + "…";
-                    using var stream = client.GetStream();
-                    var path = await Task.Run(
-                        () => TransferProtocol.ReceiveFileAsync(stream, progress, token, _preferences.SaveFolder),
-                        token);
-                    StatusText.Text = AppLocalization.T("فایل ذخیره و صحت آن تأیید شد: ", "File saved and verified: ") + path;
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested)
-                {
-                    break;
-                }
-                catch (Exception error) when (!token.IsCancellationRequested)
-                {
-                    StatusText.Text = AppLocalization.T("دریافت این فایل ناموفق بود: ", "This file could not be received: ") + error.Message;
-                }
-                finally
-                {
-                    _activeClient = null;
-                }
-            }
-        }
-    }
-
-    private static bool TrySecureIncomingBluetoothClient(BluetoothClient client, out string errorMessage)
-    {
-        try
-        {
-            // Verify the Windows bond before accepting a transfer. The accepted socket
-            // must then enable authentication and link encryption before file data flows.
-            var endpoint = client.Client.RemoteEndPoint as BluetoothEndPoint;
-            if (endpoint is null)
-            {
-                errorMessage = AppLocalization.T(
-                    "نشانی دستگاه فرستنده قابل بررسی نیست؛ اتصال رد شد.",
-                    "The sender address could not be verified; the connection was rejected.");
-                return false;
-            }
-
-            using (var verifier = new BluetoothClient())
-            {
-                var isPaired = verifier.PairedDevices.Any(
-                    device => device.DeviceAddress == endpoint.Address);
-                if (!isPaired)
-                {
-                    errorMessage = AppLocalization.T(
-                        "فقط دستگاه‌های از قبل جفت‌شده اجازهٔ ارسال دارند.",
-                        "Only previously paired Bluetooth devices may send files.");
-                    return false;
-                }
-            }
-
-            client.Authenticate = true;
-            client.Encrypt = true;
-            errorMessage = string.Empty;
-            return true;
-        }
-        catch (Exception exception)
-        {
-            errorMessage = AppLocalization.T(
-                "برقراری اتصال امن Bluetooth ناموفق بود: ",
-                "Could not establish an authenticated, encrypted Bluetooth connection: ") +
-                exception.Message;
-            return false;
-        }
-    }
-
-    private void StopReceiving()
-    {
-        _receiveCancellation?.Cancel();
-        try { _activeClient?.Close(); } catch { }
-        _activeClient = null;
-        try { _listener?.Stop(); _listener?.Dispose(); } catch { }
-        _listener = null;
-        UpdateReceiveButtonText();
-        if (IsLoaded) BluetoothStatus.Text = AppLocalization.T("آماده", "Ready");
     }
 
     private void Settings_Click(object sender, RoutedEventArgs e)
@@ -902,7 +363,6 @@ public partial class MainWindow : Window
         {
             if (dialog.ShowDialog() != true) return;
             AppLocalization.Apply(_preferences.Language);
-            UpdateTransportUi();
             StatusText.Text = AppLocalization.T("تنظیمات ذخیره شد.", "Settings saved.");
         }
         finally
@@ -918,8 +378,7 @@ public partial class MainWindow : Window
         var found = await WifiTransport.DiscoverAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
         var trusted = found.Where(peer => WifiPairingStore.GetSecret(peer.DeviceId) is not null).ToArray();
         AppDiagnostics.Info("Wi-Fi", $"Discovery completed. Visible={found.Count}; Paired={trusted.Length}");
-        var selectedIdBeforeRefresh = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId
-            ?? (WifiDevicesList.SelectedItem as WifiPeer)?.DeviceId;
+        var selectedIdBeforeRefresh = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId;
         _wifiDevices.Clear();
         foreach (var peer in trusted) _wifiDevices.Add(peer);
         EmptyWifiDevicesText.Visibility = trusted.Length == 0
@@ -928,7 +387,6 @@ public partial class MainWindow : Window
         var selectedPeer = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == selectedIdBeforeRefresh)
             ?? _wifiDevices.FirstOrDefault();
         GroupDevicesList.SelectedItem = selectedPeer;
-        WifiDevicesList.SelectedItem = selectedPeer;
 
         GroupSendButton.Visibility = trusted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         GroupDevicesPanel.Visibility = trusted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -948,7 +406,8 @@ public partial class MainWindow : Window
     }
     private async Task SendWifiAsync()
     {
-        var target = WifiDevicesList.SelectedItem as WifiPeer
+        var target = GroupDevicesList.SelectedItem as WifiPeer
+            ?? WifiDevicesList.SelectedItem as WifiPeer
             ?? (_wifiDevices.Count == 1 ? _wifiDevices[0] : null);
         string[] files;
 
@@ -1076,12 +535,14 @@ public partial class MainWindow : Window
 
         using var generator = new QRCodeGenerator();
         using var data = generator.CreateQrCode(payload, QRCodeGenerator.ECCLevel.Q);
-        var pngBytes = new PngByteQRCode(data).GetGraphic(10);
+        var pngBytes = new PngByteQRCode(data).GetGraphic(12, drawQuietZones: true);
         var bitmap = new BitmapImage();
         using (var stream = new MemoryStream(pngBytes))
         {
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.CreateOptions = BitmapCreateOptions.PreservePixelFormat;
+            bitmap.DecodePixelWidth = 512;
             bitmap.StreamSource = stream;
             bitmap.EndInit();
         }
@@ -1092,8 +553,8 @@ public partial class MainWindow : Window
         GroupQrPanel.Visibility = _showGroupInvitation ? Visibility.Visible : Visibility.Collapsed;
         GroupQrAddress.Text = AppLocalization.T("نشانی میزبان: ", "Host address: ") + address;
         GroupQrInstructions.Text = AppLocalization.T(
-            "دستگاه دیگر را به هات‌اسپات یا همین شبکه وصل کنید و QR را با Swift Share اسکن کنید.",
-            "Connect the other device to this hotspot or Wi-Fi network, then scan the QR using Swift Share.");
+            "کد را با برنامهٔ Swift Share روی گوشی‌ای که هات‌اسپات را ساخته اسکن کنید.",
+            "Scan this code in Swift Share on the phone hosting the hotspot.");
         _wifiQrAddress = address.ToString();
         WifiQrTitle.Text = AppLocalization.T(
             "برای جفت‌سازی، این کد را فقط یک‌بار با گوشی اسکن کنید.",
@@ -1355,20 +816,10 @@ public partial class MainWindow : Window
             WifiQrPanel.Visibility = Visibility.Collapsed;
             WifiQrImage.Source = null;
         }
-        UpdateReceiveButtonText();
         if (IsLoaded && WifiStatusText is not null)
             WifiStatusText.Text = AppLocalization.T("دریافت خودکار Wi-Fi خاموش است.", "Automatic Wi-Fi receiving is stopped.");
     }
 
-    private void UpdateReceiveButtonText()
-    {
-        var active = _preferences.PreferredTransport == "wifi"
-            ? _wifiListener is not null
-            : _listener is not null;
-        ReceiveButton.Content = active
-            ? AppLocalization.T("توقف دریافت", "Stop receiving")
-            : AppLocalization.T("شروع دریافت", "Start receiving");
-    }
 
     private void RefreshUpdateIndicator()
     {
@@ -1595,22 +1046,4 @@ public partial class MainWindow : Window
         }
     }
 
-    private sealed class DeviceItem
-    {
-        internal DeviceItem(string? name, BluetoothAddress address, bool isPaired)
-        {
-            Name = string.IsNullOrWhiteSpace(name) ? AppLocalization.T("دستگاه بدون نام", "Unnamed device") : name;
-            Address = address;
-            AddressText = address.ToString();
-            IsPaired = isPaired;
-            PairingStatus = isPaired
-                ? AppLocalization.T("جفت‌شده", "Paired")
-                : AppLocalization.T("ابتدا Pair کنید", "Pair first");
-        }
-        public string Name { get; }
-        public string AddressText { get; }
-        public bool IsPaired { get; }
-        public string PairingStatus { get; }
-        internal BluetoothAddress Address { get; }
-    }
 }

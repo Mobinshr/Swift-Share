@@ -110,18 +110,12 @@ internal class WifiSecureSession private constructor(
                     clientNonce + serverNonce + clientPublicKey + serverPublicKey
                 val localRole = if (initiator) "client" else "server"
                 val remoteRole = if (initiator) "server" else "client"
-                val localProof = hmac(
-                    pairingSecret,
-                    transcript + "|$localRole".toByteArray(StandardCharsets.US_ASCII)
-                )
+                val localProof = createPairAuthenticationProof(pairingSecret, transcript, localRole)
                 networkOutput.write(localProof)
                 networkOutput.flush()
                 val remoteProof = ByteArray(32)
                 networkInput.readFully(remoteProof)
-                val expectedProof = hmac(
-                    pairingSecret,
-                    transcript + "|$remoteRole".toByteArray(StandardCharsets.US_ASCII)
-                )
+                val expectedProof = createPairAuthenticationProof(pairingSecret, transcript, remoteRole)
                 if (!java.security.MessageDigest.isEqual(remoteProof, expectedProof)) {
                     throw SecurityException("احراز هویت دستگاه جفت‌شده ناموفق بود.")
                 }
@@ -193,6 +187,19 @@ internal class WifiSecureSession private constructor(
             val publicKey = ByteArray(length)
             input.readFully(publicKey)
             return nonce to publicKey
+        }
+
+        internal fun createPairAuthenticationProof(
+            pairingSecret: ByteArray,
+            transcript: ByteArray,
+            role: String
+        ): ByteArray {
+            require(pairingSecret.size == 32) { "A paired Wi-Fi key must contain exactly 256 bits." }
+            require(role == "client" || role == "server") { "The secure-session role must be client or server." }
+            return hmac(
+                pairingSecret,
+                transcript + "|$role".toByteArray(StandardCharsets.US_ASCII)
+            )
         }
 
         private fun hmac(key: ByteArray, data: ByteArray): ByteArray {

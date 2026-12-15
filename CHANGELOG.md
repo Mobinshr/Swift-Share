@@ -2,6 +2,13 @@
 
 Release notes are maintained per version. The release workflow reads the section matching the exact value in the root `VERSION` file. Add a new `## [x.y.z]` section before preparing each release.
 
+## [3.5.5]
+
+- Prevented a false "Group ready" state when either the Windows TCP transfer listener or UDP discovery socket cannot start; both sockets now start atomically and partial startup is cleaned up.
+- Replaced the hard-coded 192.168.137.x address preference with explicit active Wi-Fi gateway selection; ambiguous multiple Wi-Fi routes now ask the user to keep only the phone hotspot connected.
+- Centralized Windows QR rendering and added automated checks for the generated high-resolution PNG, invitation parsing, socket-start rollback, and address selection.
+- Added shared protocol conformance vectors exercised by both Kotlin and C# tests for QR invitation, device discovery, peer identity, and authenticated pairing proofs.
+
 ## [3.5.4]
 
 - Removed the legacy Bluetooth transport implementation, controls, Android permissions, Windows dependency, and obsolete Bluetooth settings; existing transport preferences are normalized to Wi-Fi.

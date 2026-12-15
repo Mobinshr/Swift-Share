@@ -79,13 +79,11 @@ internal sealed class SecureWifiSession : IDisposable
                 .Concat(clientPublicKey).Concat(serverPublicKey).ToArray();
             var localRole = initiator ? "client" : "server";
             var remoteRole = initiator ? "server" : "client";
-            var localProof = Hmac(pairingSecret,
-                transcript.Concat(Encoding.ASCII.GetBytes("|" + localRole)).ToArray());
+            var localProof = CreatePairAuthenticationProof(pairingSecret, transcript, localRole);
             networkStream.Write(localProof);
             networkStream.Flush();
             var remoteProof = ReadExactly(networkStream, 32);
-            var expectedProof = Hmac(pairingSecret,
-                transcript.Concat(Encoding.ASCII.GetBytes("|" + remoteRole)).ToArray());
+            var expectedProof = CreatePairAuthenticationProof(pairingSecret, transcript, remoteRole);
             if (!CryptographicOperations.FixedTimeEquals(remoteProof, expectedProof))
                 throw new CryptographicException("The paired device could not be authenticated.");
         }
@@ -167,6 +165,22 @@ internal sealed class SecureWifiSession : IDisposable
             offset += count;
         }
         return bytes;
+    }
+
+    internal static byte[] CreatePairAuthenticationProof(
+        byte[] pairingSecret,
+        byte[] transcript,
+        string role)
+    {
+        ArgumentNullException.ThrowIfNull(pairingSecret);
+        ArgumentNullException.ThrowIfNull(transcript);
+        if (pairingSecret.Length != 32)
+            throw new CryptographicException("A paired Wi-Fi key must contain exactly 256 bits.");
+        if (role is not ("client" or "server"))
+            throw new ArgumentException("The secure-session role must be client or server.", nameof(role));
+
+        return Hmac(pairingSecret,
+            transcript.Concat(Encoding.ASCII.GetBytes("|" + role)).ToArray());
     }
 
     private static byte[] Hmac(byte[] key, byte[] data) => HMACSHA256.HashData(key, data);

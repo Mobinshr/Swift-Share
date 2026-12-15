@@ -196,8 +196,6 @@ class UpdateCleanupReceiver : BroadcastReceiver() {
 }
 
 class MainActivity : ComponentActivity() {
-    // Devices discovered in the current Bluetooth inquiry. Unpaired entries are visible but cannot send.
-    // Bonded devices not seen during the current inquiry remain selectable in this separate list.
     private val wifiPeers = mutableStateListOf<WifiPeer>()
     private var selectedWifiHost by mutableStateOf("")
     private var wifiStatus by mutableStateOf("هم‌اکنون دستگاهی جست‌وجو نشده است.")
@@ -312,10 +310,6 @@ class MainActivity : ComponentActivity() {
                         )
                     } else {
                         MainScreen(
-                            devices = nearbyDevices,
-                            pairedHistory = pairedDevices,
-                            selectedAddress = selectedAddress,
-                            status = status,
                             progress = progress,
                             sending = sendInProgress,
                             onCancelSend = { cancelSend() },
@@ -454,18 +448,8 @@ class MainActivity : ComponentActivity() {
     }
 
 
-    @SuppressLint("MissingPermission")
-
-
-    @SuppressLint("MissingPermission")
-
-
-    @SuppressLint("MissingPermission")
-
-
 
     private fun chooseWifiFile() {
-        pendingWifiSend = true
         filePicker.launch(arrayOf("*/*"))
     }
 
@@ -1197,7 +1181,6 @@ class MainActivity : ComponentActivity() {
                         } finally {
                             incomingApproval = null
                             incomingDeviceName = null
-                            incomingVerificationCode = null
                         }
                         if (!approved) {
                             wifiStatus = "درخواست دریافت Wi-Fi رد شد یا منقضی شد."
@@ -1575,6 +1558,15 @@ private fun PermissionsIntroDialog(
     )
 }
 @androidx.compose.runtime.Composable
+private fun MainScreen(
+    progress: Float,
+    sending: Boolean,
+    onCancelSend: () -> Unit,
+    history: String,
+    updateAvailable: Boolean,
+    onOpenUpdates: () -> Unit,
+    incomingDeviceName: String?,
+    onSend: () -> Unit,
     onAcceptIncoming: () -> Unit,
     onRejectIncoming: () -> Unit,
     wifiDevices: List<WifiPeer>,

@@ -106,13 +106,13 @@ public partial class MainWindow : Window
 
 
     private void MinimizeWindow_Click(object sender, RoutedEventArgs e) =>
-        WindowState = WindowState.Minimized;
+        this.WindowState = System.Windows.WindowState.Minimized;
 
     private void MaximizeWindow_Click(object sender, RoutedEventArgs e)
     {
-        WindowState = WindowState == WindowState.Maximized
-            ? WindowState.Normal
-            : WindowState.Maximized;
+        this.WindowState = this.WindowState == System.Windows.WindowState.Maximized
+            ? System.Windows.WindowState.Normal
+            : System.Windows.WindowState.Maximized;
         RefreshWindowCaptionControls();
     }
 
@@ -121,7 +121,7 @@ public partial class MainWindow : Window
     private void RefreshWindowCaptionControls()
     {
         if (WindowMaximizeButton is null) return;
-        var isMaximized = WindowState == WindowState.Maximized;
+        var isMaximized = this.WindowState == System.Windows.WindowState.Maximized;
         WindowMaximizeButton.Content = isMaximized ? "❐" : "□";
         WindowMaximizeButton.ToolTip = AppLocalization.T(
             isMaximized ? "بازگردانی" : "بزرگ‌نمایی",

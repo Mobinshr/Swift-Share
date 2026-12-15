@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Close
@@ -52,18 +51,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothServerSocket
-import android.bluetooth.BluetoothSocket
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.Uri
@@ -146,8 +139,6 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.FilterInputStream
-import java.io.FilterOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.DatagramPacket
@@ -158,17 +149,12 @@ import java.net.Socket
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
-import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 
-private val SERVICE_UUID: UUID = UUID.fromString("A2B4C6D8-E0F1-4A23-9B5C-7D8E9F001122")
 private const val MINIMUM_FREE_SPACE = 16L * 1024L * 1024L
 private const val TRANSFER_IDLE_TIMEOUT_MS = 120_000L
-private const val BLUETOOTH_CONNECT_TIMEOUT_MS = 20_000L
 
 
 private object SharePalette {
@@ -183,10 +169,6 @@ private object SharePalette {
     val Muted = Color(0xFFA8B7CC)
 }
 
-private data class PairedDevice(val device: BluetoothDevice, val name: String, val address: String) {
-    val isPaired: Boolean
-        get() = device.bondState == BluetoothDevice.BOND_BONDED
-}
 private data class PreparedTransferFile(val file: File, val name: String, val size: Long, val sha256: ByteArray)
 
 
@@ -215,12 +197,7 @@ class UpdateCleanupReceiver : BroadcastReceiver() {
 
 class MainActivity : ComponentActivity() {
     // Devices discovered in the current Bluetooth inquiry. Unpaired entries are visible but cannot send.
-    private val nearbyDevices = mutableStateListOf<PairedDevice>()
     // Bonded devices not seen during the current inquiry remain selectable in this separate list.
-    private val pairedDevices = mutableStateListOf<PairedDevice>()
-    private var bluetoothDiscoveryReceiver: BroadcastReceiver? = null
-    private var bluetoothDiscoveryReceiverRegistered = false
-    private var bluetoothDiscoveryTimeoutJob: Job? = null
     private val wifiPeers = mutableStateListOf<WifiPeer>()
     private var selectedWifiHost by mutableStateOf("")
     private var wifiStatus by mutableStateOf("هم‌اکنون دستگاهی جست‌وجو نشده است.")
@@ -229,7 +206,6 @@ class MainActivity : ComponentActivity() {
     private var groupInviteSecret: ByteArray? = null
     private var wifiReceiving by mutableStateOf(false)
     private var showQrScanner by mutableStateOf(false)
-    private var pendingWifiSend = false
     private var pendingWifiUris: List<Uri> = emptyList()
     private var preferredTransport by mutableStateOf("wifi")
     private var language by mutableStateOf("fa")
@@ -237,16 +213,13 @@ class MainActivity : ComponentActivity() {
     private var dontShowPermissionsIntro by mutableStateOf(false)
     private var appServicesStarted = false
     private var showSettings by mutableStateOf(false)
-    private var selectedAddress by mutableStateOf("")
     private var status by mutableStateOf("در حال آماده‌سازی اتصال مستقیم")
     private var progress by mutableFloatStateOf(0f)
     private var sendInProgress by mutableStateOf(false)
     private var sendJob: Job? = null
     @Volatile private var activePreparedSendFile: File? = null
-    private var receiving by mutableStateOf(false)
     private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
     private var incomingDeviceName by mutableStateOf<String?>(null)
-    private var incomingVerificationCode by mutableStateOf<String?>(null)
     private var incomingApproval: CompletableDeferred<Boolean>? = null
     private var updateStatus by mutableStateOf("نسخه فعلی: " + BuildConfig.VERSION_NAME)
     private var updateBusy by mutableStateOf(false)
@@ -256,10 +229,6 @@ class MainActivity : ComponentActivity() {
     private var showUpdateDialog by mutableStateOf(false)
     private var updateFeedback by mutableStateOf<String?>(null)
     private var downloadedApk by mutableStateOf<File?>(null)
-    private var serverSocket: BluetoothServerSocket? = null
-    private var activeReceiveSocket: BluetoothSocket? = null
-    private var activeSendSocket: BluetoothSocket? = null
-    private var receiveJob: Job? = null
     private var wifiServerSocket: ServerSocket? = null
     private var wifiDiscoverySocket: DatagramSocket? = null
     private var activeWifiSocket: Socket? = null
@@ -280,16 +249,6 @@ class MainActivity : ComponentActivity() {
     private var groupManualFallbackActive = false
     private var groupSetupJob: Job? = null
 
-    private val permissionRequest =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) refreshPairedDevices()
-            else status = "برای استفاده از بلوتوث، مجوز اتصال لازم است."
-        }
-    private val scanPermissionRequest =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) beginBluetoothDiscovery()
-            else status = "برای جست‌وجوی دستگاه‌های اطراف، مجوز اسکن بلوتوث لازم است."
-        }
     private val qrPermissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) showQrScanner = true
@@ -310,27 +269,6 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             completePermissionsIntro()
         }
-    private val filePicker =
-        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            val useWifi = pendingWifiSend
-            pendingWifiSend = false
-            if (uris.isNotEmpty()) {
-                if (useWifi) {
-                    if (selectedWifiHost.isBlank()) {
-                        pendingWifiUris = uris
-                        wifiStatus = "${uris.size} فایل در صف قرار گرفت؛ لپ‌تاپ را به هات‌اسپات گوشی وصل کن و QR ویندوز را اسکن کن. ارسال پس از جفت‌سازی خودکار آغاز می‌شود."
-                    } else {
-                        sendWifiFiles(uris)
-                    }
-                } else {
-                    sendBluetoothFiles(uris)
-                }
-            }
-        }
-
-    private val bluetoothAdapter: BluetoothAdapter?
-        @SuppressLint("MissingPermission")
-        get() = getSystemService(BluetoothManager::class.java)?.adapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -360,7 +298,6 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = SharePalette.Background) {
                     if (showSettings) {
                         SettingsScreen(
-                            preferredTransport = preferredTransport,
                             language = language,
                             version = BuildConfig.VERSION_NAME,
                             updateStatus = updateStatus,
@@ -368,7 +305,6 @@ class MainActivity : ComponentActivity() {
                             retryAvailable = updateRetryAvailable,
                             updateProgress = updateProgress,
                             hasDownloadedUpdate = downloadedApk?.exists() == true,
-                            onPreferredChange = { savePreferredTransport(it) },
                             onLanguageChange = { saveLanguage(it) },
                             onBack = { showSettings = false },
                             onCheckUpdates = { checkForUpdates(showFeedback = true) },
@@ -383,7 +319,6 @@ class MainActivity : ComponentActivity() {
                             progress = progress,
                             sending = sendInProgress,
                             onCancelSend = { cancelSend() },
-                            receiving = receiving,
                             history = history,
                             updateAvailable = availableUpdate != null,
                             onOpenUpdates = {
@@ -391,7 +326,6 @@ class MainActivity : ComponentActivity() {
                                 else checkForUpdates(showFeedback = true)
                             },
                             incomingDeviceName = incomingDeviceName,
-                            incomingVerificationCode = incomingVerificationCode,
                             wifiDevices = wifiPeers,
                             selectedWifiHost = selectedWifiHost,
                             wifiStatus = wifiStatus,
@@ -403,18 +337,8 @@ class MainActivity : ComponentActivity() {
                             onCopyHotspotPassword = { copyHotspotPassword() },
                             onRetryHotspot = { openHotspotLocationSettings() },
                             onManualHotspotSetup = { openManualHotspotSettings() },
-                            preferredTransport = preferredTransport,
-                            onPreferredChange = { savePreferredTransport(it) },
-                            onRefresh = { refreshPairedDevices() },
-                            onSelect = { selectedAddress = it },
-                            onSend = {
-                                if (preferredTransport == "wifi") chooseWifiFile() else chooseFile()
-                            },
-                            onReceive = {
-                                if (preferredTransport != "wifi") toggleReceiving()
-                            },
+                            onSend = { chooseWifiFile() },
                             onSelectWifi = { selectWifiPeer(it) },
-                            onScanWifiQr = { requestWifiQrScan() },
                             onOpenSettings = { showSettings = true },
                             onCreateGroup = { createWifiGroup() },
                             onJoinGroup = { prepareToJoinGroup() },
@@ -529,197 +453,16 @@ class MainActivity : ComponentActivity() {
         discoverWifiPeers()
     }
 
-    private fun withBluetoothPermission(action: () -> Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-        ) {
-            permissionRequest.launch(Manifest.permission.BLUETOOTH_CONNECT)
-        } else action()
-    }
 
     @SuppressLint("MissingPermission")
-    private fun refreshPairedDevices() {
-        DiagnosticLogger.verbose("Bluetooth", "Refreshing paired device list.")
-        withBluetoothPermission {
-            val adapter = bluetoothAdapter
-            if (adapter == null) {
-                status = "این دستگاه از بلوتوث پشتیبانی نمی‌کند."
-                return@withBluetoothPermission
-            }
-            if (!adapter.isEnabled) {
-                stopBluetoothDiscovery()
-                nearbyDevices.clear()
-                pairedDevices.clear()
-                selectedAddress = ""
-                status = "بلوتوث خاموش است؛ آن را از تنظیمات روشن کنید."
-                return@withBluetoothPermission
-            }
-            lifecycleScope.launch {
-                val found = withContext(Dispatchers.IO) {
-                    adapter.bondedDevices.map { device ->
-                        PairedDevice(
-                            device,
-                            device.name?.takeIf { it.isNotBlank() } ?: "دستگاه بدون نام",
-                            device.address
-                        )
-                    }.sortedBy { it.name.lowercase() }
-                }
-                pairedDevices.clear()
-                pairedDevices.addAll(found)
-                if (found.none { it.address == selectedAddress })
-                    selectedAddress = found.firstOrNull()?.address.orEmpty()
-                status = if (found.isEmpty())
-                    "دستگاه جفت‌شده‌ای پیدا نشد؛ دستگاه‌ها را پس از Pair در فهرست انتخاب کنید."
-                else "بلوتوث آماده است · " + found.size + " دستگاه جفت‌شده"
-                startBluetoothDiscovery()
-            }
-        }
-    }
 
-    private fun startBluetoothDiscovery() {
-        withBluetoothPermission {
-            val adapter = bluetoothAdapter
-            if (adapter == null || !adapter.isEnabled) {
-                status = "ابتدا بلوتوث را از تنظیمات روشن کنید."
-                return@withBluetoothPermission
-            }
-
-            val scanPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Manifest.permission.BLUETOOTH_SCAN
-            } else {
-                Manifest.permission.ACCESS_FINE_LOCATION
-            }
-            if (checkSelfPermission(scanPermission) != PackageManager.PERMISSION_GRANTED) {
-                scanPermissionRequest.launch(scanPermission)
-                return@withBluetoothPermission
-            }
-
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R &&
-                getSystemService(LocationManager::class.java)?.isLocationEnabled != true
-            ) {
-                status = "برای اسکن بلوتوث در Android 10 و 11، سرویس مکان‌یابی گوشی را نیز روشن کنید."
-                return@withBluetoothPermission
-            }
-
-            beginBluetoothDiscovery()
-        }
-    }
 
     @SuppressLint("MissingPermission")
-    private fun beginBluetoothDiscovery() {
-        val adapter = bluetoothAdapter ?: return
-        if (!adapter.isEnabled) {
-            status = "ابتدا بلوتوث را از تنظیمات روشن کنید."
-            return
-        }
 
-        stopBluetoothDiscovery()
-        nearbyDevices.clear()
-        status = "در حال جست‌وجوی دستگاه‌های بلوتوث حاضر در اطراف…"
-
-        val filter = IntentFilter().apply {
-            addAction(BluetoothDevice.ACTION_FOUND)
-            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
-        }
-        val receiver = object : BroadcastReceiver() {
-            @SuppressLint("MissingPermission")
-            override fun onReceive(context: Context?, intent: Intent?) {
-                val receivedIntent = intent ?: return
-                when (receivedIntent.action) {
-                    BluetoothDevice.ACTION_FOUND -> {
-                        val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            receivedIntent.getParcelableExtra(
-                                BluetoothDevice.EXTRA_DEVICE,
-                                BluetoothDevice::class.java
-                            )
-                        } else {
-                            @Suppress("DEPRECATION")
-                            receivedIntent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) as? BluetoothDevice
-                        } ?: return
-
-                        val found = PairedDevice(
-                            device,
-                            device.name?.takeIf { it.isNotBlank() } ?: "دستگاه بدون نام",
-                            device.address
-                        )
-                        nearbyDevices.removeAll { it.address == found.address }
-                        nearbyDevices.add(found)
-                        if (found.isPaired) {
-                            pairedDevices.removeAll { it.address == found.address }
-                            if (selectedAddress.isBlank()) selectedAddress = found.address
-                        }
-                    }
-                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> finishBluetoothDiscovery()
-                }
-            }
-        }
-
-        bluetoothDiscoveryReceiver = receiver
-        ContextCompat.registerReceiver(
-            this,
-            receiver,
-            filter,
-            ContextCompat.RECEIVER_EXPORTED
-        )
-        bluetoothDiscoveryReceiverRegistered = true
-
-        if (!adapter.startDiscovery()) {
-            finishBluetoothDiscovery()
-            status = "شروع اسکن بلوتوث ناموفق بود؛ مجوزها و وضعیت آداپتور را بررسی کنید."
-            return
-        }
-
-        bluetoothDiscoveryTimeoutJob = lifecycleScope.launch {
-            delay(15_000L)
-            if (adapter.isDiscovering) adapter.cancelDiscovery()
-            finishBluetoothDiscovery()
-        }
-    }
-
-    private fun finishBluetoothDiscovery() {
-        bluetoothDiscoveryTimeoutJob?.cancel()
-        bluetoothDiscoveryTimeoutJob = null
-        unregisterBluetoothDiscoveryReceiver()
-        val nearbyCount = nearbyDevices.size
-        status = when {
-            nearbyCount > 0 ->
-                "جست‌وجو تمام شد · " + nearbyCount + " دستگاه نزدیک پیدا شد؛ برای ارسال، دستگاه باید Pair شده باشد."
-            pairedDevices.isNotEmpty() ->
-                "دستگاه نزدیک تازه‌ای پیدا نشد؛ دستگاه‌های Pair‌شده در فهرست جداگانه هستند."
-            else -> "دستگاه بلوتوثی پیدا نشد؛ بلوتوث و حالت قابل‌شناسایی دستگاه مقصد را روشن کنید."
-        }
-    }
 
     @SuppressLint("MissingPermission")
-    private fun stopBluetoothDiscovery() {
-        bluetoothDiscoveryTimeoutJob?.cancel()
-        bluetoothDiscoveryTimeoutJob = null
-        unregisterBluetoothDiscoveryReceiver()
-        try {
-            val canScan = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
-            val adapter = bluetoothAdapter
-            if (canScan && adapter?.isDiscovering == true) adapter.cancelDiscovery()
-        } catch (_: Exception) { }
-    }
 
-    private fun unregisterBluetoothDiscoveryReceiver() {
-        val receiver = bluetoothDiscoveryReceiver
-        if (receiver != null && bluetoothDiscoveryReceiverRegistered) {
-            try { unregisterReceiver(receiver) } catch (_: Exception) { }
-        }
-        bluetoothDiscoveryReceiver = null
-        bluetoothDiscoveryReceiverRegistered = false
-    }
 
-    private fun chooseFile() {
-        if (selectedAddress.isBlank()) {
-            status = "ابتدا یک دستگاه جفت‌شده را انتخاب کنید."
-            return
-        }
-        pendingWifiSend = false
-        filePicker.launch(arrayOf("*/*"))
-    }
 
     private fun chooseWifiFile() {
         pendingWifiSend = true
@@ -949,18 +692,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun savePreferredTransport(value: String) {
-        preferredTransport = if (value == "bluetooth") "bluetooth" else "wifi"
-        getSharedPreferences("swift_share_settings", MODE_PRIVATE)
-            .edit().putString("preferred_transport", preferredTransport).apply()
-        if (preferredTransport == "wifi") {
-            startWifiReceiving()
-            startWifiHotspot()
-            discoverWifiPeers()
-        } else {
-            stopWifiReceiving()
-        }
-    }
 
     private fun isWifiLocationModeEnabled(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return true
@@ -1322,30 +1053,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun confirmWifiPeer(targetName: String, code: String): Boolean =
-        withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { continuation ->
-                val dialog = android.app.AlertDialog.Builder(this@MainActivity)
-                    .setTitle("تأیید اتصال امن")
-                    .setMessage(
-                        "برای ارسال به " + targetName + "، کد زیر را با کدی که روی دستگاه دریافت‌کننده نمایش داده شده مقایسه کنید. فقط در صورت یکسان بودن دقیق کد ادامه دهید.\n\nکد امنیتی: " + code
-                    )
-                    .setPositiveButton("کد یکسان است؛ ادامه بده") { _, _ ->
-                        if (continuation.isActive) continuation.resume(true)
-                    }
-                    .setNegativeButton("لغو ارسال") { _, _ ->
-                        if (continuation.isActive) continuation.resume(false)
-                    }
-                    .setOnCancelListener {
-                        if (continuation.isActive) continuation.resume(false)
-                    }
-                    .create()
-                continuation.invokeOnCancellation {
-                    runOnUiThread { dialog.dismiss() }
-                }
-                dialog.show()
-            }
-        }
 
     private fun cancelSend() {
         val job = sendJob ?: return
@@ -1483,8 +1190,7 @@ class MainActivity : ComponentActivity() {
                             throw SecurityException("درخواست انتقال از دستگاه عضو گروه معتبر نیست.")
                         }
                         incomingDeviceName = identity.name
-                        incomingVerificationCode = null
-                        val approval = CompletableDeferred<Boolean>()
+                                    val approval = CompletableDeferred<Boolean>()
                         incomingApproval = approval
                         val approved = try {
                             withTimeoutOrNull(60_000L) { approval.await() } ?: false
@@ -1558,112 +1264,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun sendBluetoothFiles(uris: List<Uri>) {
-        DiagnosticLogger.info("Bluetooth", "Outgoing transfer queue started. FileCount=${uris.size}")
-        if (sendInProgress || uris.isEmpty()) return
-        val target = pairedDevices.firstOrNull { it.address == selectedAddress } ?: return
-        sendJob = lifecycleScope.launch {
-            sendInProgress = true
-            var completed = 0
-            try {
-                for ((index, uri) in uris.withIndex()) {
-                    currentCoroutineContext().ensureActive()
-                    status = "در حال ارسال فایل ${index + 1} از ${uris.size} به ${target.name}…"
-                    if (!sendBluetoothFileOnce(uri, target, index + 1, uris.size)) return@launch
-                    completed++
-                }
-                if (completed > 1) {
-                    status = "${completed} فایل از طریق Bluetooth ارسال و در مقصد تأیید شد."
-                    history = "ارسال به ${target.name}: ${completed} فایل"
-                    DiagnosticLogger.info("Bluetooth", "Outgoing transfer queue completed. FileCount=$completed")
-                }
-            } catch (cancelled: CancellationException) {
-                status = "ارسال لغو شد؛ ممکن است فایل جاری درست پیش از لغو در مقصد کامل شده باشد."
-                throw cancelled
-            } finally {
-                activePreparedSendFile?.delete()
-                activePreparedSendFile = null
-                sendInProgress = false
-                sendJob = null
-            }
-        }
-    }
 
     @SuppressLint("MissingPermission")
-    private suspend fun sendBluetoothFileOnce(
-        uri: Uri,
-        target: PairedDevice,
-        queueIndex: Int,
-        queueSize: Int
-    ): Boolean {
-        progress = 0f
-        status = "آماده‌سازی فایل ${queueIndex} از ${queueSize} برای ارسال امن…"
-        var prepared: PreparedTransferFile? = null
-        var socket: BluetoothSocket? = null
-        try {
-            val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
-            prepared = preparedFile
-            status = "در حال اتصال امن به ${target.name}…"
-            val connectedSocket = target.device.createRfcommSocketToServiceRecord(SERVICE_UUID)
-            socket = connectedSocket
-            activeSendSocket = connectedSocket
-            connectBluetoothWithTimeout(connectedSocket)
-            withBluetoothIdleTimeout(connectedSocket) { trackedInput, trackedOutput ->
-                withContext(Dispatchers.IO) {
-                    val output = DataOutputStream(BufferedOutputStream(trackedOutput))
-                    TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
-
-                    val secondDigest = MessageDigest.getInstance("SHA-256")
-                    FileInputStream(preparedFile.file).use { input ->
-                        val buffer = ByteArray(64 * 1024)
-                        var sent = 0L
-                        val progressLimiter = ProgressUpdateLimiter()
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                            secondDigest.update(buffer, 0, count)
-                            sent += count
-                            val value = if (preparedFile.size == 0L) 1f
-                                else (sent.toDouble() / preparedFile.size).toFloat().coerceIn(0f, 1f)
-                            if (progressLimiter.shouldUpdate(
-                                    SystemClock.elapsedRealtime(),
-                                    force = sent == preparedFile.size
-                                )
-                            ) {
-                                withContext(Dispatchers.Main) { progress = value }
-                            }
-                        }
-                        check(sent == preparedFile.size) { "اندازه فایل در زمان ارسال تغییر کرد." }
-                    }
-                    check(MessageDigest.isEqual(preparedFile.sha256, secondDigest.digest())) {
-                        "فایل موقت هنگام ارسال تغییر کرده است."
-                    }
-                    output.flush()
-                    val acknowledgement = DataInputStream(BufferedInputStream(trackedInput)).readUnsignedByte()
-                    check(acknowledgement == TransferProtocol.ACK_OK) {
-                        "دستگاه مقصد صحت فایل را تأیید نکرد."
-                    }
-                }
-            }
-            progress = 1f
-            status = "فایل ${queueIndex} از ${queueSize} ارسال شد و صحت آن در مقصد تأیید شد."
-            history = "ارسال ${preparedFile.name} به ${target.name}"
-            return true
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            currentCoroutineContext().ensureActive()
-            status = "ارسال فایل ${queueIndex} ناموفق بود: ${error.message ?: "خطای بلوتوث"}"
-            return false
-        } finally {
-            try { socket?.close() } catch (_: Exception) { }
-            if (activeSendSocket === socket) activeSendSocket = null
-            prepared?.file?.delete()
-            if (activePreparedSendFile === prepared?.file) activePreparedSendFile = null
-        }
-    }
 
     private suspend fun prepareTransferFile(uri: Uri): PreparedTransferFile {
         val coroutineContext = currentCoroutineContext()
@@ -1716,151 +1318,10 @@ class MainActivity : ComponentActivity() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun toggleReceiving() {
-        if (receiving) stopReceiving() else withBluetoothPermission { startReceiving() }
-    }
 
     @SuppressLint("MissingPermission")
-    private fun startReceiving() {
-        DiagnosticLogger.info("Bluetooth", "Starting Bluetooth receive listener.")
-        val adapter = bluetoothAdapter
-        if (adapter == null || !adapter.isEnabled) {
-            status = "ابتدا بلوتوث را از تنظیمات روشن کنید."
-            return
-        }
-        receiving = true
-        progress = 0f
-        status = "در انتظار اتصال دستگاه جفت‌شده…"
-        receiveJob = lifecycleScope.launch {
-            var server: BluetoothServerSocket? = null
-            try {
-                val listeningServer = withContext(Dispatchers.IO) {
-                    adapter.listenUsingRfcommWithServiceRecord("Swift Share", SERVICE_UUID)
-                }
-                server = listeningServer
-                serverSocket = listeningServer
-                while (isActive) {
-                    val socket = withContext(Dispatchers.IO) { listeningServer.accept() }
-                    activeReceiveSocket = socket
-                    try {
-                        val remote = socket.remoteDevice
-                        if (remote.bondState != BluetoothDevice.BOND_BONDED) {
-                            status = "اتصال دستگاه جفت‌نشده رد شد."
-                            continue
-                        }
 
-                        if (incomingApproval != null) {
-                            status = "یک درخواست دیگر در حال بررسی است؛ اتصال جدید رد شد."
-                            continue
-                        }
-                        incomingDeviceName = remote.name?.takeIf { it.isNotBlank() } ?: "دستگاه جفت‌شده"
-                        val approval = CompletableDeferred<Boolean>()
-                        incomingApproval = approval
-                        val approved = try {
-                            withTimeoutOrNull(60_000L) { approval.await() } ?: false
-                        } finally {
-                            incomingApproval = null
-                            incomingDeviceName = null
-                        }
 
-                        if (!approved) {
-                            status = "درخواست دریافت رد شد."
-                            continue
-                        }
-                        status = "در حال دریافت و بررسی صحت فایل…"
-                        withBluetoothIdleTimeout(socket) { input, output ->
-                            withContext(Dispatchers.IO) { receiveOneFile(input, output) }
-                        }
-                    } finally {
-                        activeReceiveSocket = null
-                        try { socket.close() } catch (_: Exception) { }
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                DiagnosticLogger.error("Bluetooth", "Bluetooth receive session failed.", error)
-                if (receiving) status = "دریافت متوقف شد: " + (error.message ?: "خطای بلوتوث")
-            } finally {
-                try { server?.close() } catch (_: Exception) { }
-                serverSocket = null
-                activeReceiveSocket = null
-                incomingApproval = null
-                incomingDeviceName = null
-                receiving = false
-            }
-        }
-    }
-
-    private suspend fun connectBluetoothWithTimeout(socket: BluetoothSocket) {
-        val timedOut = AtomicBoolean(false)
-        val watchdog = lifecycleScope.launch(Dispatchers.IO) {
-            delay(BLUETOOTH_CONNECT_TIMEOUT_MS)
-            if (!socket.isConnected) {
-                timedOut.set(true)
-                try { socket.close() } catch (_: Exception) { }
-            }
-        }
-        try {
-            withContext(Dispatchers.IO) { socket.connect() }
-        } finally {
-            watchdog.cancel()
-        }
-        if (timedOut.get()) throw SocketTimeoutException("اتصال بلوتوث در ۲۰ ثانیه برقرار نشد.")
-    }
-
-    private suspend fun <T> withBluetoothIdleTimeout(
-        socket: BluetoothSocket,
-        operation: suspend (InputStream, OutputStream) -> T
-    ): T = coroutineScope {
-        val lastActivity = AtomicLong(SystemClock.elapsedRealtime())
-        fun touch() { lastActivity.set(SystemClock.elapsedRealtime()) }
-
-        val input = object : FilterInputStream(socket.inputStream) {
-            override fun read(): Int {
-                val value = super.read()
-                if (value >= 0) touch()
-                return value
-            }
-
-            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-                val count = super.read(buffer, offset, length)
-                if (count > 0) touch()
-                return count
-            }
-        }
-        val output = object : FilterOutputStream(socket.outputStream) {
-            override fun write(value: Int) {
-                out.write(value)
-                touch()
-            }
-
-            override fun write(buffer: ByteArray, offset: Int, length: Int) {
-                out.write(buffer, offset, length)
-                if (length > 0) touch()
-            }
-
-            override fun flush() {
-                out.flush()
-                touch()
-            }
-        }
-
-        val watchdog = launch(Dispatchers.IO) {
-            while (isActive) {
-                delay(1_000L)
-                if (SystemClock.elapsedRealtime() - lastActivity.get() >= TRANSFER_IDLE_TIMEOUT_MS) {
-                    try { socket.close() } catch (_: Exception) { }
-                    break
-                }
-            }
-        }
-        try {
-            operation(input, output)
-        } finally {
-            watchdog.cancel()
-        }
-    }
 
     private suspend fun receiveOneFile(inputStream: InputStream, outputStream: OutputStream) {
         val input = DataInputStream(BufferedInputStream(inputStream))
@@ -1929,18 +1390,6 @@ class MainActivity : ComponentActivity() {
         incomingApproval?.complete(accept)
     }
 
-    private fun stopReceiving() {
-        receiving = false
-        incomingApproval?.complete(false)
-        try { activeReceiveSocket?.close() } catch (_: Exception) { }
-        activeReceiveSocket = null
-        try { serverSocket?.close() } catch (_: Exception) { }
-        serverSocket = null
-        receiveJob?.cancel()
-        receiveJob = null
-        incomingDeviceName = null
-        status = "دریافت متوقف شد."
-    }
 
     private fun checkForUpdates(showFeedback: Boolean) {
         if (updateBusy) return
@@ -2086,8 +1535,6 @@ class MainActivity : ComponentActivity() {
         try { activeSendSocket?.close() } catch (_: Exception) { }
         activePreparedSendFile?.delete()
         activePreparedSendFile = null
-        stopBluetoothDiscovery()
-        stopReceiving()
         stopWifiReceiving()
         super.onDestroy()
     }
@@ -2128,24 +1575,6 @@ private fun PermissionsIntroDialog(
     )
 }
 @androidx.compose.runtime.Composable
-private fun MainScreen(
-    devices: List<PairedDevice>,
-    pairedHistory: List<PairedDevice>,
-    selectedAddress: String,
-    status: String,
-    progress: Float,
-    sending: Boolean,
-    onCancelSend: () -> Unit,
-    receiving: Boolean,
-    history: String,
-    updateAvailable: Boolean,
-    onOpenUpdates: () -> Unit,
-    incomingDeviceName: String?,
-    incomingVerificationCode: String?,
-    onRefresh: () -> Unit,
-    onSelect: (String) -> Unit,
-    onSend: () -> Unit,
-    onReceive: () -> Unit,
     onAcceptIncoming: () -> Unit,
     onRejectIncoming: () -> Unit,
     wifiDevices: List<WifiPeer>,
@@ -2159,10 +1588,7 @@ private fun MainScreen(
     onCopyHotspotPassword: () -> Unit,
     onRetryHotspot: () -> Unit,
     onManualHotspotSetup: () -> Unit,
-    preferredTransport: String,
-    onPreferredChange: (String) -> Unit,
     onSelectWifi: (String) -> Unit,
-    onScanWifiQr: () -> Unit,
     onOpenSettings: () -> Unit,
     onCreateGroup: () -> Unit,
     onJoinGroup: () -> Unit,
@@ -2293,7 +1719,7 @@ private fun MainScreen(
                         onClick = onSend
                     )
                     if (sending || progress > 0f) {
-                        ConnectionCard(true, wifiReceiving, wifiStatus, progress, sending, onCancelSend)
+                        ConnectionCard(wifiReceiving, wifiStatus, progress, sending, onCancelSend)
                     }
                     Text(wifiStatus, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
                 }
@@ -2378,21 +1804,7 @@ private fun MainScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(incomingDeviceName)
-                    if (incomingVerificationCode != null) {
-                        Text(
-                            "کد امنیتی: " + incomingVerificationCode,
-                            color = SharePalette.Primary,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            "کد باید با دستگاه فرستنده یکسان باشد.",
-                            color = SharePalette.Muted,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    } else {
-                        Text("درخواست ارسال فایل دارد.", color = SharePalette.Muted)
-                    }
+                    Text("درخواست ارسال فایل دارد.", color = SharePalette.Muted)
                 }
             },
             confirmButton = {
@@ -2543,20 +1955,19 @@ private fun HotspotInfoCard(
 
 @androidx.compose.runtime.Composable
 private fun ConnectionCard(
-    wifiMode: Boolean,
     receiving: Boolean,
     status: String,
     progress: Float,
     sending: Boolean,
     onCancelSend: () -> Unit
 ) {
-    val accent = if (wifiMode) SharePalette.Primary else SharePalette.Mint
+    val accent = SharePalette.Primary
     val animatedProgress by animateFloatAsState(targetValue = progress.coerceIn(0f, 1f), animationSpec = tween(220, easing = FastOutSlowInEasing), label = "transfer-progress")
     Card(
         modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(260, easing = FastOutSlowInEasing)),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (wifiMode) Color(0xFF173450) else Color(0xFF173A3D)
+            containerColor = Color(0xFF173450)
         )
     ) {
         Column(
@@ -2569,7 +1980,7 @@ private fun ConnectionCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        if (sending) "در حال ارسال" else if (receiving && !wifiMode) "دریافت فعال" else if (receiving) "اتصال فعال" else "آماده برای انتقال",
+                        if (sending) "در حال ارسال" else if (receiving) "اتصال فعال" else "آماده برای انتقال",
                         color = SharePalette.Text,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
@@ -2589,7 +2000,7 @@ private fun ConnectionCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            if (wifiMode) Icons.Rounded.Wifi else Icons.Rounded.Bluetooth,
+                            Icons.Rounded.Wifi,
                             contentDescription = null,
                             tint = accent,
                             modifier = Modifier.size(26.dp)
@@ -2601,7 +2012,7 @@ private fun ConnectionCard(
                 Box(Modifier.size(8.dp).background(accent, CircleShape))
                 Spacer(Modifier.size(7.dp))
                 Text(
-                    if (sending) "ارسال فعال" else if (receiving && wifiMode) "اتصال فعال" else if (receiving) "دریافت روشن" else "آماده",
+                    if (sending) "ارسال فعال" else if (receiving) "اتصال فعال" else "آماده",
                     color = Color(0xFFD4E0EF),
                     style = MaterialTheme.typography.labelMedium
                 )
@@ -2636,68 +2047,7 @@ private fun ConnectionCard(
     }
 }
 
-@androidx.compose.runtime.Composable
-private fun TransportTabs(selected: String, onSelected: (String) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .background(SharePalette.Surface, RoundedCornerShape(18.dp))
-            .padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        TransportTab(
-            modifier = Modifier.weight(1f),
-            title = "Wi-Fi",
-            icon = Icons.Rounded.Wifi,
-            selected = selected == "wifi",
-            accent = SharePalette.Primary,
-            onClick = { onSelected("wifi") }
-        )
-        TransportTab(
-            modifier = Modifier.weight(1f),
-            title = "Bluetooth",
-            icon = Icons.Rounded.Bluetooth,
-            selected = selected == "bluetooth",
-            accent = SharePalette.Mint,
-            onClick = { onSelected("bluetooth") }
-        )
-    }
-}
 
-@androidx.compose.runtime.Composable
-private fun TransportTab(
-    modifier: Modifier,
-    title: String,
-    icon: ImageVector,
-    selected: Boolean,
-    accent: Color,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) accent.copy(alpha = 0.15f) else Color.Transparent,
-        border = if (selected) BorderStroke(1.dp, accent.copy(alpha = 0.45f)) else null
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = if (selected) accent else SharePalette.Muted,
-                modifier = Modifier.size(19.dp)
-            )
-            Spacer(Modifier.size(7.dp))
-            Text(
-                title,
-                color = if (selected) SharePalette.Text else SharePalette.Muted,
-                style = MaterialTheme.typography.labelLarge
-            )
-        }
-    }
-}
 
 @androidx.compose.runtime.Composable
 private fun ActionButton(
@@ -2971,7 +2321,6 @@ private fun UpdatePromptDialog(
 
 @androidx.compose.runtime.Composable
 private fun SettingsScreen(
-    preferredTransport: String,
     language: String,
     version: String,
     updateStatus: String,
@@ -2979,7 +2328,6 @@ private fun SettingsScreen(
     retryAvailable: Boolean,
     updateProgress: Float,
     hasDownloadedUpdate: Boolean,
-    onPreferredChange: (String) -> Unit,
     onLanguageChange: (String) -> Unit,
     onBack: () -> Unit,
     onCheckUpdates: () -> Unit,

@@ -546,7 +546,7 @@ jobs:
             fi
 
             if jq -e --arg name "$branch" --arg sha "$sha" --arg repo "$repository" \
-              'any(.[]; .merged_at != null and .head.ref == $name and .head.sha == $sha and .head.repo.full_name == $repo)' \
+              'any(.[]; .merged_at != null and .head.sha == $sha and .head.repo.full_name == $repo)' \
               <<< "$merged_prs" >/dev/null; then
               echo "Deleting merged branch: $branch"
               gh api --method DELETE "repos/$repository/git/refs/heads/$branch"

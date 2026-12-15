@@ -689,14 +689,14 @@ public partial class MainWindow : Window
             var sockets = WifiServiceSockets.Start(
                 WifiTransport.TcpPort,
                 WifiTransport.DiscoveryPort);
-            _wifiListener = sockets.Listener;
-            _wifiDiscoveryServer = sockets.Discovery;
+            var listener = sockets.Listener;
+            var discoveryServer = sockets.Discovery;
+            _wifiListener = listener;
+            _wifiDiscoveryServer = discoveryServer;
             _wifiCancellation = new CancellationTokenSource();
             _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
 
             var token = _wifiCancellation.Token;
-            var listener = _wifiListener;
-            var discoveryServer = _wifiDiscoveryServer;
             _wifiDiscoveryTask = WifiTransport.RespondToDiscoveryAsync(
                 discoveryServer, Environment.MachineName, _preferences.WifiDeviceId, token);
 

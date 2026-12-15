@@ -349,7 +349,6 @@ internal sealed class SecureWifiSession : IDisposable
             ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            Span<byte> length = stackalloc byte[4];
             while (!buffer.IsEmpty)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -384,6 +383,7 @@ internal sealed class SecureWifiSession : IDisposable
         public override void Write(ReadOnlySpan<byte> buffer)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            Span<byte> length = stackalloc byte[4];
             while (!buffer.IsEmpty)
             {
                 if (_writeSequence == ulong.MaxValue)

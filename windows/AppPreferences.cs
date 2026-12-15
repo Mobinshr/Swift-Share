@@ -30,8 +30,8 @@ internal sealed class AppPreferences
             if (!File.Exists(FilePath)) return new AppPreferences();
             var value = JsonSerializer.Deserialize<AppPreferences>(File.ReadAllText(FilePath))
                         ?? new AppPreferences();
-            if (value.PreferredTransport is not ("wifi" or "bluetooth"))
-                value.PreferredTransport = "wifi";
+            // Bluetooth transport was removed; migrate all prior settings to Wi-Fi.
+            value.PreferredTransport = "wifi";
             value.Language = value.Language == "en" ? "en" : "fa";
             value.DiagnosticsLevel = value.DiagnosticsLevel?.Trim().ToUpperInvariant() is "VERBOSE" or "INFO" or "WARNING" or "ERROR"
                 ? value.DiagnosticsLevel.Trim().ToUpperInvariant()

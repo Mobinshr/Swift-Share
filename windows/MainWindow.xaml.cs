@@ -116,7 +116,11 @@ public partial class MainWindow : Window
         // Never show a valid-looking QR invitation unless both receive and
         // discovery sockets are bound and running.
         if (!await EnsureWifiServicesStartedAsync())
+        {
+            GroupConnectionStatus.Text = WifiStatusText.Text;
+            GroupQrPanel.Visibility = Visibility.Collapsed;
             return;
+        }
 
         try
         {

@@ -609,7 +609,8 @@ public partial class MainWindow : Window
                     candidates.Add(new WifiNetworkAddressCandidate(
                         candidate,
                         hasGatewayOnSubnet,
-                        network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211));
+                        network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211,
+                        network.Id));
                 }
             }
             catch (NetworkInformationException)

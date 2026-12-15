@@ -2,6 +2,11 @@
 
 Release notes are maintained per version. The release workflow reads the section matching the exact value in the root `VERSION` file. Add a new `## [x.y.z]` section before preparing each release.
 
+## [3.5.6]
+
+- Accelerated Windows installer downloads with up to four parallel HTTP byte ranges when supported by the download host, while retaining sequential fallback and SHA-256 verification.
+
+
 ## [3.5.5]
 
 - Prevented a false "Group ready" state when either the Windows TCP transfer listener or UDP discovery socket cannot start; both sockets now start atomically and partial startup is cleaned up.

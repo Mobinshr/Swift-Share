@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.8]
+
+- Restored visible Windows caption controls for minimize, maximize/restore, and close, with standard resize and drag behavior.
+- Reworked the Windows group invitation layout so the QR stays fully visible on laptop displays; increased QR resolution and added a display-size decode regression test.
+- Added dedicated C/C++ and Python source-file filters to the Windows send picker while keeping the all-files option.
+
 ## [3.5.7]
 
 - Removed the Windows encrypted-record writer's stack allocation analyzer warning without changing the wire format.

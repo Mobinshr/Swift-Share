@@ -668,6 +668,10 @@ public partial class MainWindow : Window
     {
         if (AreWifiServicesReady) return true;
 
+        // Clean up any partial state left by an interrupted/failed startup
+        // before binding the fixed application ports again.
+        StopWifiReceiving();
+
         try
         {
             AppDiagnostics.Info("Wi-Fi", "Starting direct Wi-Fi receive and discovery services.");

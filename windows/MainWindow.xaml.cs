@@ -50,6 +50,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        StateChanged += (_, _) => RefreshWindowCaptionControls();
+        RefreshWindowCaptionControls();
         _preferences.PreferredTransport = "wifi";
         _preferences.Save();
         NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
@@ -103,6 +105,29 @@ public partial class MainWindow : Window
     }
 
 
+    private void MinimizeWindow_Click(object sender, RoutedEventArgs e) =>
+        this.WindowState = System.Windows.WindowState.Minimized;
+
+    private void MaximizeWindow_Click(object sender, RoutedEventArgs e)
+    {
+        this.WindowState = this.WindowState == System.Windows.WindowState.Maximized
+            ? System.Windows.WindowState.Normal
+            : System.Windows.WindowState.Maximized;
+        RefreshWindowCaptionControls();
+    }
+
+    private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void RefreshWindowCaptionControls()
+    {
+        if (WindowMaximizeButton is null) return;
+        var isMaximized = this.WindowState == System.Windows.WindowState.Maximized;
+        WindowMaximizeButton.Content = isMaximized ? "❐" : "□";
+        WindowMaximizeButton.ToolTip = AppLocalization.T(
+            isMaximized ? "بازگردانی" : "بزرگ‌نمایی",
+            isMaximized ? "Restore" : "Maximize");
+    }
+
     private async void CreateGroup_Click(object sender, RoutedEventArgs e)
     {
         _showGroupInvitation = true;
@@ -119,12 +144,16 @@ public partial class MainWindow : Window
         {
             GroupConnectionStatus.Text = WifiStatusText.Text;
             GroupQrPanel.Visibility = Visibility.Collapsed;
+            GroupActionsPanel.Visibility = Visibility.Visible;
+            TransferStatusCard.Visibility = Visibility.Visible;
             return;
         }
 
         try
         {
             ShowWifiConnectionQr();
+            GroupActionsPanel.Visibility = Visibility.Collapsed;
+            TransferStatusCard.Visibility = Visibility.Collapsed;
             GroupConnectionStatus.Text = AppLocalization.T(
                 "گروه آماده است؛ کد را با برنامهٔ Swift Share روی گوشیِ میزبان هات‌اسپات اسکن کنید.",
                 "Group ready. Scan this code in Swift Share on the phone hosting the hotspot.");
@@ -133,6 +162,8 @@ public partial class MainWindow : Window
         {
             AppDiagnostics.Error("Group", "Could not create the group invitation.", error);
             GroupQrPanel.Visibility = Visibility.Collapsed;
+            GroupActionsPanel.Visibility = Visibility.Visible;
+            TransferStatusCard.Visibility = Visibility.Visible;
             GroupConnectionStatus.Text = AppLocalization.T(
                 "هات‌اسپات گوشی را روشن کنید و لپ‌تاپ را به آن وصل کنید؛ پس از اتصال، کد QR نمایش داده می‌شود.",
                 "Turn on your phone's hotspot and connect this PC to it; the QR code will appear once the connection is ready.");
@@ -402,12 +433,25 @@ public partial class MainWindow : Window
             ?? _wifiDevices.FirstOrDefault();
         GroupDevicesList.SelectedItem = selectedPeer;
 
+        var invitationIsVisible = _showGroupInvitation &&
+            GroupQrPanel.Visibility == Visibility.Visible;
         GroupSendButton.Visibility = trusted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         GroupDevicesPanel.Visibility = trusted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        GroupActionsPanel.Visibility = trusted.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        GroupActionsPanel.Visibility = trusted.Length > 0 || invitationIsVisible
+            ? Visibility.Collapsed
+            : Visibility.Visible;
         if (trusted.Length > 0)
         {
+            _showGroupInvitation = false;
+            GroupQrPanel.Visibility = Visibility.Collapsed;
+            TransferStatusCard.Visibility = Visibility.Visible;
             GroupConnectionStatus.Text = AppLocalization.T("گروه متصل است؛ ارسال و دریافت دوطرفه فعال است.", "Group connected. Two-way sending and receiving are enabled.");
+        }
+        else
+        {
+            TransferStatusCard.Visibility = invitationIsVisible
+                ? Visibility.Collapsed
+                : Visibility.Visible;
         }
         if (updateStatus)
         {
@@ -434,6 +478,16 @@ public partial class MainWindow : Window
             var dialog = new OpenFileDialog
             {
                 Title = AppLocalization.T("انتخاب یک یا چند فایل برای ارسال از طریق Wi-Fi", "Choose one or more files to send over Wi-Fi"),
+                Filter = string.Join("|", new[]
+                {
+                    AppLocalization.T("همه فایل‌ها", "All files"),
+                    "*.*",
+                    AppLocalization.T("فایل‌های C/C++", "C/C++ source files"),
+                    "*.c;*.cc;*.cpp;*.cxx;*.h;*.hh;*.hpp;*.hxx;*.inl;*.ipp",
+                    AppLocalization.T("فایل‌های Python", "Python source files"),
+                    "*.py;*.pyw;*.pyi;*.ipynb;*.pyx;*.pxd;*.pxi"
+                }),
+                FilterIndex = 1,
                 CheckFileExists = true,
                 Multiselect = true
             };
@@ -554,7 +608,7 @@ public partial class MainWindow : Window
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
             bitmap.CreateOptions = BitmapCreateOptions.PreservePixelFormat;
-            bitmap.DecodePixelWidth = 512;
+            bitmap.DecodePixelWidth = 1024;
             bitmap.StreamSource = stream;
             bitmap.EndInit();
         }

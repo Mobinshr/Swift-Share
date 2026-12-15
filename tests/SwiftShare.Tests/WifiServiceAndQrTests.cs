@@ -92,6 +92,23 @@ public sealed class WifiServiceAndQrTests
         Assert.NotNull(decoded);
         Assert.Equal(payload, decoded!.Text);
 
+        // Verify that the complete QR remains decodable at the Windows UI's
+        // actual 260x260 display size, not only in the full-resolution PNG.
+        var displayScale = 260d / bitmap.PixelWidth;
+        var displayBitmap = new TransformedBitmap(
+            bitmap,
+            new ScaleTransform(displayScale, displayScale));
+        var displayRgb = new FormatConvertedBitmap(displayBitmap, PixelFormats.Rgb24, null, 0);
+        var displayPixels = new byte[displayRgb.PixelWidth * displayRgb.PixelHeight * 3];
+        displayRgb.CopyPixels(displayPixels, displayRgb.PixelWidth * 3, 0);
+        var displayDecoded = new BarcodeReaderGeneric().Decode(
+            displayPixels,
+            displayRgb.PixelWidth,
+            displayRgb.PixelHeight,
+            RGBLuminanceSource.BitmapFormat.RGB24);
+        Assert.NotNull(displayDecoded);
+        Assert.Equal(payload, displayDecoded!.Text);
+
         Assert.True(WifiTransport.TryParseConnectionInvitation(payload, out var parsed));
         Assert.NotNull(parsed);
         Assert.Equal(IPAddress.Parse("192.168.49.1"), parsed!.Address);

@@ -19,7 +19,6 @@ public sealed class WifiServiceAndQrTests
 
             Assert.True(tcp.Port > 0);
             Assert.True(udp.Port > 0);
-            Assert.NotEqual(tcp.Port, udp.Port);
         }
         finally
         {

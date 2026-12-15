@@ -30,7 +30,7 @@ public sealed class UpdateManagerTests
     [Fact]
     public void WindowsUpdaterUsesLargeDownloadBuffer()
     {
-        Assert.Equal(1024 * 1024, UpdateManager.DownloadBufferSizeBytes);
+        Assert.Equal(5 * 1024 * 1024, UpdateManager.DownloadBufferSizeBytes);
     }
 
     [Theory]

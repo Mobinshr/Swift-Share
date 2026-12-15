@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# Serialize builds for the same ref so concurrent main pushes cannot race
+# while creating or reusing an immutable release tag.
+concurrency:
+  group: swift-share-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   android:
     name: Android tests and debug APK

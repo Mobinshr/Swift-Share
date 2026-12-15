@@ -374,7 +374,6 @@ public partial class MainWindow : Window
         {
             if (dialog.ShowDialog() != true) return;
             AppLocalization.Apply(_preferences.Language);
-            UpdateTransportUi();
             StatusText.Text = AppLocalization.T("تنظیمات ذخیره شد.", "Settings saved.");
         }
         finally

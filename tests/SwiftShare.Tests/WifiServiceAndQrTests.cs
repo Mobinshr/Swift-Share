@@ -3,6 +3,9 @@ using System.Net;
 using System.Net.Sockets;
 using SwiftShare;
 using Xunit;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using ZXing;
 
 namespace SwiftShare.Tests;
 
@@ -66,6 +69,28 @@ public sealed class WifiServiceAndQrTests
         var height = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20, 4));
         Assert.True(width >= 300);
         Assert.Equal(width, height);
+
+        // Decode the actual PNG produced by the Windows QR renderer with an
+        // independent QR decoder. This catches clipped, malformed, or unreadable QR images.
+        var bitmap = new BitmapImage();
+        using (var stream = new MemoryStream(png))
+        {
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+        }
+        var rgb = new FormatConvertedBitmap(bitmap, PixelFormats.Rgb24, null, 0);
+        var pixels = new byte[rgb.PixelWidth * rgb.PixelHeight * 3];
+        rgb.CopyPixels(pixels, rgb.PixelWidth * 3, 0);
+        var decoder = new BarcodeReaderGeneric();
+        var decoded = decoder.Decode(
+            pixels,
+            rgb.PixelWidth,
+            rgb.PixelHeight,
+            RGBLuminanceSource.BitmapFormat.RGB24);
+        Assert.NotNull(decoded);
+        Assert.Equal(payload, decoded!.Text);
 
         Assert.True(WifiTransport.TryParseConnectionInvitation(payload, out var parsed));
         Assert.NotNull(parsed);

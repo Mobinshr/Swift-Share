@@ -21,16 +21,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Verify the project is Wi-Fi only
         run: python3 tools/verify_wifi_only.py
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.9"
       - name: Run Android unit tests and build debug APK
@@ -74,7 +74,7 @@ jobs:
           print(f"Verified Android launcher PNG: {width}x{height}.")
           PY
       - name: Upload Android debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: swift-share-android-debug
           path: android/app/build/outputs/apk/debug/*.apk
@@ -86,13 +86,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
       - name: Set up Python for icon generation
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Generate Windows application icon
@@ -225,7 +225,7 @@ jobs:
             Start-Process -FilePath $uninstaller.FullName -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait
           }
       - name: Upload Windows installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: swift-share-windows-installer
           path: artifacts/installer/Swift-Share-v*-win-x64-Setup.exe
@@ -246,7 +246,7 @@ jobs:
       version_code: ${{ steps.release.outputs.version_code }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Create or reuse release tag
@@ -319,14 +319,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.9"
       - name: Restore permanent signing credentials from shared bundle
@@ -410,7 +410,7 @@ jobs:
           test -n "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$APK"
       - name: Upload signed Android APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: swift-share-android-release
           path: android/app/build/outputs/apk/release/app-release.apk
@@ -426,14 +426,14 @@ jobs:
       contents: write
     steps:
       - name: Checkout release metadata and changelog
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Download signed Android APK
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: swift-share-android-release
           path: artifacts/android
       - name: Download Windows installer
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: swift-share-windows-installer
           path: artifacts/installer
@@ -495,7 +495,7 @@ jobs:
           Path("release-notes.md").write_text("\n".join(metadata), encoding="utf-8")
           PY
       - name: Publish stable GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.prepare-release.outputs.release_tag }}
           name: Swift Share v${{ needs.prepare-release.outputs.app_version }}
@@ -555,6 +555,33 @@ jobs:
               echo "Keeping $branch: its current tip is not an exact merged PR head."
             fi
           done < <(jq -r '.[] | select(.protected != true) | [.name, .commit.sha] | @tsv' <<< "$branches")
+
+          # Remove only legacy branches whose exact tips were reviewed against main.
+          # If a branch moved or an open PR starts using it, keep it for manual review.
+          branches_after_merged_cleanup="$(gh api --paginate --slurp "repos/$repository/branches?per_page=100" | jq -c 'add')"
+          declare -A audited_obsolete_branches=(
+            ["feat/v3.0.0-secure-wifi"]="5c5f030b485039336a9333e1ebe0de625393483f"
+            ["feature/v0.3.0-wifi-settings-localization"]="07ed4d79091fcab790f8df4c6a271dae3a9c49d4"
+            ["fix/wifi-only-transfer-hardening"]="5a3afed0d1c99e0d9d8e636e4182788c23fefd47"
+            ["maintenance/protocol-docs-release-notes"]="ab00fadcf193e5c94bbbac1c5a3316b0ad678242"
+          )
+          for branch in "${!audited_obsolete_branches[@]}"; do
+            current_sha="$(jq -r --arg name "$branch" '[.[] | select(.name == $name) | .commit.sha][0] // empty' <<< "$branches_after_merged_cleanup")"
+            [[ -n "$current_sha" ]] || continue
+            if [[ "$current_sha" != "${audited_obsolete_branches[$branch]}" ]]; then
+              echo "Keeping $branch: its tip changed after the audit."
+              continue
+            fi
+            if jq -e --arg name "$branch" --arg repo "$repository" \\
+              'any(.[]; .head.ref == $name and .head.repo.full_name == $repo)' \\
+              <<< "$open_prs" >/dev/null; then
+              echo "Keeping $branch: an open pull request still uses it."
+              continue
+            fi
+            echo "Deleting audited obsolete branch: $branch"
+            gh api --method DELETE "repos/$repository/git/refs/heads/$branch"
+            deleted=$((deleted + 1))
+          done
 
           echo "Branch cleanup complete. Deleted $deleted merged branch(es)."
 

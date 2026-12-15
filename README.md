@@ -26,7 +26,7 @@ Wi-Fi transfer now works only through a **direct hotspot created by the Android 
 
 Within the phone-created hotspot, the apps use UDP discovery on port **43820** and TCP transfers on port **43821**. Received files are saved in `Downloads/Swift Share`.
 
-On Windows, allow Swift Share through Windows Defender Firewall on **Private networks** when prompted. VPN routing or firewall rules can still block the direct connection. If pairing or discovery fails, confirm that Windows is connected to the phone's hotspot (not another Wi-Fi network) and that ports 43820/UDP and 43821/TCP are not blocked.
+On Windows, allow Swift Share through Windows Defender Firewall on **Private networks** when prompted. VPN routing or firewall rules can still block the direct connection. If pairing or discovery fails, confirm that Windows is connected to the phone's hotspot (not another Wi-Fi network) and that ports 43820/UDP and 43821/TCP are not blocked. If Windows has multiple Wi-Fi networks connected, disconnect the others and leave only the phone hotspot active so the QR invitation uses the correct route.
 
 ### Wi-Fi security
 

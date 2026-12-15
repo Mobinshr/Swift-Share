@@ -17,7 +17,7 @@ internal static class UpdateManager
     private const string ReleasesApi =
         "https://api.github.com/repos/Mobinshr/Swift-Share/releases/latest";
     private const long MaximumInstallerBytes = 400L * 1024L * 1024L;
-    internal const int DownloadBufferSizeBytes = 1024 * 1024;
+    internal const int DownloadBufferSizeBytes = 5 * 1024 * 1024;
     internal const int DownloadProgressIntervalMilliseconds = 250;
     internal const int DownloadTotalTimeoutMinutes = 15;
     internal const int DownloadIdleTimeoutMinutes = 3;

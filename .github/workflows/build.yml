@@ -287,7 +287,15 @@ jobs:
                 exit 1
               fi
               CHANGED_PATHS="$(git diff --name-only "$TAG_COMMIT" "$GITHUB_SHA")"
-              if [[ -z "$CHANGED_PATHS" ]] || [[ "$(printf '%s\\n' "$CHANGED_PATHS" | grep -vc '^\\.github/workflows/build\\.yml          else
+              if [[ "$CHANGED_PATHS" != ".github/workflows/build.yml" ]]; then
+                echo "::error::An existing tag can only be reused after a workflow-only repair."
+                exit 1
+              fi
+              echo "Reusing immutable tag $TAG after a workflow-only repair; VERSION remains $VERSION."
+            else
+              echo "Reusing existing tag $TAG for this exact commit."
+            fi
+          else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -a "$TAG" "$GITHUB_SHA" -m "Swift Share $TAG"

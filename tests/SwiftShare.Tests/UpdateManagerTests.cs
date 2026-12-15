@@ -109,4 +109,70 @@ public sealed class UpdateManagerTests
         Assert.Contains("Remove-Item -LiteralPath $installer -Force", script);
     }
 
+
+    [Fact]
+    public async Task ParallelRangeDownloaderReassemblesConcurrentSegmentsExactly()
+    {
+        var payload = Enumerable.Range(0, UpdateManager.ParallelDownloadSegmentBytes * 2 + 12_345)
+            .Select(value => (byte)(value % 251))
+            .ToArray();
+        var handler = new RangeDownloadHandler(payload);
+        using var client = new HttpClient(handler);
+        var directory = Path.Combine(Path.GetTempPath(), "SwiftShare-Range-Test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "installer.partial");
+
+        try
+        {
+            await UpdateManager.DownloadParallelRangesAsync(
+                client,
+                "https://downloads.example.test/swift-share-installer.exe",
+                path,
+                payload.Length);
+
+            Assert.Equal(payload, await File.ReadAllBytesAsync(path));
+            Assert.Equal(3, handler.RangeRequestCount);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private sealed class RangeDownloadHandler : HttpMessageHandler
+    {
+        private readonly byte[] _payload;
+        private int _rangeRequestCount;
+
+        internal RangeDownloadHandler(byte[] payload) => _payload = payload;
+
+        internal int RangeRequestCount => Volatile.Read(ref _rangeRequestCount);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var requestedRange = request.Headers.Range?.Ranges.SingleOrDefault();
+            if (requestedRange?.From is not long start)
+                throw new InvalidOperationException("The test downloader must request an explicit byte range.");
+
+            var end = requestedRange.To ?? (_payload.LongLength - 1);
+            if (start < 0 || end < start || end >= _payload.LongLength)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable));
+
+            Interlocked.Increment(ref _rangeRequestCount);
+            var length = checked((int)(end - start + 1));
+            var bytes = _payload.AsSpan(checked((int)start), length).ToArray();
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(bytes)
+            };
+            response.Content.Headers.ContentRange =
+                new ContentRangeHeaderValue(start, end, _payload.LongLength);
+            return Task.FromResult(response);
+        }
+    }
+
 }

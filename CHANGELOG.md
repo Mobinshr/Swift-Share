@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.7]
+
+- Removed the Windows encrypted-record writer's stack allocation analyzer warning without changing the wire format.
+- Updated the Windows installer architecture declaration to support x64-compatible Windows systems, including ARM64 Windows 11 emulation.
+- Refreshed the CI and release actions to the supported Node.js 24 runtime line.
+
+
 Release notes are maintained per version. The release workflow reads the section matching the exact value in the root `VERSION` file. Add a new `## [x.y.z]` section before preparing each release.
 
 ## [3.5.6]

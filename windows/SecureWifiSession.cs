@@ -383,6 +383,7 @@ internal sealed class SecureWifiSession : IDisposable
         public override void Write(ReadOnlySpan<byte> buffer)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            Span<byte> length = stackalloc byte[4];
             while (!buffer.IsEmpty)
             {
                 if (_writeSequence == ulong.MaxValue)
@@ -393,7 +394,6 @@ internal sealed class SecureWifiSession : IDisposable
                 aes.Encrypt(CreateNonce(_outgoingPrefix, _writeSequence),
                     buffer[..count], encrypted.AsSpan(0, count),
                     encrypted.AsSpan(count, TagBytes), CreateAad(_writeSequence));
-                Span<byte> length = stackalloc byte[4];
                 BinaryPrimitives.WriteInt32BigEndian(length, encrypted.Length);
                 _inner.Write(length);
                 _inner.Write(encrypted);

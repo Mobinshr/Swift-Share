@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Verify the project is Wi-Fi only
+        run: python3 tools/verify_wifi_only.py
       - name: Set up Java
         uses: actions/setup-java@v4
         with:

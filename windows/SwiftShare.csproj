@@ -13,7 +13,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets\SwiftShare.ico" />
-    <PackageReference Include="InTheHand.Net.Bluetooth" Version="4.2.5" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
 </Project>

@@ -12,27 +12,24 @@ Every Wi-Fi TCP connection begins with a mandatory secure handshake before the f
 
 QR pairing establishes the 256-bit secret shared by the two intended devices. The Android app stores its pairing data in an AES-GCM-encrypted record protected by an Android Keystore key. The Windows app protects its pairing data with DPAPI in the current user's scope.
 
-For a device that is not paired, the clients can instead display an eight-digit short authentication string derived from the session secret. Users must compare all digits on both physical devices and cancel on a mismatch. A remembered peer authenticates using the pairing secret and does not require repeating the manual code comparison. The receiving app still asks for approval for every incoming file.
+File transfers require QR pairing first. A remembered peer authenticates using the stored pairing secret together with fresh ephemeral ECDH session material. The receiving app still asks for approval for every incoming file.
 
 ## Security properties and limitations
 
 - Malformed or unsupported handshakes are rejected. The apps do not fall back to plaintext file transfer.
 - Fresh ephemeral ECDH material creates new session keys for each connection; the stored pairing secret authenticates the remembered peer relationship.
-- Manual short-code comparison only provides the intended peer check when users compare the values shown by both physical devices and cancel on any mismatch.
 - QR invitations contain pairing material. Treat them like credentials: only scan an invitation from the intended device and do not share screenshots or exports containing invitation payloads.
 - The implementation uses standard platform cryptographic primitives (P-256 ECDH, HKDF-SHA-256 and AES-256-GCM) but is a custom application protocol, not TLS. It has not undergone an independent security audit.
 - This design is not a guarantee against every attack. Key rotation and formal protocol review remain worthwhile future work.
-- Bluetooth Classic requests authenticated and encrypted links from the operating-system Bluetooth stack; this is separate from the Wi-Fi session protocol.
 
 ## Required validation
 
 Before relying on Wi-Fi mode for sensitive files, perform Android 10+ to Windows 10/11 interoperability testing on real devices and adapters. Test at least:
 - first-time QR pairing, paired reconnect, wrong pairing secrets, and pairing-store reset;
-- unpaired short-code match and mismatch;
 - a legacy/plaintext peer and unsupported handshake versions;
 - interrupted or malformed handshakes and truncated/tampered encrypted records;
 - replay, sequence reuse, and altered record authentication tags;
-- cancellation while either side is showing its verification or approval prompt;
+- cancellation while either side is showing its QR-pairing or incoming-file approval prompt;
 - disconnects during large transfers and recovery of temporary files;
 - automatic Android local-only hotspot startup and the manual hotspot fallback, including return-from-settings lifecycle behavior.
 

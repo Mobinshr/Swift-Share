@@ -266,6 +266,10 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             completePermissionsIntro()
         }
+    private val filePicker =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isNotEmpty()) sendWifiFiles(uris)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1041,7 +1045,7 @@ class MainActivity : ComponentActivity() {
         if (!sendInProgress || !job.isActive) return
         job.cancel()
         try { activeWifiSendSocket?.close() } catch (_: Exception) { }
-        try { activeSendSocket?.close() } catch (_: Exception) { }
+
         progress = 0f
         activePreparedSendFile?.delete()
         val message = "درخواست لغو ارسال انجام شد…"
@@ -1246,8 +1250,6 @@ class MainActivity : ComponentActivity() {
 
     @SuppressLint("MissingPermission")
 
-    @SuppressLint("MissingPermission")
-
     private suspend fun prepareTransferFile(uri: Uri): PreparedTransferFile {
         val coroutineContext = currentCoroutineContext()
         var name = "shared-file"
@@ -1299,10 +1301,6 @@ class MainActivity : ComponentActivity() {
     }
 
     @SuppressLint("MissingPermission")
-
-    @SuppressLint("MissingPermission")
-
-
 
     private suspend fun receiveOneFile(inputStream: InputStream, outputStream: OutputStream) {
         val input = DataInputStream(BufferedInputStream(inputStream))
@@ -1513,7 +1511,7 @@ class MainActivity : ComponentActivity() {
         sendJob?.cancel()
         try { activeWifiSocket?.close() } catch (_: Exception) { }
         try { activeWifiSendSocket?.close() } catch (_: Exception) { }
-        try { activeSendSocket?.close() } catch (_: Exception) { }
+
         activePreparedSendFile?.delete()
         activePreparedSendFile = null
         stopWifiReceiving()

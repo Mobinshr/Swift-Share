@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Diagnostics;
+using System.Buffers;
 using System.IO;
 using System.Net;
 using System.Net.Http.Headers;
@@ -18,10 +19,19 @@ internal static class UpdateManager
         "https://api.github.com/repos/Mobinshr/Swift-Share/releases/latest";
     private const long MaximumInstallerBytes = 400L * 1024L * 1024L;
     internal const int DownloadBufferSizeBytes = 5 * 1024 * 1024;
+    internal const int ParallelDownloadSegmentBytes = 8 * 1024 * 1024;
+    internal const int ParallelDownloadMinimumBytes = 16 * 1024 * 1024;
+    internal const int ParallelDownloadWorkers = 4;
     internal const int DownloadProgressIntervalMilliseconds = 250;
     internal const int DownloadTotalTimeoutMinutes = 15;
     internal const int DownloadIdleTimeoutMinutes = 3;
     private static readonly HttpClient Http = CreateHttpClient();
+
+    private sealed class ByteRangeNotSupportedException : IOException
+    {
+        internal ByteRangeNotSupportedException()
+            : base("The download host stopped honoring HTTP byte-range requests.") { }
+    }
 
     private static HttpClient CreateHttpClient()
     {
@@ -217,86 +227,79 @@ internal static class UpdateManager
 
         try
         {
-            using var headersTimeout = CancellationTokenSource.CreateLinkedTokenSource(totalTimeout.Token);
-            headersTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
+            byte[]? actualHash = null;
+            long? totalLength = null;
 
-            HttpResponseMessage response;
-            try
+            // Probe byte-range support first. If the CDN ignores Range and returns
+            // a normal 200 response, reuse that response instead of downloading twice.
+            using (var probe = await SendDownloadRequestAsync(
+                Http, update.DownloadUrl, rangeStart: 0, rangeEnd: 0, totalTimeout.Token))
             {
-                response = await Http.GetAsync(
-                    update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, headersTimeout.Token);
-            }
-            catch (OperationCanceledException) when (
-                !token.IsCancellationRequested && !totalTimeout.IsCancellationRequested)
-            {
-                throw new TimeoutException("در مدت ۳ دقیقه پاسخی از سرور دریافت نشد؛ برای تلاش دوباره اقدام کنید.");
+                if (probe.StatusCode == HttpStatusCode.OK)
+                {
+                    actualHash = await DownloadSequentialResponseAsync(
+                        probe, partialPath, progress, totalTimeout.Token);
+                }
+                else
+                {
+                    totalLength = ValidateRangeResponse(
+                        probe, start: 0, end: 0, expectedTotalLength: null);
+                }
             }
 
-            using (response)
+            if (totalLength is long length)
             {
-                response.EnsureSuccessStatusCode();
-                var contentLength = response.Content.Headers.ContentLength;
-                if (contentLength is > MaximumInstallerBytes)
+                if (length > MaximumInstallerBytes)
                     throw new InvalidDataException("The update installer is unexpectedly large.");
 
-                await using var input = await response.Content.ReadAsStreamAsync(totalTimeout.Token);
-                using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                var throttledProgress = progress is null
-                    ? null
-                    : new ProgressUpdateThrottle(
-                        progress,
-                        TimeSpan.FromMilliseconds(DownloadProgressIntervalMilliseconds));
-
-                await using (var output = new FileStream(
-                    partialPath,
-                    FileMode.CreateNew,
-                    FileAccess.Write,
-                    FileShare.None,
-                    DownloadBufferSizeBytes,
-                    FileOptions.Asynchronous | FileOptions.SequentialScan))
+                if (length <= ParallelDownloadMinimumBytes)
                 {
-                    // Reuse one large buffer and one idle-timeout token for the entire stream.
-                    // This avoids per-chunk allocations and reduces async I/O overhead on Windows.
-                    var buffer = new byte[DownloadBufferSizeBytes];
-                    long received = 0;
-                    using var idleTimeout = CancellationTokenSource.CreateLinkedTokenSource(totalTimeout.Token);
-                    idleTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
-                    while (true)
-                    {
-                        int count;
-                        try
-                        {
-                            count = await input.ReadAsync(buffer.AsMemory(), idleTimeout.Token);
-                        }
-                        catch (OperationCanceledException) when (
-                            !token.IsCancellationRequested && !totalTimeout.IsCancellationRequested)
-                        {
-                            throw new TimeoutException("به مدت ۳ دقیقه داده‌ای دریافت نشد؛ دانلود متوقف شد. برای تلاش دوباره اقدام کنید.");
-                        }
-
-                        if (count == 0) break;
-                        // Reset the idle timer only after data arrives; total timeout remains independent.
-                        idleTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
-                        received += count;
-                        if (received > MaximumInstallerBytes)
-                            throw new InvalidDataException("The update installer exceeded the size limit.");
-
-                        // Hash received bytes in memory; avoid a second full disk read after download.
-                        hasher.AppendData(buffer, 0, count);
-                        await output.WriteAsync(buffer.AsMemory(0, count), totalTimeout.Token);
-
-                        if (contentLength is > 0)
-                            throttledProgress?.Report(GetDownloadProgress(received, contentLength.Value));
-                    }
-                    await output.FlushAsync(totalTimeout.Token);
+                    // Parallel connections are not worthwhile for small installers.
+                    using var response = await SendDownloadRequestAsync(
+                        Http, update.DownloadUrl, rangeStart: null, rangeEnd: null, totalTimeout.Token);
+                    actualHash = await DownloadSequentialResponseAsync(
+                        response, partialPath, progress, totalTimeout.Token);
                 }
+                else
+                {
+                    try
+                    {
+                        await DownloadParallelRangesAsync(
+                            Http, update.DownloadUrl, partialPath, length, progress, totalTimeout.Token);
+                    }
+                    catch (ByteRangeNotSupportedException)
+                    {
+                        // A CDN may behave differently across redirected requests.
+                        // The parallel helper removes its partial file before we restart sequentially.
+                        using var response = await SendDownloadRequestAsync(
+                            Http, update.DownloadUrl, rangeStart: null, rangeEnd: null, totalTimeout.Token);
+                        actualHash = await DownloadSequentialResponseAsync(
+                            response, partialPath, progress, totalTimeout.Token);
+                    }
 
-                var actualHash = hasher.GetHashAndReset();
-                FinalizeVerifiedDownloadFromHash(
-                    partialPath, destinationPath, update.Sha256, actualHash);
-                progress?.Report(1);
-                return destinationPath;
+                    if (actualHash is null)
+                    {
+                        // Range workers write disjoint file offsets in parallel. Hash the
+                        // completed file once, then publish it only after digest verification.
+                        await using var verifyStream = new FileStream(
+                            partialPath,
+                            FileMode.Open,
+                            FileAccess.Read,
+                            FileShare.Read,
+                            DownloadBufferSizeBytes,
+                            FileOptions.Asynchronous | FileOptions.SequentialScan);
+                        actualHash = await SHA256.HashDataAsync(verifyStream, totalTimeout.Token);
+                    }
+                }
             }
+
+            if (actualHash is null)
+                throw new InvalidDataException("The update download did not produce a complete file hash.");
+
+            FinalizeVerifiedDownloadFromHash(
+                partialPath, destinationPath, update.Sha256, actualHash);
+            progress?.Report(1);
+            return destinationPath;
         }
         catch (OperationCanceledException) when (
             !token.IsCancellationRequested && totalTimeout.IsCancellationRequested)
@@ -309,6 +312,263 @@ internal static class UpdateManager
             if (File.Exists(partialPath)) File.Delete(partialPath);
             throw;
         }
+    }
+
+    private static async Task<HttpResponseMessage> SendDownloadRequestAsync(
+        HttpClient client,
+        string downloadUrl,
+        long? rangeStart,
+        long? rangeEnd,
+        CancellationToken token)
+    {
+        using var headersTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        headersTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl)
+        {
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionOrLower
+        };
+        if (rangeStart.HasValue)
+            request.Headers.Range = new RangeHeaderValue(rangeStart.Value, rangeEnd);
+
+        try
+        {
+            return await client.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, headersTimeout.Token);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException("در مدت ۳ دقیقه پاسخی از سرور دریافت نشد؛ برای تلاش دوباره اقدام کنید.");
+        }
+    }
+
+    private static long ValidateRangeResponse(
+        HttpResponseMessage response,
+        long start,
+        long end,
+        long? expectedTotalLength)
+    {
+        if (response.StatusCode == HttpStatusCode.OK)
+            throw new ByteRangeNotSupportedException();
+
+        if (response.StatusCode != HttpStatusCode.PartialContent)
+        {
+            response.EnsureSuccessStatusCode();
+            throw new InvalidDataException("The download server did not honor the requested byte range.");
+        }
+
+        var range = response.Content.Headers.ContentRange;
+        var expectedSegmentLength = end - start + 1;
+        if (range is null ||
+            range.From != start ||
+            range.To != end ||
+            range.Length is null ||
+            (expectedTotalLength.HasValue && range.Length.Value != expectedTotalLength.Value))
+            throw new InvalidDataException("The download server returned an inconsistent Content-Range header.");
+
+        if (response.Content.Headers.ContentLength is long contentLength &&
+            contentLength != expectedSegmentLength)
+            throw new InvalidDataException("The download server returned an unexpected range length.");
+
+        return range.Length.Value;
+    }
+
+    internal static async Task DownloadParallelRangesAsync(
+        HttpClient client,
+        string downloadUrl,
+        string partialPath,
+        long totalLength,
+        IProgress<double>? progress = null,
+        CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        if (totalLength <= 0 || totalLength > MaximumInstallerBytes)
+            throw new InvalidDataException("The update installer size is invalid.");
+
+        Directory.CreateDirectory(Path.GetDirectoryName(partialPath)!);
+        if (File.Exists(partialPath)) File.Delete(partialPath);
+
+        try
+        {
+            using var output = File.OpenHandle(
+                partialPath,
+                FileMode.CreateNew,
+                FileAccess.ReadWrite,
+                FileShare.None,
+                FileOptions.Asynchronous | FileOptions.RandomAccess);
+            RandomAccess.SetLength(output, totalLength);
+
+            long received = 0;
+            var progressGate = new object();
+            var throttledProgress = progress is null
+                ? null
+                : new ProgressUpdateThrottle(
+                    progress,
+                    TimeSpan.FromMilliseconds(DownloadProgressIntervalMilliseconds));
+
+            var segmentCount = checked((int)(
+                (totalLength + ParallelDownloadSegmentBytes - 1) / ParallelDownloadSegmentBytes));
+
+            await Parallel.ForEachAsync(
+                Enumerable.Range(0, segmentCount),
+                new ParallelOptions
+                {
+                    CancellationToken = token,
+                    MaxDegreeOfParallelism = ParallelDownloadWorkers
+                },
+                async (segmentIndex, cancellationToken) =>
+                {
+                    var start = (long)segmentIndex * ParallelDownloadSegmentBytes;
+                    var end = Math.Min(
+                        start + ParallelDownloadSegmentBytes - 1,
+                        totalLength - 1);
+                    var expectedBytes = end - start + 1;
+
+                    using var response = await SendDownloadRequestAsync(
+                        client, downloadUrl, start, end, cancellationToken);
+                    ValidateRangeResponse(response, start, end, totalLength);
+                    await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
+
+                    var buffer = ArrayPool<byte>.Shared.Rent(DownloadBufferSizeBytes);
+                    try
+                    {
+                        using var idleTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        idleTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
+                        long segmentReceived = 0;
+
+                        while (true)
+                        {
+                            int count;
+                            try
+                            {
+                                count = await input.ReadAsync(
+                                    buffer.AsMemory(0, DownloadBufferSizeBytes),
+                                    idleTimeout.Token);
+                            }
+                            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                            {
+                                throw new TimeoutException("به مدت ۳ دقیقه داده‌ای دریافت نشد؛ دانلود متوقف شد.");
+                            }
+
+                            if (count == 0) break;
+                            idleTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
+
+                            if (segmentReceived + count > expectedBytes)
+                                throw new InvalidDataException("A download range contained more bytes than requested.");
+
+                            await RandomAccess.WriteAsync(
+                                output,
+                                buffer.AsMemory(0, count),
+                                start + segmentReceived,
+                                cancellationToken);
+                            segmentReceived += count;
+
+                            var totalReceived = Interlocked.Add(ref received, count);
+                            if (totalReceived > totalLength)
+                                throw new InvalidDataException("The parallel download exceeded the expected file size.");
+
+                            if (throttledProgress is not null)
+                            {
+                                // Several range workers report concurrently. Read the
+                                // latest aggregate under one gate so progress never moves backwards.
+                                lock (progressGate)
+                                {
+                                    var latestReceived = Interlocked.Read(ref received);
+                                    throttledProgress.Report(
+                                        GetDownloadProgress(latestReceived, totalLength));
+                                }
+                            }
+                        }
+
+                        if (segmentReceived != expectedBytes)
+                            throw new EndOfStreamException("A download range ended before all requested bytes arrived.");
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(buffer);
+                    }
+                });
+        }
+        catch
+        {
+            if (File.Exists(partialPath)) File.Delete(partialPath);
+            throw;
+        }
+    }
+
+    private static async Task<byte[]> DownloadSequentialResponseAsync(
+        HttpResponseMessage response,
+        string partialPath,
+        IProgress<double>? progress,
+        CancellationToken token)
+    {
+        response.EnsureSuccessStatusCode();
+        var contentLength = response.Content.Headers.ContentLength;
+        if (contentLength is > MaximumInstallerBytes)
+            throw new InvalidDataException("The update installer is unexpectedly large.");
+
+        await using var input = await response.Content.ReadAsStreamAsync(token);
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var throttledProgress = progress is null
+            ? null
+            : new ProgressUpdateThrottle(
+                progress,
+                TimeSpan.FromMilliseconds(DownloadProgressIntervalMilliseconds));
+
+        await using (var output = new FileStream(
+            partialPath,
+            FileMode.CreateNew,
+            FileAccess.Write,
+            FileShare.None,
+            DownloadBufferSizeBytes,
+            FileOptions.Asynchronous | FileOptions.SequentialScan))
+        {
+            var buffer = ArrayPool<byte>.Shared.Rent(DownloadBufferSizeBytes);
+            try
+            {
+                long received = 0;
+                using var idleTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                idleTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
+
+                while (true)
+                {
+                    int count;
+                    try
+                    {
+                        count = await input.ReadAsync(
+                            buffer.AsMemory(0, DownloadBufferSizeBytes),
+                            idleTimeout.Token);
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                    {
+                        throw new TimeoutException("به مدت ۳ دقیقه داده‌ای دریافت نشد؛ دانلود متوقف شد. برای تلاش دوباره اقدام کنید.");
+                    }
+
+                    if (count == 0) break;
+                    idleTimeout.CancelAfter(TimeSpan.FromMinutes(DownloadIdleTimeoutMinutes));
+                    received += count;
+                    if (received > MaximumInstallerBytes)
+                        throw new InvalidDataException("The update installer exceeded the size limit.");
+
+                    hasher.AppendData(buffer, 0, count);
+                    await output.WriteAsync(buffer.AsMemory(0, count), token);
+                    if (contentLength is > 0)
+                        throttledProgress?.Report(GetDownloadProgress(received, contentLength.Value));
+                }
+
+                if (contentLength is > 0 && received != contentLength.Value)
+                    throw new EndOfStreamException("The update download ended before all bytes arrived.");
+
+                await output.FlushAsync(token);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
+        }
+
+        return hasher.GetHashAndReset();
     }
 
     internal static double GetDownloadProgress(long received, long total) =>

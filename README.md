@@ -9,7 +9,7 @@ This page describes the project and stays version-independent. Release-specific 
 
 - **Android:** Kotlin, Android 10 (API 29) and newer.
 - **Windows:** C# / WPF, x64. Distributed as a per-user Setup installer only; no separate .NET runtime or administrator rights are required.
-- **Transport:** Direct Wi-Fi transfer over a local-only hotspot created by the Android phone; Bluetooth has been removed.
+- **Transport:** Direct Wi-Fi transfer over a local-only hotspot created by the Android phone.
 - **Integrity:** SHA-256 is checked while receiving; a file is finalized only after its digest matches.
 - **Updates:** Both apps use the latest stable GitHub Release metadata, select the exact versioned platform package, and verify its SHA-256 digest before installation.
 - **Android interface:** Refreshed Material 3 dark interface focused on Wi-Fi group pairing, file transfer, and reorganized settings.
@@ -18,9 +18,9 @@ This page describes the project and stays version-independent. Release-specific 
 
 Wi-Fi transfer now works only through a **direct hotspot created by the Android phone**. The phone is the hotspot; the Windows laptop joins that hotspot. The apps no longer use the old shared-router/shared-LAN connection method. No home router, office Wi-Fi, or internet access is required.
 
-1. On Android, select **Wi-Fi**. Swift Share starts a local-only hotspot and shows its network name and password. On Android 10–12, Location Services may need to be enabled because Android requires it for this hotspot API; Swift Share does not read GPS coordinates. If the phone rejects automatic local-only hotspot startup, the app opens Android's hotspot settings; turn on the hotspot there and return to Swift Share so it can resume group setup.
+1. Open Swift Share on Android and grant the nearby Wi-Fi permission when requested. The app starts a local-only hotspot and shows its network name and password. On Android 10–12, Location Services may need to be enabled because Android requires it for this hotspot API; Swift Share does not read GPS coordinates. If the phone rejects automatic local-only hotspot startup, the app opens Android's hotspot settings; turn on the hotspot there and return to Swift Share so it can resume group setup.
 2. On Windows, connect the laptop's Wi-Fi to the hotspot name and password shown on the phone. The laptop must use Wi-Fi; Ethernet is not used for Wi-Fi transfers.
-3. Open Wi-Fi mode in Swift Share on Windows. Once the laptop is connected to the phone hotspot, the Windows QR invitation appears. Scan it once with the phone to pair.
+3. Open Swift Share on Windows. Once the laptop is connected to the phone hotspot, the Windows QR invitation appears. Scan it once with the phone to pair.
 4. After pairing, the apps automatically discover the trusted device over this direct hotspot. Either side can choose files and send them; the receiving side asks for approval.
 5. Keep the laptop connected to the phone's hotspot during transfers. There is no separate Wi-Fi receiving mode and no manual device-search step.
 
@@ -32,7 +32,7 @@ On Windows, allow Swift Share through Windows Defender Firewall on **Private net
 
 Wi-Fi transfers establish a fresh encrypted session before any filename or file data is sent. The peers exchange ephemeral P-256 ECDH keys, derive directional AES-256-GCM keys with HKDF-SHA-256, and protect the transfer with authenticated encryption records.
 
-QR pairing establishes a remembered relationship between the two intended devices. The invitation contains pairing material, so scan it only from the Swift Share device you intend to trust and do not share screenshots of it. After pairing, both apps store the 256-bit pairing secret locally (Android protects its pairing store with Android Keystore; Windows uses current-user DPAPI). Subsequent Wi-Fi sessions authenticate the remembered peer using that secret together with fresh ephemeral P-256 ECDH material; the eight-digit comparison is not repeated for an already paired peer.
+QR pairing establishes a remembered relationship between the two intended devices. The invitation contains pairing material, so scan it only from the Swift Share device you intend to trust and do not share screenshots of it. After pairing, both apps store the 256-bit pairing secret locally (Android protects its pairing store with Android Keystore; Windows uses current-user DPAPI). Subsequent Wi-Fi sessions authenticate the remembered peer using that secret together with fresh ephemeral P-256 ECDH material.
 
 A device must complete QR pairing before file transfer. The receiving device still asks for approval for every incoming file. Every Wi-Fi session requires the encrypted handshake; malformed, unsupported, or legacy plaintext peers are rejected without a plaintext fallback.
 

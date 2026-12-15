@@ -205,7 +205,6 @@ class MainActivity : ComponentActivity() {
     private var wifiReceiving by mutableStateOf(false)
     private var showQrScanner by mutableStateOf(false)
     private var pendingWifiUris: List<Uri> = emptyList()
-    private var preferredTransport by mutableStateOf("wifi")
     private var language by mutableStateOf("fa")
     private var showPermissionsIntro by mutableStateOf(false)
     private var dontShowPermissionsIntro by mutableStateOf(false)
@@ -273,7 +272,6 @@ class MainActivity : ComponentActivity() {
         DiagnosticLogger.initialize(this)
         cleanupInstalledUpdate(this)
         val appPreferences = getSharedPreferences("swift_share_settings", MODE_PRIVATE)
-        preferredTransport = "wifi"
         language = appPreferences.getString("language", "fa") ?: "fa"
         AppLanguage.currentLanguage = language
         dontShowPermissionsIntro = appPreferences.getBoolean(PERMISSIONS_INTRO_SEEN, false)
@@ -388,7 +386,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             while (isActive) {
                 delay(20_000L)
-                if (preferredTransport == "wifi" && !sendInProgress && !showQrScanner) {
+                if (!sendInProgress && !showQrScanner) {
                     discoverWifiPeers(silent = true)
                 }
             }
@@ -437,7 +435,7 @@ class MainActivity : ComponentActivity() {
     private fun startAppServices() {
         if (appServicesStarted) return
         appServicesStarted = true
-        DiagnosticLogger.info("App", "Starting device services. Transport=$preferredTransport; API=${Build.VERSION.SDK_INT}")
+        DiagnosticLogger.info("App", "Starting device services. Transport=Wi-Fi; API=${Build.VERSION.SDK_INT}")
         startWifiReceiving()
         val hotspotPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
             Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
@@ -780,7 +778,7 @@ class MainActivity : ComponentActivity() {
             val callback = object : WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
                 DiagnosticLogger.info("Wi-Fi", "Local-only hotspot started successfully.")
-                    if (preferredTransport != "wifi" || isFinishing || isDestroyed || groupJoinRequested) {
+                    if (isFinishing || isDestroyed || groupJoinRequested) {
                         wifiHotspotStartRequested = false
                         try { reservation.close() } catch (_: Exception) { }
                         return
@@ -1504,7 +1502,7 @@ class MainActivity : ComponentActivity() {
                 wifiLocationRequired = false
                 prepareWifiGroupNetwork()
             }
-        } else if (preferredTransport == "wifi" && !groupJoinRequested &&
+        } else if (!groupJoinRequested &&
             wifiLocationRequired && isWifiLocationModeEnabled()) {
             wifiLocationRequired = false
             startWifiHotspot()

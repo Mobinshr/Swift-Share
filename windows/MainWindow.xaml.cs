@@ -112,7 +112,12 @@ public partial class MainWindow : Window
         GroupConnectionStatus.Text = AppLocalization.T(
             "در حال ساخت گروه…",
             "Creating group…");
-        await EnsureWifiServicesStartedAsync();
+
+        // Never show a valid-looking QR invitation unless both receive and
+        // discovery sockets are bound and running.
+        if (!await EnsureWifiServicesStartedAsync())
+            return;
+
         try
         {
             ShowWifiConnectionQr();
@@ -123,6 +128,7 @@ public partial class MainWindow : Window
         catch (Exception error)
         {
             AppDiagnostics.Error("Group", "Could not create the group invitation.", error);
+            GroupQrPanel.Visibility = Visibility.Collapsed;
             GroupConnectionStatus.Text = AppLocalization.T(
                 "هات‌اسپات گوشی را روشن کنید و لپ‌تاپ را به آن وصل کنید؛ پس از اتصال، کد QR نمایش داده می‌شود.",
                 "Turn on your phone's hotspot and connect this PC to it; the QR code will appear once the connection is ready.");
@@ -139,7 +145,11 @@ public partial class MainWindow : Window
             "Validating the invitation and establishing a secure connection…");
         try
         {
-            await EnsureWifiServicesStartedAsync();
+            if (!await EnsureWifiServicesStartedAsync())
+                throw new InvalidOperationException(AppLocalization.T(
+                    "سرویس‌های Wi-Fi راه‌اندازی نشدند؛ ابتدا اتصال هات‌اسپات گوشی را بررسی کنید.",
+                    "Wi-Fi services could not start. Check the phone hotspot connection and try again."));
+
             await JoinWifiInvitationAsync(invitation);
         }
         catch (Exception error)
@@ -533,9 +543,7 @@ public partial class MainWindow : Window
         var payload = WifiTransport.CreateConnectionInvitation(
             Environment.MachineName, _preferences.WifiDeviceId, address, _wifiInvitationSecret);
 
-        using var generator = new QRCodeGenerator();
-        using var data = generator.CreateQrCode(payload, QRCodeGenerator.ECCLevel.Q);
-        var pngBytes = new PngByteQRCode(data).GetGraphic(12, drawQuietZones: true);
+        var pngBytes = WifiInvitationQr.CreatePng(payload);
         var bitmap = new BitmapImage();
         using (var stream = new MemoryStream(pngBytes))
         {
@@ -567,7 +575,7 @@ public partial class MainWindow : Window
     }
     private static IPAddress GetPreferredLocalIpv4Address()
     {
-        var candidates = new List<(IPAddress Address, bool HasGateway, bool IsWireless)>();
+        var candidates = new List<WifiNetworkAddressCandidate>();
         foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (network.OperationalStatus != OperationalStatus.Up ||
@@ -577,10 +585,12 @@ public partial class MainWindow : Window
             try
             {
                 var properties = network.GetIPProperties();
-                var hasGateway = properties.GatewayAddresses.Any(gateway =>
-                    gateway.Address.AddressFamily == AddressFamily.InterNetwork &&
-                    !IPAddress.Any.Equals(gateway.Address) &&
-                    !IPAddress.IsLoopback(gateway.Address));
+                var gateways = properties.GatewayAddresses
+                    .Select(gateway => gateway.Address)
+                    .Where(address => address.AddressFamily == AddressFamily.InterNetwork &&
+                        !IPAddress.Any.Equals(address) && !IPAddress.IsLoopback(address))
+                    .ToArray();
+
                 foreach (var entry in properties.UnicastAddresses)
                 {
                     var candidate = entry.Address;
@@ -593,7 +603,13 @@ public partial class MainWindow : Window
                         (octets[0] == 169 && octets[1] == 254))
                         continue;
 
-                    candidates.Add((candidate, hasGateway, network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211));
+                    var hasGatewayOnSubnet = gateways.Any(gateway =>
+                        WifiNetworkAddressSelector.IsInSameSubnet(candidate, entry.IPv4Mask, gateway));
+
+                    candidates.Add(new WifiNetworkAddressCandidate(
+                        candidate,
+                        hasGatewayOnSubnet,
+                        network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211));
                 }
             }
             catch (NetworkInformationException)
@@ -602,13 +618,7 @@ public partial class MainWindow : Window
             }
         }
 
-        var selected = candidates
-            .OrderByDescending(candidate => candidate.Address.ToString().StartsWith("192.168.137.", StringComparison.Ordinal))
-            .ThenByDescending(candidate => candidate.IsWireless)
-            .ThenByDescending(candidate => candidate.HasGateway)
-            .FirstOrDefault();
-        return selected.Address ?? throw new InvalidOperationException(
-            "No active Wi-Fi IPv4 address was found. Connect the laptop to the phone's direct Wi-Fi hotspot first.");
+        return WifiNetworkAddressSelector.SelectPreferredAddress(candidates);
     }
 
     private void OnNetworkAddressChanged(object? sender, EventArgs e)
@@ -649,9 +659,15 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task EnsureWifiServicesStartedAsync()
+    private bool AreWifiServicesReady =>
+        _wifiListener is not null &&
+        _wifiDiscoveryServer is not null &&
+        _wifiCancellation is { IsCancellationRequested: false };
+
+    private async Task<bool> EnsureWifiServicesStartedAsync()
     {
-        if (_wifiListener is not null) return;
+        if (AreWifiServicesReady) return true;
+
         try
         {
             AppDiagnostics.Info("Wi-Fi", "Starting direct Wi-Fi receive and discovery services.");
@@ -659,17 +675,22 @@ public partial class MainWindow : Window
                 _preferences.WifiDeviceId = Guid.NewGuid().ToString("N");
             _preferences.Save();
 
-            var listener = new TcpListener(IPAddress.Any, WifiTransport.TcpPort);
-            listener.Start();
-            _wifiListener = listener;
+            // Bind both ports atomically. If either bind fails, the partially
+            // opened listener is disposed and this method reports failure.
+            var sockets = WifiServiceSockets.Start(
+                WifiTransport.TcpPort,
+                WifiTransport.DiscoveryPort);
+            _wifiListener = sockets.Listener;
+            _wifiDiscoveryServer = sockets.Discovery;
             _wifiCancellation = new CancellationTokenSource();
             _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
-            _wifiDiscoveryServer = new UdpClient(
-                new IPEndPoint(IPAddress.Any, WifiTransport.DiscoveryPort));
+
             var token = _wifiCancellation.Token;
+            var listener = _wifiListener;
             var discoveryServer = _wifiDiscoveryServer;
             _wifiDiscoveryTask = WifiTransport.RespondToDiscoveryAsync(
                 discoveryServer, Environment.MachineName, _preferences.WifiDeviceId, token);
+
             try
             {
                 ShowWifiConnectionQr();
@@ -685,19 +706,26 @@ public partial class MainWindow : Window
                     "سرویس آماده است؛ ابتدا لپ‌تاپ را به نقطه اتصال گوشی وصل کن تا QR ساخته شود.",
                     "The transfer service is ready. Connect the laptop to the phone hotspot to generate the QR code.");
             }
+
             StatusText.Text = AppLocalization.T("در انتظار دستگاه جفت‌شده…", "Waiting for a paired device…");
             TransferProgress.Value = 0;
             _wifiAcceptTask = ReceiveWifiLoopAsync(listener, token);
             await DiscoverPairedWifiPeersAsync();
+            return AreWifiServicesReady;
         }
         catch (Exception error)
         {
             AppDiagnostics.Error("Wi-Fi", "Could not start Wi-Fi services.", error);
-            if (_wifiCancellation?.IsCancellationRequested == true) return;
-            WifiStatusText.Text = AppLocalization.T("راه‌اندازی Wi-Fi ناموفق بود: ", "Could not start Wi-Fi: ") + error.Message;
+            if (_wifiCancellation?.IsCancellationRequested == true) return false;
+
             StopWifiReceiving();
+            WifiStatusText.Text = AppLocalization.T(
+                "راه‌اندازی Wi-Fi ناموفق بود: ",
+                "Could not start Wi-Fi: ") + error.Message;
+            return false;
         }
     }
+
     private async Task ReceiveWifiLoopAsync(TcpListener listener, CancellationToken token)
     {
         var progress = new ProgressUpdateThrottle(
@@ -801,16 +829,24 @@ public partial class MainWindow : Window
 
     private void StopWifiReceiving()
     {
-        _wifiCancellation?.Cancel();
+        var cancellation = _wifiCancellation;
+        _wifiCancellation = null;
+        try { cancellation?.Cancel(); } catch { }
         try { _activeWifiClient?.Close(); } catch { }
         _activeWifiClient = null;
         try { _wifiListener?.Stop(); } catch { }
         _wifiListener = null;
         try { _wifiDiscoveryServer?.Dispose(); } catch { }
         _wifiDiscoveryServer = null;
+        cancellation?.Dispose();
+
+        if (_wifiInvitationSecret is { } invitationSecret)
+            CryptographicOperations.ZeroMemory(invitationSecret);
         _wifiInvitationSecret = null;
         _wifiAcceptTask = null;
         _wifiDiscoveryTask = null;
+        _wifiQrAddress = "";
+
         if (IsLoaded && WifiQrPanel is not null)
         {
             WifiQrPanel.Visibility = Visibility.Collapsed;

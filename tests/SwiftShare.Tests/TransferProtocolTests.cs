@@ -532,7 +532,7 @@ public sealed class TransferProtocolTests
     [Fact]
     public void WindowsUpdaterDownloadUsesLargeBufferedIoAndThrottledProgress()
     {
-        Assert.Equal(1024 * 1024, UpdateManager.DownloadBufferSizeBytes);
+        Assert.Equal(5 * 1024 * 1024, UpdateManager.DownloadBufferSizeBytes);
         Assert.Equal(250, UpdateManager.DownloadProgressIntervalMilliseconds);
     }
 

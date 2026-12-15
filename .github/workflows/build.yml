@@ -273,10 +273,231 @@ jobs:
             git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
             TAG_COMMIT="$(git rev-parse "$TAG^{commit}")"
             if [[ "$TAG_COMMIT" != "$GITHUB_SHA" ]]; then
-              echo "::error::Tag $TAG already points to a different commit. Bump VERSION before publishing another release."
-              exit 1
+              # A release job may need a workflow-only repair after the immutable tag
+              # has already been created. Reuse that tag only when it is an ancestor,
+              # the version is unchanged, and the sole intervening file change is this
+              # release workflow. Never move an existing version tag.
+              if ! git merge-base --is-ancestor "$TAG_COMMIT" "$GITHUB_SHA"; then
+                echo "::error::Tag $TAG does not point to an ancestor of this tested main commit."
+                exit 1
+              fi
+              TAG_VERSION="$(git show "$TAG_COMMIT:VERSION" | tr -d '[:space:]')"
+              if [[ "$TAG_VERSION" != "$VERSION" ]]; then
+                echo "::error::Tag $TAG belongs to VERSION=$TAG_VERSION, not $VERSION."
+                exit 1
+              fi
+              CHANGED_PATHS="$(git diff --name-only "$TAG_COMMIT" "$GITHUB_SHA")"
+              if [[ -z "$CHANGED_PATHS" ]] || [[ "$(printf '%s\\n' "$CHANGED_PATHS" | grep -vc '^\\.github/workflows/build\\.yml          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" "$GITHUB_SHA" -m "Swift Share $TAG"
+            git push origin "refs/tags/$TAG"
+            echo "Created release tag $TAG."
+          fi
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+
+  android-release:
+    name: Signed Android release APK
+    if: needs.prepare-release.outputs.should_release == 'true'
+    needs: [android, prepare-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Restore permanent signing credentials from shared bundle
+        shell: bash
+        env:
+          MOBIN_APPS_SIGNING_BUNDLE: ${{ secrets.MOBIN_APPS_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, os, re, subprocess
+          from pathlib import Path
+
+          bundle = os.environ.get("MOBIN_APPS_SIGNING_BUNDLE", "")
+          if not bundle.strip():
+              raise SystemExit("Missing MOBIN_APPS_SIGNING_BUNDLE repository secret")
+
+          names = (
+              "ANDROID_KEYSTORE_BASE64",
+              "ANDROID_KEYSTORE_PASSWORD",
+              "ANDROID_KEY_ALIAS",
+              "ANDROID_KEY_PASSWORD",
+          )
+          headers = re.compile(
+              r"(?m)^[ \t]*(" + "|".join(map(re.escape, names)) + r")[ \t]*$"
+          )
+
+          def read_value(name):
+              current = re.search(rf"(?m)^[ \t]*{re.escape(name)}[ \t]*$", bundle)
+              if not current:
+                  raise SystemExit(f"Bundle is missing {name}")
+              start = current.end()
+              if bundle[start:start + 2] == "\r\n":
+                  start += 2
+              elif bundle[start:start + 1] == "\n":
+                  start += 1
+              following = headers.search(bundle, start)
+              end = following.start() if following else len(bundle)
+              value = bundle[start:end].strip()
+              if not value:
+                  raise SystemExit(f"Bundle has an empty {name}")
+              return value
+
+          encoded = re.sub(r"\s+", "", read_value("ANDROID_KEYSTORE_BASE64"))
+          keystore = base64.b64decode(encoded, validate=True)
+          if not keystore:
+              raise SystemExit("Decoded keystore is empty")
+
+          path = Path(os.environ["RUNNER_TEMP"]) / "mobin-apps-release.jks"
+          path.write_bytes(keystore)
+          path.chmod(0o600)
+          values = {
+              "ANDROID_KEYSTORE_BASE64": encoded,
+              "ANDROID_KEYSTORE_PASSWORD": read_value("ANDROID_KEYSTORE_PASSWORD"),
+              "ANDROID_KEY_ALIAS": read_value("ANDROID_KEY_ALIAS"),
+              "ANDROID_KEY_PASSWORD": read_value("ANDROID_KEY_PASSWORD"),
+          }
+          if any("\n" in value or "\r" in value for value in values.values()):
+              raise SystemExit("Signing bundle contains an invalid multiline value")
+          subprocess.run(
+              ["keytool", "-list", "-keystore", str(path),
+               "-storepass", values["ANDROID_KEYSTORE_PASSWORD"],
+               "-alias", values["ANDROID_KEY_ALIAS"]],
+              check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+          )
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              for key, value in values.items():
+                  env_file.write(f"{key}={value}\n")
+          print("Shared signing bundle parsed and keystore validated.")
+          PY
+      - name: Build permanent-signed Android APK
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
+        run: |
+          set -euo pipefail
+          [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gradle -p android -PappVersion="$APP_VERSION" :app:assembleRelease --no-daemon
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+      - name: Upload signed Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: swift-share-android-release
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish stable release
+    if: needs.prepare-release.outputs.should_release == 'true'
+    needs: [android-release, windows, prepare-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release metadata and changelog
+        uses: actions/checkout@v4
+      - name: Download signed Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: swift-share-android-release
+          path: artifacts/android
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: swift-share-windows-installer
+          path: artifacts/installer
+      - name: Prepare versioned release assets (APK and Windows Setup only)
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
+        run: |
+          set -euo pipefail
+          VERSION="$APP_VERSION"
+          APK_NAME="Swift-Share-v$VERSION.apk"
+          SETUP_NAME="Swift-Share-v$VERSION-win-x64-Setup.exe"
+          mkdir -p release-assets
+          cp artifacts/android/app-release.apk "release-assets/$APK_NAME"
+          cp "artifacts/installer/$SETUP_NAME" "release-assets/$SETUP_NAME"
+          test -s "release-assets/$APK_NAME"
+          test -s "release-assets/$SETUP_NAME"
+          [[ "$(find release-assets -maxdepth 1 -type f | wc -l)" -eq 2 ]]
+          sha256sum "release-assets/$APK_NAME" "release-assets/$SETUP_NAME"
+
+      - name: Prepare version-specific release notes
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
+          VERSION_CODE: ${{ needs.prepare-release.outputs.version_code }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          version = os.environ["APP_VERSION"]
+          lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          heading = f"## [{version}]"
+          try:
+              start = lines.index(heading) + 1
+          except ValueError:
+              raise SystemExit(f"CHANGELOG.md has no exact section for VERSION={version}")
+          end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+          notes = "\n".join(lines[start:end]).strip()
+          if not notes or not any(line.lstrip().startswith("- ") for line in notes.splitlines()):
+              raise SystemExit(f"CHANGELOG.md section {heading} is empty")
+          metadata = [
+              f"App version: {version}",
+              "Package: com.swiftshare.android",
+              f"Version code: {os.environ['VERSION_CODE']}",
+              "Minimum Android: 10",
+              f"Release tag: {os.environ['RELEASE_TAG']}",
+              f"APK file: Swift-Share-v{version}.apk",
+              f"Windows Setup file: Swift-Share-v{version}-win-x64-Setup.exe",
+              f"Commit: {os.environ['COMMIT_SHA']}",
+              "",
+              "## تغییرات",
+              notes,
+              "",
+          ]
+          Path("release-notes.md").write_text("\n".join(metadata), encoding="utf-8")
+          PY
+      - name: Publish stable GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare-release.outputs.release_tag }}
+          name: Swift Share v${{ needs.prepare-release.outputs.app_version }}
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          body_path: release-notes.md
+          files: |
+            release-assets/*
+ || true)" -ne 0 ]]; then
+                echo "::error::An existing tag can only be reused after a release-workflow-only repair."
+                exit 1
+              fi
+              echo "Reusing immutable tag $TAG after a workflow-only repair; VERSION remains $VERSION."
+            else
+              echo "Reusing existing tag $TAG for this exact commit."
             fi
-            echo "Reusing existing tag $TAG for this exact commit."
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

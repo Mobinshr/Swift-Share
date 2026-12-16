@@ -83,7 +83,7 @@ internal object WifiTransport {
         require(isValidDeviceId(deviceId))
         val prefix = if (pairingRequest) PAIRING_IDENTITY_PREFIX else IDENTITY_PREFIX
         val pairingMode = if (pairingRequest) "|PAIR" else ""
-        val line = "$prefix|$deviceId|${encode(deviceName.take(80).ifBlank { "Android" })}$pairingMode\\n"
+        val line = "$prefix|$deviceId|${encode(deviceName.take(80).ifBlank { "Android" })}$pairingMode\n"
             .toByteArray(StandardCharsets.UTF_8)
         require(line.size <= 512)
         output.write(line)

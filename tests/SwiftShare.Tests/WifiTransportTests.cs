@@ -105,7 +105,7 @@ public sealed class WifiTransportTests
             output, DeviceId, "My Android Phone", pairingRequest: true);
 
         Assert.Equal(
-            $"SWIFT-SHARE-PEER/2|{DeviceId}|TXkgQW5kcm9pZCBQaG9uZQ|PAIR\\n",
+            $"SWIFT-SHARE-PEER/2|{DeviceId}|TXkgQW5kcm9pZCBQaG9uZQ|PAIR\n",
             Encoding.UTF8.GetString(output.ToArray()));
 
         output.Position = 0;

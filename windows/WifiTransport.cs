@@ -12,7 +12,7 @@ internal sealed record WifiPeer(string Name, IPAddress Address, int Port, string
     internal string AddressText => Address.ToString();
 }
 
-internal sealed record WifiPeerIdentity(string DeviceId, string Name);
+internal sealed record WifiPeerIdentity(string DeviceId, string Name, bool PairingRequest = false);
 
 internal static class WifiTransport
 {
@@ -25,6 +25,7 @@ internal static class WifiTransport
     private const string ResponsePrefix = "SWIFT-SHARE-DEVICE/2";
     private const string InvitationPrefix = "SWIFT-SHARE-CONNECT/2";
     private const string IdentityPrefix = "SWIFT-SHARE-PEER/1";
+    private const string PairingIdentityPrefix = "SWIFT-SHARE-PEER/2";
 
     internal static byte[] CreateDiscoveryResponse(string deviceName, string deviceId)
     {
@@ -107,11 +108,17 @@ internal static class WifiTransport
         }
     }
 
-    internal static void WritePeerIdentity(Stream stream, string deviceId, string deviceName)
+    internal static void WritePeerIdentity(
+        Stream stream,
+        string deviceId,
+        string deviceName,
+        bool pairingRequest = false)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ValidateDeviceId(deviceId);
-        var line = Encoding.UTF8.GetBytes($"{IdentityPrefix}|{deviceId}|{Encode(deviceName)}\n");
+        var prefix = pairingRequest ? PairingIdentityPrefix : IdentityPrefix;
+        var pairingMode = pairingRequest ? "|PAIR" : "";
+        var line = Encoding.UTF8.GetBytes($"{prefix}|{deviceId}|{Encode(deviceName)}{pairingMode}\\n");
         if (line.Length > 512) throw new InvalidDataException("The peer identity is too large.");
         stream.Write(line);
         stream.Flush();
@@ -131,11 +138,17 @@ internal static class WifiTransport
         if (buffer.Length > 512) throw new InvalidDataException("The peer identity is too large.");
 
         var fields = Encoding.UTF8.GetString(buffer.ToArray()).Split('|');
-        if (fields.Length != 3 || fields[0] != IdentityPrefix || !IsValidDeviceId(fields[1]))
+        var pairingRequest = fields.Length switch
+        {
+            3 when fields[0] == IdentityPrefix => false,
+            4 when fields[0] == PairingIdentityPrefix && fields[3] == "PAIR" => true,
+            _ => throw new CryptographicException("The peer device identity or request mode is invalid.")
+        };
+        if (!IsValidDeviceId(fields[1]))
             throw new CryptographicException("The peer device identity is invalid.");
         var name = Decode(fields[2]);
         if (string.IsNullOrWhiteSpace(name)) name = "Swift Share";
-        return new WifiPeerIdentity(fields[1], name[..Math.Min(name.Length, 80)]);
+        return new WifiPeerIdentity(fields[1], name[..Math.Min(name.Length, 80)], pairingRequest);
     }
 
     internal static async Task<IReadOnlyList<WifiPeer>> DiscoverAsync(

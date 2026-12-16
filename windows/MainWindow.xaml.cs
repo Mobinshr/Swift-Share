@@ -819,7 +819,6 @@ public partial class MainWindow : Window
                     client.SendTimeout = 120_000;
                     using var networkStream = client.GetStream();
                     var identity = WifiTransport.ReadPeerIdentity(networkStream);
-                    AppDiagnostics.Info("Wi-Fi", "Incoming peer identity received; validating pairing and secure session.");
                     var storedSecret = WifiPairingStore.GetSecret(identity.DeviceId);
                     var isPaired = storedSecret is not null;
                     AppDiagnostics.Info(

@@ -239,7 +239,6 @@ class MainActivity : ComponentActivity() {
     private var wifiHotspotStatus by mutableStateOf("در حال آماده‌سازی نقطه اتصال گوشی…")
     private var wifiLocationRequired by mutableStateOf(false)
     private var groupJoinRequested = false
-    private var pendingJoinQrAfterWifiSettings = false
     private var manualHotspotSetupPending = false
     private var groupCreationPending = false
     private var groupManualFallbackAttempted = false
@@ -456,7 +455,6 @@ class MainActivity : ComponentActivity() {
 
     private fun createWifiGroup() {
         groupJoinRequested = false
-        pendingJoinQrAfterWifiSettings = false
         manualHotspotSetupPending = false
         groupManualFallbackActive = false
         groupManualFallbackAttempted = false
@@ -594,20 +592,20 @@ class MainActivity : ComponentActivity() {
 
     private fun prepareToJoinGroup() {
         groupJoinRequested = true
-        try { wifiHotspotReservation?.close() } catch (_: Exception) { }
-        wifiHotspotReservation = null
-        wifiHotspotStartRequested = false
-        wifiHotspotName = ""
-        wifiHotspotPassword = ""
-        wifiHotspotStatus = "هات‌اسپات محلی خاموش شد؛ اکنون به شبکهٔ Wi-Fi میزبان گروه متصل شوید."
-        wifiStatus = "برای پیوستن، ابتدا به هات‌اسپات یا شبکهٔ Wi-Fi دستگاه میزبان متصل شوید. پس از بازگشت، اسکن QR باز می‌شود."
-        pendingJoinQrAfterWifiSettings = true
-        try {
-            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-        } catch (_: Exception) {
-            pendingJoinQrAfterWifiSettings = false
-            requestWifiQrScan()
-        }
+        groupCreationPending = false
+        groupSetupJob?.cancel()
+
+        // In the phone-hosts-hotspot workflow, the phone is already the access
+        // point and Windows is its client. Do not open Wi-Fi settings or release
+        // a LocalOnlyHotspot reservation: doing either can shut down the network
+        // that carries the Windows QR connection.
+        wifiStatus = "هات‌اسپات گوشی را روشن نگه دار؛ نیازی به روشن‌کردن Wi-Fi نیست. QR ویندوز را اسکن کن."
+        wifiHotspotStatus = "نقطه اتصال فعلی حفظ می‌شود."
+        DiagnosticLogger.info(
+            "Group",
+            "QR join requested. Preserving the current hotspot; opening the scanner without launching Wi-Fi settings."
+        )
+        requestWifiQrScan()
     }
 
     private fun requestWifiQrScan() {
@@ -638,7 +636,28 @@ class MainActivity : ComponentActivity() {
                 val localId = WifiPairingStore.localDeviceId(this@MainActivity)
                 val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                 withContext(Dispatchers.IO) {
+                    val localWifiAddress = findLocalWifiIpv4Address()
+                    DiagnosticLogger.info(
+                        "Group",
+                        "QR invitation received. Target=${peer.host}:${peer.port}; LocalWiFiAddress=${localWifiAddress ?: "unavailable"}; HotspotReservationActive=${wifiHotspotReservation != null}."
+                    )
                     Socket().use { socket ->
+                        if (!localWifiAddress.isNullOrBlank()) {
+                            try {
+                                socket.bind(
+                                    InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0)
+                                )
+                                DiagnosticLogger.info(
+                                    "Group",
+                                    "Bound QR pairing socket to the phone's local hotspot/Wi-Fi address $localWifiAddress."
+                                )
+                            } catch (bindError: Exception) {
+                                DiagnosticLogger.warning(
+                                    "Group",
+                                    "Could not bind QR pairing socket to $localWifiAddress; continuing with the system route. ${bindError.message}"
+                                )
+                            }
+                        }
                         socket.connect(InetSocketAddress(peer.host, peer.port), 12_000)
                         socket.soTimeout = 20_000
                         WifiTransport.writePeerIdentity(
@@ -665,6 +684,11 @@ class MainActivity : ComponentActivity() {
                     sendWifiFiles(queued)
                 }
             } catch (error: Exception) {
+                DiagnosticLogger.error(
+                    "Group",
+                    "QR pairing failed while preserving the current hotspot.",
+                    error
+                )
                 wifiStatus = "جفت‌سازی با رایانه ناموفق بود: ${error.message ?: "خطای اتصال"}"
             }
         }
@@ -782,7 +806,7 @@ class MainActivity : ComponentActivity() {
             val callback = object : WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
                 DiagnosticLogger.info("Wi-Fi", "Local-only hotspot started successfully.")
-                    if (isFinishing || isDestroyed || groupJoinRequested) {
+                    if (isFinishing || isDestroyed) {
                         wifiHotspotStartRequested = false
                         try { reservation.close() } catch (_: Exception) { }
                         return
@@ -1495,11 +1519,6 @@ class MainActivity : ComponentActivity() {
         if (manualHotspotSetupPending) {
             manualHotspotSetupPending = false
             resumeManualHotspotGroupSetup()
-            return
-        }
-        if (pendingJoinQrAfterWifiSettings) {
-            pendingJoinQrAfterWifiSettings = false
-            requestWifiQrScan()
             return
         }
         if (groupCreationPending && !groupManualFallbackActive && !groupJoinRequested) {

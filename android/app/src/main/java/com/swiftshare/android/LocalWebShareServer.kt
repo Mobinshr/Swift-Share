@@ -311,11 +311,7 @@ internal class LocalWebShareServer(context: Context, val port: Int = DEFAULT_POR
         const val DEFAULT_PORT = 8765
         private const val MAX_UPLOAD_BYTES = 2L * 1024L * 1024L * 1024L
         private const val BUFFER_SIZE = 32 * 1024
-        private val MIME_TYPE_REGEX = Regex("""[A-Za-z0-9!#        private const val BUFFER_SIZE = 32 * 1024
-
-        internal fun sanitizeFileName^_.+-]+/[A-Za-z0-9!#        private const val BUFFER_SIZE = 32 * 1024
-
-        internal fun sanitizeFileName^_.+-]+""")
+        private val MIME_TYPE_REGEX = Regex("[A-Za-z0-9._+-]+/[A-Za-z0-9._+-]+")
 
         internal fun sanitizeFileName(input: String): String {
             val safe = input.replace('/', '_').replace('\\', '_')

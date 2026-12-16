@@ -8,7 +8,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
-import java.security.SecureRandom
 import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -84,9 +83,14 @@ internal object WifiPairingStore {
                 .put("secret", Base64.encodeToString(itemSecret, Base64.NO_WRAP)))
         }
         val clear = JSONObject().put("peers", array).toString().toByteArray(StandardCharsets.UTF_8)
-        val iv = ByteArray(IV_BYTES).also(SecureRandom()::nextBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        // Android Keystore keys created with randomizedEncryptionRequired=true
+        // must generate the GCM IV internally. Supplying our own IV causes
+        // InvalidAlgorithmParameterException on devices such as Huawei EMUI 12.
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val iv = cipher.iv
+            ?: throw IllegalStateException("Android Keystore did not provide a GCM IV.")
+        require(iv.size == IV_BYTES) { "Unexpected AES-GCM IV length." }
         val encrypted = iv + cipher.doFinal(clear)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(ENCRYPTED_PEERS, Base64.encodeToString(encrypted, Base64.NO_WRAP))

@@ -91,6 +91,25 @@ class WifiTransportTest {
     }
 
     @Test
+    fun peerIdentityCanMarkAnExplicitQrPairingRequest() {
+        val output = ByteArrayOutputStream()
+        WifiTransport.writePeerIdentity(
+            output, deviceId, "My Android Phone", pairingRequest = true
+        )
+        assertEquals(
+            "SWIFT-SHARE-PEER/2|$deviceId|TXkgQW5kcm9pZCBQaG9uZQ|PAIR\n",
+            output.toByteArray().toString(Charsets.UTF_8)
+        )
+
+        val parsed = WifiTransport.readPeerIdentity(
+            ByteArrayInputStream(output.toByteArray())
+        )
+        assertEquals(deviceId, parsed.deviceId)
+        assertEquals("My Android Phone", parsed.name)
+        assertTrue(parsed.pairingRequest)
+    }
+
+    @Test
     fun malformedDiscoveryResponsesAreIgnored() {
         val malformed = "SWIFT-SHARE-DEVICE/2|not-a-port|$deviceId|???".toByteArray()
         assertNull(WifiTransport.parseResponse(malformed, malformed.size, "192.168.1.5"))

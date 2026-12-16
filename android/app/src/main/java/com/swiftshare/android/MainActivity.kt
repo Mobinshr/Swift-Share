@@ -441,11 +441,10 @@ class MainActivity : ComponentActivity() {
         appServicesStarted = true
         DiagnosticLogger.info("App", "Starting device services. Transport=Wi-Fi; API=${Build.VERSION.SDK_INT}")
         startWifiReceiving()
-        val hotspotPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-            Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
-        if (ContextCompat.checkSelfPermission(this, hotspotPermission) == PackageManager.PERMISSION_GRANTED)
-            startWifiHotspot()
-        else wifiHotspotStatus = "برای ساخت هات‌اسپات، مجوز Wi-Fi یا مکان‌یابی موردنیاز اندروید را تأیید کن."
+        // Do not request LocalOnlyHotspot at startup: it conflicts with an already-active
+        // Android tethering hotspot and is unnecessary when this phone is joining a PC host.
+        // Hosting starts only after the user explicitly chooses Create group.
+        wifiHotspotStatus = "برای میزبانی گروه، گزینه «ایجاد گروه» را بزن."
         discoverWifiPeers()
     }
 
@@ -631,11 +630,10 @@ class MainActivity : ComponentActivity() {
         wifiStatus = "در حال جفت‌سازی امن با \"${peer.name}\"…"
         lifecycleScope.launch {
             try {
-                val existingPeer = withContext(Dispatchers.IO) {
-                    WifiPairingStore.find(this@MainActivity, peer.deviceId)
-                }
-                val pairingKey = existingPeer?.pairingSecret ?: peer.pairingSecret
-                    ?: throw SecurityException("کلید جفت‌سازی موجود نیست.")
+                // Scanning a fresh QR is an explicit re-pair action. Use its invitation
+                // secret instead of a possibly stale saved key and mark the request as pairing.
+                val pairingKey = peer.pairingSecret
+                    ?: throw SecurityException("کلید دعوت جفت‌سازی موجود نیست.")
                 val pairedPeer = peer.copy(pairingSecret = pairingKey)
                 val localId = WifiPairingStore.localDeviceId(this@MainActivity)
                 val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
@@ -643,7 +641,9 @@ class MainActivity : ComponentActivity() {
                     Socket().use { socket ->
                         socket.connect(InetSocketAddress(peer.host, peer.port), 12_000)
                         socket.soTimeout = 20_000
-                        WifiTransport.writePeerIdentity(socket.getOutputStream(), localId, localName)
+                        WifiTransport.writePeerIdentity(
+                            socket.getOutputStream(), localId, localName, pairingRequest = true
+                        )
                         WifiSecureSession.establish(
                             socket, initiator = true, pairingSecret = pairingKey
                         ).use { session ->
@@ -897,7 +897,10 @@ class MainActivity : ComponentActivity() {
                 }
                 wifiPeers.clear()
                 wifiPeers.addAll(paired)
-                if (!silent) DiagnosticLogger.info("Wi-Fi", "Discovery completed. PeerCount=${paired.size}")
+                if (!silent) DiagnosticLogger.info(
+                    "Wi-Fi",
+                    "Discovery completed. VisibleCount=${discovered.size}; PairedCount=${paired.size}."
+                )
                 if (paired.none { it.host == selectedWifiHost }) {
                     selectedWifiHost = paired.firstOrNull()?.host.orEmpty()
                 }
@@ -1130,8 +1133,17 @@ class MainActivity : ComponentActivity() {
                             WifiPairingStore.find(this@MainActivity, identity.deviceId)
                         }
                         val inviteSecret = groupInviteSecret?.copyOf()
-                        val pairingSecret = trustedPeer?.pairingSecret ?: inviteSecret
-                            ?: throw SecurityException("این دستگاه هنوز عضو گروه نیست؛ ابتدا کد دعوت فعال را وارد کنید.")
+                        DiagnosticLogger.info(
+                            "Wi-Fi",
+                            "Incoming identity received. PairingRequest=${identity.pairingRequest}; PreviouslyPaired=${trustedPeer != null}."
+                        )
+                        val pairingSecret = when {
+                            identity.pairingRequest -> inviteSecret
+                                ?: throw SecurityException("برای جفت‌سازی مجدد، ابتدا یک کد دعوت تازه از این دستگاه بسازید.")
+                            trustedPeer != null -> trustedPeer.pairingSecret
+                            else -> inviteSecret
+                                ?: throw SecurityException("این دستگاه هنوز عضو گروه نیست؛ ابتدا کد دعوت فعال را وارد کنید.")
+                        }
                         val session = withContext(Dispatchers.IO) {
                             WifiSecureSession.establish(
                                 client, initiator = false, pairingSecret = pairingSecret
@@ -1197,8 +1209,8 @@ class MainActivity : ComponentActivity() {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        DiagnosticLogger.error("Wi-Fi", "Incoming Wi-Fi session or file transfer failed.", error)
                         if (wifiReceiving) {
+                            DiagnosticLogger.error("Wi-Fi", "Incoming Wi-Fi session or file transfer failed.", error)
                             wifiStatus = "درخواست Wi-Fi ناامن یا نامعتبر رد شد: ${error.message ?: "خطای امنیتی"}"
                         }
                     } finally {
@@ -1210,8 +1222,10 @@ class MainActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                DiagnosticLogger.error("Wi-Fi", "Wi-Fi receiver loop failed.", error)
-                if (wifiReceiving) wifiStatus = "شروع یا ادامه دریافت Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
+                if (wifiReceiving) {
+                    DiagnosticLogger.error("Wi-Fi", "Wi-Fi receiver loop failed.", error)
+                    wifiStatus = "شروع یا ادامه دریافت Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
+                }
             } finally {
                 discoveryJob?.cancel()
                 try { udp?.close() } catch (_: Exception) { }

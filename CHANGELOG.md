@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.9]
+
+- Fixed QR re-pairing so a fresh invitation secret replaces a stale saved pairing key on both Android and Windows.
+- Added an explicit authenticated pairing-request identity while keeping the existing transfer identity format compatible.
+- Stopped requesting Android LocalOnlyHotspot automatically at app startup; hotspot hosting now starts only after the user chooses Create group.
+- Improved discovery diagnostics and suppressed expected socket-close noise during receiver shutdown.
+
 ## [3.5.8]
 
 - Restored visible Windows caption controls for minimize, maximize/restore, and close, with standard resize and drag behavior.

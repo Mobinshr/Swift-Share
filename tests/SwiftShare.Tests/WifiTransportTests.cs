@@ -98,6 +98,24 @@ public sealed class WifiTransportTests
     }
 
     [Fact]
+    public void PeerIdentityCanMarkAnExplicitQrPairingRequest()
+    {
+        using var output = new MemoryStream();
+        WifiTransport.WritePeerIdentity(
+            output, DeviceId, "My Android Phone", pairingRequest: true);
+
+        Assert.Equal(
+            $"SWIFT-SHARE-PEER/2|{DeviceId}|TXkgQW5kcm9pZCBQaG9uZQ|PAIR\n",
+            Encoding.UTF8.GetString(output.ToArray()));
+
+        output.Position = 0;
+        var parsed = WifiTransport.ReadPeerIdentity(output);
+        Assert.Equal(DeviceId, parsed.DeviceId);
+        Assert.Equal("My Android Phone", parsed.Name);
+        Assert.True(parsed.PairingRequest);
+    }
+
+    [Fact]
     public void DiscoveryRequestMustMatchExactly()
     {
         var request = Encoding.UTF8.GetBytes("SWIFT-SHARE-DISCOVER/2");

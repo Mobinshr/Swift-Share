@@ -6,7 +6,7 @@ Protocol version 2 defines the file frame used by the Wi-Fi transport. Each conn
 
 - **Wi-Fi direct hotspot:** The Android phone creates a local-only hotspot and the Windows laptop joins it. The transfer does not require a separate home/office router, shared LAN, or internet access. Automatic discovery uses UDP broadcast on port `43820`; file transfers use TCP on port `43821`.
 
-The Android local-only hotspot API can be unavailable or rejected by some device or OS configurations. During group creation, the Android app requests the required Wi-Fi permission and, on Android 10–12, may require Location Services to be enabled. If automatic hotspot startup fails, the app opens the system hotspot settings as a manual fallback and resumes group setup when the user returns with the hotspot active. This fallback is platform-dependent and must be validated on real devices.
+The Android app starts its Wi-Fi receive and discovery listeners at startup, but does not request a second local-only hotspot automatically. It requests a local-only hotspot only after the user explicitly chooses Create group. The Android local-only hotspot API can be unavailable or rejected by some device or OS configurations. During group creation, the Android app requests the required Wi-Fi permission and, on Android 10–12, may require Location Services to be enabled. If automatic hotspot startup fails, the app opens the system hotspot settings as a manual fallback and resumes group setup when the user returns with the hotspot active. This fallback is platform-dependent and must be validated on real devices.
 
 ## Wi-Fi session establishment and remembered pairing
 
@@ -15,6 +15,8 @@ Before a file frame is exchanged, both peers establish a mandatory encrypted ses
 The QR invitation is used to establish a remembered peer relationship. It contains connection information and a 256-bit pairing secret; it must only be scanned by the intended Swift Share device and should be treated as sensitive. The apps store the pairing secret locally: Android protects the pairing store with Android Keystore-backed AES-GCM encryption, while Windows protects it with current-user DPAPI.
 
 File transfers require a remembered QR-paired peer. The handshake authenticates both sides using the stored pairing secret together with fresh ephemeral ECDH session material. The receiving app still asks the user to approve every incoming file.
+
+The peer-identity preface uses `SWIFT-SHARE-PEER/1` for normal transfers. An explicit scan or paste of a fresh QR invitation uses `SWIFT-SHARE-PEER/2` with the `PAIR` marker. In this re-pair path, both devices authenticate with the secret carried by the current invitation, even if a saved pairing record exists; after successful pairing, the saved record is replaced and the one-time invitation secret is rotated. Re-pairing with this identity marker requires both apps to support it.
 
 This is a custom application-level protocol, not TLS, and it has not received an independent security audit.
 

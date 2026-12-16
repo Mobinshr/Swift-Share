@@ -20,7 +20,7 @@ internal data class WifiPeer(
     val pairingSecret: ByteArray? = null
 )
 
-internal data class WifiPeerIdentity(val deviceId: String, val name: String)
+internal data class WifiPeerIdentity(val deviceId: String, val name: String, val pairingRequest: Boolean = false)
 
 internal object WifiTransport {
     const val TCP_PORT = 43821
@@ -32,6 +32,7 @@ internal object WifiTransport {
     private const val RESPONSE_PREFIX = "SWIFT-SHARE-DEVICE/2"
     private const val INVITATION_PREFIX = "SWIFT-SHARE-CONNECT/2"
     private const val IDENTITY_PREFIX = "SWIFT-SHARE-PEER/1"
+    private const val PAIRING_IDENTITY_PREFIX = "SWIFT-SHARE-PEER/2"
 
     fun isDiscoveryRequest(bytes: ByteArray, length: Int): Boolean =
         String(bytes, 0, length, StandardCharsets.UTF_8) == REQUEST
@@ -73,9 +74,16 @@ internal object WifiTransport {
         }
     }
 
-    fun writePeerIdentity(output: OutputStream, deviceId: String, deviceName: String) {
+    fun writePeerIdentity(
+        output: OutputStream,
+        deviceId: String,
+        deviceName: String,
+        pairingRequest: Boolean = false
+    ) {
         require(isValidDeviceId(deviceId))
-        val line = "$IDENTITY_PREFIX|$deviceId|${encode(deviceName.take(80).ifBlank { "Android" })}\n"
+        val prefix = if (pairingRequest) PAIRING_IDENTITY_PREFIX else IDENTITY_PREFIX
+        val pairingMode = if (pairingRequest) "|PAIR" else ""
+        val line = "$prefix|$deviceId|${encode(deviceName.take(80).ifBlank { "Android" })}$pairingMode\n"
             .toByteArray(StandardCharsets.UTF_8)
         require(line.size <= 512)
         output.write(line)
@@ -92,12 +100,17 @@ internal object WifiTransport {
         }
         if (line.length > 512) throw SecurityException("اطلاعات هویت دستگاه بیش از حد بزرگ است.")
         val fields = line.toString().split('|')
-        if (fields.size != 3 || fields[0] != IDENTITY_PREFIX || !isValidDeviceId(fields[1])) {
+        val pairingRequest = when {
+            fields.size == 3 && fields[0] == IDENTITY_PREFIX -> false
+            fields.size == 4 && fields[0] == PAIRING_IDENTITY_PREFIX && fields[3] == "PAIR" -> true
+            else -> throw SecurityException("شناسه یا حالت درخواست دستگاه مقابل معتبر نیست.")
+        }
+        if (!isValidDeviceId(fields[1])) {
             throw SecurityException("شناسه دستگاه مقابل معتبر نیست.")
         }
         val name = try { decode(fields[2]).take(80).ifBlank { "Swift Share" } }
         catch (_: IllegalArgumentException) { throw SecurityException("نام دستگاه مقابل معتبر نیست.") }
-        return WifiPeerIdentity(fields[1], name)
+        return WifiPeerIdentity(fields[1], name, pairingRequest)
     }
 
     private fun isValidDeviceId(value: String): Boolean =

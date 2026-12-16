@@ -10,7 +10,7 @@ Every Wi-Fi TCP connection begins with a mandatory secure handshake before the f
 4. Each direction uses monotonically increasing record counters, unique 96-bit GCM nonces, and the counter as authenticated additional data. Records are limited to 64 KiB of plaintext.
 5. The regular file frame (filename, size, SHA-256 and payload) is transported only inside the encrypted record stream. SHA-256 remains an end-to-end file-integrity check; AES-GCM provides transport confidentiality and record integrity.
 
-QR pairing establishes the 256-bit secret shared by the two intended devices. The Android app stores its pairing data in an AES-GCM-encrypted record protected by an Android Keystore key. The Windows app protects its pairing data with DPAPI in the current user's scope.
+QR pairing establishes the 256-bit secret shared by the two intended devices. A fresh QR scan is an explicit re-pair operation: the peer-identity preface marks it separately from file transfer, and the receiving device authenticates it with the secret from the currently displayed invitation instead of preferring a possibly stale stored key. A successful re-pair replaces the previous local record and rotates the one-time invitation secret. The Android app stores its pairing data in an AES-GCM-encrypted record protected by an Android Keystore key. The Windows app protects its pairing data with DPAPI in the current user's scope.
 
 File transfers require QR pairing first. A remembered peer authenticates using the stored pairing secret together with fresh ephemeral ECDH session material. The receiving app still asks for approval for every incoming file.
 
@@ -25,7 +25,7 @@ File transfers require QR pairing first. A remembered peer authenticates using t
 ## Required validation
 
 Before relying on Wi-Fi mode for sensitive files, perform Android 10+ to Windows 10/11 interoperability testing on real devices and adapters. Test at least:
-- first-time QR pairing, paired reconnect, wrong pairing secrets, and pairing-store reset;
+- first-time QR pairing, paired reconnect, re-pair after a stale/mismatched stored key, wrong pairing secrets, and pairing-store reset;
 - a legacy/plaintext peer and unsupported handshake versions;
 - interrupted or malformed handshakes and truncated/tampered encrypted records;
 - replay, sequence reuse, and altered record authentication tags;

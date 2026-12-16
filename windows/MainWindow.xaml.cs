@@ -295,7 +295,7 @@ public partial class MainWindow : Window
         client.SendTimeout = 20_000;
         using var networkStream = client.GetStream();
         WifiTransport.WritePeerIdentity(
-            networkStream, _preferences.WifiDeviceId, Environment.MachineName);
+            networkStream, _preferences.WifiDeviceId, Environment.MachineName, pairingRequest: true);
         using (var secureSession = await Task.Run(() => SecureWifiSession.Establish(
             networkStream, initiator: true, pairingSecret: target.PairingSecret)))
         {
@@ -822,8 +822,14 @@ public partial class MainWindow : Window
                     AppDiagnostics.Info("Wi-Fi", "Incoming peer identity received; validating pairing and secure session.");
                     var storedSecret = WifiPairingStore.GetSecret(identity.DeviceId);
                     var isPaired = storedSecret is not null;
-                    var pairingSecret = storedSecret ?? _wifiInvitationSecret?.ToArray()
-                        ?? throw new CryptographicException("این دستگاه جفت نشده است و کد دعوت فعالی وجود ندارد.");
+                    AppDiagnostics.Info(
+                        "Wi-Fi",
+                        $"Incoming peer identity received. PairingRequest={identity.PairingRequest}; PreviouslyPaired={isPaired}.");
+                    var pairingSecret = identity.PairingRequest
+                        ? _wifiInvitationSecret?.ToArray()
+                            ?? throw new CryptographicException("برای جفت‌سازی مجدد، یک QR دعوت تازه نمایش دهید.")
+                        : storedSecret ?? _wifiInvitationSecret?.ToArray()
+                            ?? throw new CryptographicException("این دستگاه جفت نشده است و کد دعوت فعالی وجود ندارد.");
                     using var secureSession = await Task.Run(
                         () => SecureWifiSession.Establish(
                             networkStream, initiator: false, pairingSecret: pairingSecret), token);
@@ -834,8 +840,10 @@ public partial class MainWindow : Window
                             identity.DeviceId, identity.Name, client.Client.RemoteEndPoint?.ToString() ?? "", pairingSecret);
                         secureSession.Stream.WriteByte(WifiTransport.PairAcceptedCommand);
                         secureSession.Stream.Flush();
-                        if (!isPaired)
+                        if (identity.PairingRequest || !isPaired)
                         {
+                            // Rotate the one-time invitation after every successful QR pairing,
+                            // including replacement of a stale pairing key.
                             _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
                             ShowWifiConnectionQr();
                         }

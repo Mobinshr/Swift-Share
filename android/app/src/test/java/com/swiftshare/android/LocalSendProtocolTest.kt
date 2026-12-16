@@ -99,6 +99,7 @@ class LocalSendProtocolTest {
     fun buildsPrepareUploadMetadataWithV22FieldNames() {
         val info = LocalSendDeviceInfo(
             alias = "Swift Share",
+            version = LocalSendProtocol.VERSION,
             fingerprint = "sender-fingerprint",
             port = 53317,
             protocol = "https"

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.10]
+
+- Changed Android group joining to open the QR scanner directly without opening Wi-Fi settings or shutting down an active phone hotspot.
+- Preserved an app-managed local-only hotspot when switching to QR joining.
+- Bound outbound QR pairing to the phone's active local Wi-Fi/hotspot IPv4 address when available and added connection diagnostics.
+
 ## [3.5.9]
 
 - Fixed QR re-pairing so a fresh invitation secret replaces a stale saved pairing key on both Android and Windows.

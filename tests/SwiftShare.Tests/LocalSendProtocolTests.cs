@@ -150,6 +150,7 @@ public sealed class LocalSendProtocolTests
     {
         Assert.False(new LocalSendFileInfo { Id = "f", FileName = "../secret.txt", Size = 1, FileType = "text/plain" }.IsValid());
         Assert.False(new LocalSendFileInfo { Id = "f", FileName = "secret.txt", Size = 1, FileType = "text/plain", Sha256 = "bad" }.IsValid());
+        Assert.False(new LocalSendFileInfo { Id = "f", FileName = "huge.bin", Size = LocalSendProtocol.MaximumFileSize + 1, FileType = "application/octet-stream" }.IsValid());
         Assert.True(new LocalSendFileInfo { Id = "f", FileName = "photo.jpg", Size = 1, FileType = "image/jpeg" }.IsValid());
     }
 

@@ -65,7 +65,7 @@ internal class LocalSendTlsIdentity(context: Context) {
         val socket = createServerSslContext().serverSocketFactory
             .createServerSocket(port) as SSLServerSocket
         socket.enabledProtocols = supportedProtocols(socket.supportedProtocols)
-        socket.needClientAuth = true
+        socket.needClientAuth = false
         return socket
     }
 

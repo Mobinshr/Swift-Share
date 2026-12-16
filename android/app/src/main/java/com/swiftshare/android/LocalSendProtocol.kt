@@ -10,6 +10,7 @@ import org.json.JSONObject
  */
 internal object LocalSendProtocol {
     const val VERSION = "2.2"
+    const val MAX_FILE_SIZE = 107_374_182_400L
     const val DEFAULT_PORT = 53317
     const val MULTICAST_ADDRESS = "224.0.0.167"
     const val MULTICAST_PORT = 53317
@@ -154,7 +155,7 @@ internal data class LocalSendFileInfo(
             fileName.isNotBlank() &&
             !fileName.contains('/') &&
             !fileName.contains('\\') &&
-            size >= 0L &&
+            size in 0L..LocalSendProtocol.MAX_FILE_SIZE &&
             fileType.isNotBlank() &&
             (sha256 == null || sha256.matches(Regex("""(?i)[0-9a-f]{64}""")))
 

@@ -26,6 +26,9 @@ public partial class MainWindow : Window
     private CancellationTokenSource? _wifiCancellation;
     private Task? _wifiAcceptTask;
     private Task? _wifiDiscoveryTask;
+    private LocalSendHttpServer? _localSendServer;
+    private LocalSendDiscoveryService? _localSendDiscovery;
+    private LocalSendDeviceInfo? _localSendInfo;
     private byte[]? _wifiInvitationSecret;
     private string _wifiQrAddress = "";
     private bool _showGroupInvitation;
@@ -422,30 +425,39 @@ public partial class MainWindow : Window
         AppDiagnostics.Verbose("Wi-Fi", "Starting paired-device discovery.");
         var found = await WifiTransport.DiscoverAsync(TimeSpan.FromSeconds(3), CancellationToken.None);
         var trusted = found.Where(peer => WifiPairingStore.GetSecret(peer.DeviceId) is not null).ToArray();
-        AppDiagnostics.Info("Wi-Fi", $"Discovery completed. Visible={found.Count}; Paired={trusted.Length}");
+        var localSendPeers = _localSendDiscovery?.Devices.Select(peer =>
+            new WifiPeer(peer.Name, peer.Address, peer.Port, "localsend:" + peer.Fingerprint)).ToArray()
+            ?? Array.Empty<WifiPeer>();
+        var visiblePeers = trusted.Concat(localSendPeers)
+            .GroupBy(peer => peer.DeviceId, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First()).ToArray();
+        AppDiagnostics.Info("Wi-Fi", $"Discovery completed. Paired={trusted.Length}; LocalSend={localSendPeers.Length}");
         var selectedIdBeforeRefresh = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId;
         _wifiDevices.Clear();
-        foreach (var peer in trusted) _wifiDevices.Add(peer);
-        EmptyWifiDevicesText.Visibility = trusted.Length == 0
+        foreach (var peer in visiblePeers) _wifiDevices.Add(peer);
+        EmptyWifiDevicesText.Visibility = visiblePeers.Length == 0
             ? Visibility.Visible
             : Visibility.Collapsed;
-        var selectedPeer = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == selectedIdBeforeRefresh)
+        var selectedPeer = _wifiDevices.FirstOrDefault(peer =>
+                string.Equals(peer.DeviceId, selectedIdBeforeRefresh, StringComparison.OrdinalIgnoreCase))
             ?? _wifiDevices.FirstOrDefault();
         GroupDevicesList.SelectedItem = selectedPeer;
 
         var invitationIsVisible = _showGroupInvitation &&
             GroupQrPanel.Visibility == Visibility.Visible;
-        GroupSendButton.Visibility = trusted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        GroupDevicesPanel.Visibility = trusted.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        GroupActionsPanel.Visibility = trusted.Length > 0 || invitationIsVisible
+        GroupSendButton.Visibility = visiblePeers.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        GroupDevicesPanel.Visibility = visiblePeers.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        GroupActionsPanel.Visibility = visiblePeers.Length > 0 || invitationIsVisible
             ? Visibility.Collapsed
             : Visibility.Visible;
-        if (trusted.Length > 0)
+        if (visiblePeers.Length > 0)
         {
             _showGroupInvitation = false;
             GroupQrPanel.Visibility = Visibility.Collapsed;
             TransferStatusCard.Visibility = Visibility.Visible;
-            GroupConnectionStatus.Text = AppLocalization.T("گروه متصل است؛ ارسال و دریافت دوطرفه فعال است.", "Group connected. Two-way sending and receiving are enabled.");
+            GroupConnectionStatus.Text = AppLocalization.T(
+                "دستگاه‌های نزدیک آماده انتقال هستند.",
+                "Nearby devices are ready for file transfer.");
         }
         else
         {
@@ -455,11 +467,34 @@ public partial class MainWindow : Window
         }
         if (updateStatus)
         {
-            WifiStatusText.Text = trusted.Length == 0
-                ? AppLocalization.T("ابتدا لپ‌تاپ را به هات‌اسپات گوشی وصل کن و QR بالای صفحه را با گوشی اسکن کن؛ دستگاه جفت‌شده خودکار نمایش داده می‌شود.",
-                    "Connect the laptop to the phone's hotspot, then scan the QR above once. The paired phone will appear here automatically.")
-                : trusted.Length + AppLocalization.T(" دستگاه جفت‌شده روی هات‌اسپات گوشی آماده ارسال است.", " paired device(s) on the phone hotspot ready to send.");
+            WifiStatusText.Text = visiblePeers.Length == 0
+                ? AppLocalization.T(
+                    "برای کشف خودکار، هر دو دستگاه را به یک شبکه Wi-Fi وصل کن؛ می‌توانی همچنان از QR گروه Swift Share هم استفاده کنی.",
+                    "Connect both devices to the same Wi-Fi network for automatic discovery. The Swift Share group QR is still available.")
+                : localSendPeers.Length > 0
+                    ? AppLocalization.T("دستگاه LocalSend در شبکه پیدا شد؛ آن را برای ارسال انتخاب کن.", "LocalSend device found. Select it to send files.")
+                    : trusted.Length + AppLocalization.T(" دستگاه جفت‌شده Swift Share آماده ارسال است.", " paired Swift Share device(s) ready to send.");
         }
+        UpdateSendButtonState();
+    }
+
+    private void AddLocalSendPeer(LocalSendDiscoveredDevice device)
+    {
+        if (!IsLoaded) return;
+        var id = "localsend:" + device.Fingerprint;
+        var existing = _wifiDevices.FirstOrDefault(peer =>
+            peer.DeviceId.Equals(id, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null) _wifiDevices.Remove(existing);
+        _wifiDevices.Add(new WifiPeer(device.Name, device.Address, device.Port, id));
+        EmptyWifiDevicesText.Visibility = Visibility.Collapsed;
+        GroupSendButton.Visibility = Visibility.Visible;
+        GroupDevicesPanel.Visibility = Visibility.Visible;
+        GroupActionsPanel.Visibility = Visibility.Collapsed;
+        GroupQrPanel.Visibility = Visibility.Collapsed;
+        TransferStatusCard.Visibility = Visibility.Visible;
+        GroupConnectionStatus.Text = AppLocalization.T("دستگاه LocalSend پیدا شد: ", "LocalSend device found: ") + device.Name;
+        if (GroupDevicesList.SelectedItem is not WifiPeer)
+            GroupDevicesList.SelectedItem = _wifiDevices.LastOrDefault();
         UpdateSendButtonState();
     }
     private async Task SendWifiAsync()
@@ -529,6 +564,22 @@ public partial class MainWindow : Window
                     $"Sending file {index + 1} of {files.Length}: {Path.GetFileName(filePath)}");
                 StatusText.Text = AppLocalization.T("در حال اتصال به ", "Connecting to ") + target.Name + "…";
                 TransferProgress.Value = 0;
+                if (target.DeviceId.StartsWith("localsend:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var fingerprint = target.DeviceId["localsend:".Length..];
+                    var localPeer = _localSendDiscovery?.Devices.FirstOrDefault(peer =>
+                        peer.Fingerprint.Equals(fingerprint, StringComparison.OrdinalIgnoreCase))
+                        ?? throw new InvalidOperationException("The LocalSend device is no longer available.");
+                    var localInfo = _localSendInfo
+                        ?? throw new InvalidOperationException("LocalSend is not ready on this computer.");
+                    await LocalSendTransferClient.SendFileAsync(
+                        localPeer, localInfo, filePath, progress, token);
+                    AppDiagnostics.Info("LocalSend", "Outgoing file was accepted and verified by " + target.Name);
+                    WifiStatusText.Text = AppLocalization.T("فایل با LocalSend ارسال شد: ", "File sent with LocalSend: ")
+                        + Path.GetFileName(filePath);
+                    continue;
+                }
+
                 using var client = new TcpClient();
                 _activeSendWifiClient = client;
                 try
@@ -754,6 +805,70 @@ public partial class MainWindow : Window
             _wifiDiscoveryTask = WifiTransport.RespondToDiscoveryAsync(
                 discoveryServer, Environment.MachineName, _preferences.WifiDeviceId, token);
 
+            // LocalSend uses its own default port and protocol; keep the existing
+            // private Swift Share transport available for already-paired devices.
+            try
+            {
+                var localInfo = new LocalSendDeviceInfo
+                {
+                    Alias = Environment.MachineName,
+                    Version = LocalSendProtocol.Version,
+                    DeviceModel = "Windows",
+                    DeviceType = "desktop",
+                    Fingerprint = LocalSendTlsIdentity.Fingerprint,
+                    Port = LocalSendProtocol.DefaultPort,
+                    Protocol = "https",
+                    Download = false
+                };
+                var localServer = new LocalSendHttpServer(
+                    localInfo,
+                    _preferences.SaveFolder,
+                    async (alias, files, approvalToken) =>
+                    {
+                        approvalToken.ThrowIfCancellationRequested();
+                        var fileNames = string.Join(Environment.NewLine, files.Take(5)
+                            .Select(file => "• " + file.FileName));
+                        if (files.Count > 5)
+                            fileNames += Environment.NewLine + "… " + (files.Count - 5) + " more";
+                        var decision = await Dispatcher.InvokeAsync(() => MessageBox.Show(
+                            this,
+                            AppLocalization.T("دستگاه «", "Device “") + alias +
+                            AppLocalization.T("» می‌خواهد فایل‌های زیر را بفرستد:", "” wants to send these files:") +
+                            Environment.NewLine + fileNames + Environment.NewLine + Environment.NewLine +
+                            AppLocalization.T("دریافت را تأیید می‌کنی؟", "Accept these files?"),
+                            AppLocalization.T("درخواست دریافت LocalSend", "LocalSend receive request"),
+                            MessageBoxButton.YesNo,
+                            MessageBoxImage.Question));
+                        return decision == MessageBoxResult.Yes && !approvalToken.IsCancellationRequested;
+                    },
+                    path =>
+                    {
+                        AppDiagnostics.Info("LocalSend", "Incoming file verified and saved: " + Path.GetFileName(path));
+                        if (!Dispatcher.HasShutdownStarted)
+                            _ = Dispatcher.BeginInvoke(new Action(() =>
+                            {
+                                WifiStatusText.Text = AppLocalization.T("فایل LocalSend دریافت شد: ", "LocalSend file received: ")
+                                    + Path.GetFileName(path);
+                                StatusText.Text = AppLocalization.T("دریافت LocalSend کامل شد.", "LocalSend receive completed.");
+                            }));
+                    });
+                localServer.Start();
+                _localSendInfo = localInfo;
+                _localSendServer = localServer;
+                _localSendDiscovery = new LocalSendDiscoveryService(
+                    localInfo,
+                    peer => _ = Dispatcher.BeginInvoke(new Action(() => AddLocalSendPeer(peer))),
+                    message => AppDiagnostics.Verbose("LocalSend", message));
+            }
+            catch (Exception localSendError)
+            {
+                AppDiagnostics.Error("LocalSend", "LocalSend service could not start; the existing Swift Share transport remains available.", localSendError);
+                try { _localSendServer?.Dispose(); } catch { }
+                _localSendServer = null;
+                _localSendDiscovery = null;
+                _localSendInfo = null;
+            }
+
             try
             {
                 ShowWifiConnectionQr();
@@ -908,6 +1023,14 @@ public partial class MainWindow : Window
         _wifiListener = null;
         try { _wifiDiscoveryServer?.Dispose(); } catch { }
         _wifiDiscoveryServer = null;
+        try { _localSendServer?.Dispose(); } catch { }
+        _localSendServer = null;
+        if (_localSendDiscovery is { } localDiscovery)
+        {
+            _localSendDiscovery = null;
+            _ = localDiscovery.DisposeAsync();
+        }
+        _localSendInfo = null;
         cancellation?.Dispose();
 
         if (_wifiInvitationSecret is { } invitationSecret)

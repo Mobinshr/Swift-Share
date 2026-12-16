@@ -138,6 +138,7 @@ class LocalSendProtocolTest {
     fun rejectsUnsafeFileNamesAndInvalidChecksums() {
         assertFalse(LocalSendFileInfo("f", "../secret.txt", 1, "text/plain").isValid())
         assertFalse(LocalSendFileInfo("f", "secret.txt", 1, "text/plain", "bad").isValid())
+        assertFalse(LocalSendFileInfo("f", "huge.bin", LocalSendProtocol.MAX_FILE_SIZE + 1, "application/octet-stream").isValid())
         assertTrue(LocalSendFileInfo("f", "photo.jpg", 1, "image/jpeg").isValid())
     }
 

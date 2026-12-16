@@ -10,6 +10,7 @@ namespace SwiftShare;
 internal static class LocalSendProtocol
 {
     internal const string Version = "2.2";
+    internal const long MaximumFileSize = 107_374_182_400L;
     internal const int DefaultPort = 53317;
     internal const string MulticastAddress = "224.0.0.167";
     internal const int MulticastPort = 53317;
@@ -188,6 +189,7 @@ internal sealed record LocalSendFileInfo
         !FileName.Contains('/') &&
         !FileName.Contains('\\') &&
         Size >= 0 &&
+        Size <= LocalSendProtocol.MaximumFileSize &&
         !string.IsNullOrWhiteSpace(FileType) &&
         (Sha256 is null || (Sha256.Length == 64 && Sha256.All(Uri.IsHexDigit)));
 }

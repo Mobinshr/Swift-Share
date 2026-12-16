@@ -197,6 +197,11 @@ class UpdateCleanupReceiver : BroadcastReceiver() {
 
 class MainActivity : ComponentActivity() {
     private val wifiPeers = mutableStateListOf<WifiPeer>()
+    private val localSendPeers = mutableStateListOf<LocalSendDiscoveredDevice>()
+    @Volatile private var localSendIdentity: LocalSendTlsIdentity? = null
+    @Volatile private var localSendInfo: LocalSendDeviceInfo? = null
+    @Volatile private var localSendServer: LocalSendHttpServer? = null
+    @Volatile private var localSendDiscovery: LocalSendDiscovery? = null
     private var selectedWifiHost by mutableStateOf("")
     private var wifiStatus by mutableStateOf("هم‌اکنون دستگاهی جست‌وجو نشده است.")
     private var groupInvitation by mutableStateOf("")
@@ -440,6 +445,7 @@ class MainActivity : ComponentActivity() {
         appServicesStarted = true
         DiagnosticLogger.info("App", "Starting device services. Transport=Wi-Fi; API=${Build.VERSION.SDK_INT}")
         startWifiReceiving()
+        startLocalSendServices()
         // Do not request LocalOnlyHotspot at startup: it conflicts with an already-active
         // Android tethering hotspot and is unnecessary when this phone is joining a PC host.
         // Hosting starts only after the user explicitly chooses Create group.
@@ -448,6 +454,98 @@ class MainActivity : ComponentActivity() {
     }
 
 
+
+    private fun startLocalSendServices() {
+        if (localSendServer != null || localSendDiscovery != null) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val identity = LocalSendTlsIdentity(applicationContext)
+                val deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                val info = LocalSendDeviceInfo(
+                    alias = deviceName,
+                    version = LocalSendProtocol.VERSION,
+                    fingerprint = identity.fingerprint,
+                    deviceModel = deviceName,
+                    deviceType = "mobile",
+                    port = LocalSendProtocol.DEFAULT_PORT,
+                    protocol = "https",
+                    download = false
+                )
+                val server = LocalSendHttpServer(
+                    applicationContext,
+                    identity,
+                    info,
+                    approveIncoming = { alias, files -> requestLocalSendApproval(alias, files) },
+                    onFileReceived = { name ->
+                        runOnUiThread {
+                            wifiStatus = "فایل LocalSend دریافت شد: $name (Downloads/Swift Share)"
+                            history = "دریافت LocalSend: $name"
+                        }
+                    }
+                )
+                server.start()
+                val discovery = LocalSendDiscovery(applicationContext, identity, info) { device ->
+                    runOnUiThread {
+                        localSendPeers.removeAll { it.fingerprint.equals(device.fingerprint, ignoreCase = true) }
+                        localSendPeers.add(device)
+                        refreshVisibleWifiPeers()
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    localSendIdentity = identity
+                    localSendInfo = info
+                    localSendServer = server
+                    localSendDiscovery = discovery
+                    localSendPeers.clear()
+                    localSendPeers.addAll(discovery.devices())
+                    refreshVisibleWifiPeers()
+                    DiagnosticLogger.info("LocalSend", "HTTPS API and v2.2 multicast discovery started.")
+                }
+                discovery.start()
+            } catch (error: Exception) {
+                DiagnosticLogger.error("LocalSend", "Could not start LocalSend v2.2 services.", error)
+                withContext(Dispatchers.Main) {
+                    wifiStatus = "راه‌اندازی LocalSend ناموفق بود: ${error.message ?: "خطای شبکه"}"
+                }
+            }
+        }
+    }
+
+    private suspend fun requestLocalSendApproval(
+        alias: String,
+        files: List<LocalSendFileInfo>
+    ): Boolean {
+        val approval = CompletableDeferred<Boolean>()
+        val details = files.take(3).joinToString("، ") { it.fileName } +
+            if (files.size > 3) " و ${files.size - 3} فایل دیگر" else ""
+        val ready = withContext(Dispatchers.Main) {
+            if (incomingApproval != null) false
+            else {
+                incomingApproval = approval
+                incomingDeviceName = "$alias می‌خواهد فایل بفرستد: $details"
+                true
+            }
+        }
+        if (!ready) return false
+        return try {
+            withTimeoutOrNull(60_000L) { approval.await() } ?: false
+        } finally {
+            withContext(Dispatchers.Main) {
+                if (incomingApproval === approval) incomingApproval = null
+                incomingDeviceName = null
+            }
+        }
+    }
+
+    private fun refreshVisibleWifiPeers() {
+        val paired = wifiPeers.filterNot { it.deviceId.startsWith("localsend:", ignoreCase = true) }
+        val visible = paired + localSendPeers.map { it.asWifiPeer() }
+        wifiPeers.clear()
+        wifiPeers.addAll(visible.distinctBy { it.deviceId.lowercase() })
+        if (wifiPeers.none { it.selectionKey() == selectedWifiHost }) {
+            selectedWifiHost = wifiPeers.firstOrNull()?.selectionKey().orEmpty()
+        }
+    }
 
     private fun chooseWifiFile() {
         filePicker.launch(arrayOf("*/*"))
@@ -706,7 +804,7 @@ class MainActivity : ComponentActivity() {
                 WifiPairingStore.save(this@MainActivity, pairedPeer)
                 wifiPeers.removeAll { it.deviceId == pairedPeer.deviceId }
                 wifiPeers.add(0, pairedPeer)
-                selectedWifiHost = pairedPeer.host
+                selectedWifiHost = pairedPeer.selectionKey()
                 wifiStatus = "اتصال با \"${pairedPeer.name}\" جفت شد؛ از این به بعد هر دو دستگاه می‌توانند فایل بفرستند."
                 if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
                     val queued = pendingWifiUris
@@ -724,7 +822,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun selectWifiPeer(host: String) {
-        selectedWifiHost = host
+        val selected = wifiPeers.firstOrNull { it.selectionKey() == host || it.host == host }
+        selectedWifiHost = selected?.selectionKey() ?: host
         if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
             val queued = pendingWifiUris
             sendWifiFiles(queued)
@@ -948,19 +1047,22 @@ class MainActivity : ComponentActivity() {
                         candidate.copy(pairingSecret = trusted.pairingSecret)
                     }
                 }
+                val localsend = localSendDiscovery?.devices()?.map { it.asWifiPeer() }.orEmpty()
                 wifiPeers.clear()
-                wifiPeers.addAll(paired)
+                wifiPeers.addAll((paired + localsend).distinctBy { it.deviceId.lowercase() })
                 if (!silent) DiagnosticLogger.info(
                     "Wi-Fi",
-                    "Discovery completed. VisibleCount=${discovered.size}; PairedCount=${paired.size}."
+                    "Discovery completed. VisibleCount=${discovered.size}; PairedCount=${paired.size}; LocalSendCount=${localsend.size}."
                 )
-                if (paired.none { it.host == selectedWifiHost }) {
-                    selectedWifiHost = paired.firstOrNull()?.host.orEmpty()
+                if (wifiPeers.none { it.selectionKey() == selectedWifiHost }) {
+                    selectedWifiHost = wifiPeers.firstOrNull()?.selectionKey().orEmpty()
                 }
                 if (!silent) {
-                    wifiStatus = if (paired.isEmpty())
-                        "هنوز دستگاه جفت‌شده‌ای پیدا نشد؛ ابتدا لپ‌تاپ را به هات‌اسپات همین گوشی وصل کن و QR ویندوز را یک‌بار اسکن کن."
-                    else "${paired.size} دستگاه جفت‌شده در هات‌اسپات گوشی آماده ارسال است."
+                    wifiStatus = when {
+                        localsend.isNotEmpty() -> "دستگاه LocalSend در شبکه پیدا شد؛ آن را برای ارسال انتخاب کن."
+                        paired.isNotEmpty() -> "${paired.size} دستگاه جفت‌شده در هات‌اسپات گوشی آماده ارسال است."
+                        else -> "هنوز دستگاهی پیدا نشد؛ هر دو دستگاه را به یک شبکه Wi-Fi وصل کن یا از QR گروه Swift Share استفاده کن."
+                    }
                 }
             } catch (error: Exception) {
                 if (!silent) DiagnosticLogger.error("Wi-Fi", "Device discovery failed.", error)
@@ -972,7 +1074,7 @@ class MainActivity : ComponentActivity() {
     private fun sendWifiFiles(uris: List<Uri>) {
         if (sendInProgress || uris.isEmpty()) return
         DiagnosticLogger.info("Wi-Fi", "Outgoing transfer queue started. FileCount=${uris.size}")
-        val target = wifiPeers.firstOrNull { it.host == selectedWifiHost } ?: run {
+        val target = wifiPeers.firstOrNull { it.selectionKey() == selectedWifiHost || it.host == selectedWifiHost } ?: run {
             pendingWifiUris = uris
             wifiStatus = "فایل‌ها انتخاب شدند؛ لپ‌تاپ را به هات‌اسپات همین گوشی وصل کن و QR ویندوز را اسکن کن."
             return
@@ -986,7 +1088,29 @@ class MainActivity : ComponentActivity() {
                 for ((index, uri) in uris.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     wifiStatus = "در حال ارسال فایل ${index + 1} از ${uris.size} به ${target.name}…"
-                    if (!sendWifiFileOnce(uri, target, index + 1, uris.size)) {
+                    val localsendPeer = if (target.deviceId.startsWith("localsend:", ignoreCase = true)) {
+                        localSendDiscovery?.devices()?.firstOrNull {
+                            ("localsend:" + it.fingerprint).equals(target.deviceId, ignoreCase = true)
+                        }
+                    } else null
+                    if (target.deviceId.startsWith("localsend:", ignoreCase = true)) {
+                        val discoveredPeer = localsendPeer
+                            ?: throw IllegalStateException("دستگاه LocalSend دیگر در شبکه قابل دسترسی نیست.")
+                        val info = localSendInfo ?: throw IllegalStateException("سرویس LocalSend آماده نیست.")
+                        val identity = localSendIdentity ?: throw IllegalStateException("هویت امن LocalSend آماده نیست.")
+                        val prepared = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
+                        try {
+                            LocalSendTransferClient.sendFile(discoveredPeer, info, identity, prepared.file) { value ->
+                                runOnUiThread { progress = value }
+                            }
+                            progress = 1f
+                            history = "ارسال LocalSend به ${target.name}: ${prepared.name}"
+                            wifiStatus = "فایل ${index + 1} از ${uris.size} با LocalSend ارسال و تأیید شد."
+                        } finally {
+                            prepared.file.delete()
+                            if (activePreparedSendFile === prepared.file) activePreparedSendFile = null
+                        }
+                    } else if (!sendWifiFileOnce(uri, target, index + 1, uris.size)) {
                         allSucceeded = false
                         break
                     }
@@ -1000,6 +1124,9 @@ class MainActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 wifiStatus = "ارسال لغو شد؛ ممکن است فایل جاری درست پیش از لغو در مقصد کامل شده باشد."
                 throw cancelled
+            } catch (error: Exception) {
+                DiagnosticLogger.error("Wi-Fi", "Outgoing file queue failed.", error)
+                wifiStatus = "ارسال فایل ناموفق بود: ${error.message ?: "خطای شبکه"}"
             } finally {
                 activePreparedSendFile?.delete()
                 activePreparedSendFile = null
@@ -1297,6 +1424,13 @@ class MainActivity : ComponentActivity() {
 
     private fun stopWifiReceiving() {
         wifiReceiving = false
+        try { localSendDiscovery?.close() } catch (_: Exception) { }
+        localSendDiscovery = null
+        try { localSendServer?.close() } catch (_: Exception) { }
+        localSendServer = null
+        localSendIdentity = null
+        localSendInfo = null
+        localSendPeers.clear()
         try { activeWifiSocket?.close() } catch (_: Exception) { }
         try { wifiDiscoverySocket?.close() } catch (_: Exception) { }
         try { wifiServerSocket?.close() } catch (_: Exception) { }
@@ -1615,6 +1749,8 @@ private fun PermissionsIntroDialog(
         textContentColor = SharePalette.Muted
     )
 }
+private fun WifiPeer.selectionKey(): String = "$host|$port|$deviceId"
+
 @androidx.compose.runtime.Composable
 private fun MainScreen(
     progress: Float,
@@ -1750,9 +1886,9 @@ private fun MainScreen(
                         DeviceItem(
                             name = peer.name,
                             detail = peer.host,
-                            selected = selectedWifiHost == peer.host,
+                            selected = selectedWifiHost == peer.selectionKey(),
                             icon = Icons.Rounded.Devices,
-                            onClick = { onSelectWifi(peer.host) }
+                            onClick = { onSelectWifi(peer.selectionKey()) }
                         )
                     }
                     Text(

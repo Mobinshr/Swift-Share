@@ -161,7 +161,6 @@ internal sealed class LocalSendDiscoveryService : IAsyncDisposable
         using var handler = new HttpClientHandler();
         if (announcement.Protocol == "https")
         {
-            handler.ClientCertificates.Add(LocalSendTlsIdentity.Certificate);
             handler.SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
             handler.ServerCertificateCustomValidationCallback = (_, certificate, _, _) =>
             {

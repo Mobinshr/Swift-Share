@@ -15,7 +15,7 @@ internal data class LocalSendDiscoveredDevice(
     val fingerprint: String, val version: String, val deviceModel: String?,
     val deviceType: String?, val download: Boolean
 ) {
-    fun asWifiPeer() = WifiPeer(name, host, port, fingerprint, null)
+    fun asWifiPeer() = WifiPeer(name, host, port, "localsend:" + fingerprint, null)
 }
 
 /** LocalSend v2.2 multicast with verified HTTP register probing and HTTPS pinning. */

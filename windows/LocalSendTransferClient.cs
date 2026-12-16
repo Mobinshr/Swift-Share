@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -47,7 +48,7 @@ internal static class LocalSendTransferClient
         var prepareUri = new Uri(baseAddress, LocalSendProtocol.PrepareUpload);
         using var prepareBody = new StringContent(
             JsonSerializer.Serialize(request, LocalSendProtocol.JsonOptions), Encoding.UTF8, "application/json");
-        using var prepareResponse = await client.PostAsync(prepareUri, prepareBody, token).ConfigureAwait(false);
+        using var prepareResponse = await client.PostAsync(prepareUri.AbsoluteUri, prepareBody, token).ConfigureAwait(false);
         if (prepareResponse.StatusCode == HttpStatusCode.NoContent) return;
         if (!prepareResponse.IsSuccessStatusCode)
             throw new HttpRequestException("The LocalSend receiver rejected file preparation: " +
@@ -69,7 +70,7 @@ internal static class LocalSendTransferClient
                 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
             using var content = new StreamContent(file, 128 * 1024);
             content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(metadata.FileType);
-            using var uploadRequest = new HttpRequestMessage(HttpMethod.Post, uploadUri) { Content = content };
+            using var uploadRequest = new HttpRequestMessage(HttpMethod.Post, uploadUri.AbsoluteUri) { Content = content };
             using var uploadResponse = await client.SendAsync(
                 uploadRequest, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             if (!uploadResponse.IsSuccessStatusCode)
@@ -84,7 +85,7 @@ internal static class LocalSendTransferClient
                 using var cancel = new HttpRequestMessage(
                     HttpMethod.Post,
                     new Uri(baseAddress, LocalSendProtocol.Cancel + "?sessionId=" +
-                        Uri.EscapeDataString(preparation.SessionId)));
+                        Uri.EscapeDataString(preparation.SessionId)).AbsoluteUri);
                 using var ignored = await client.SendAsync(cancel, token).ConfigureAwait(false);
             }
             catch { }

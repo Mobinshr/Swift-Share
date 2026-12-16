@@ -118,7 +118,7 @@ internal static class WifiTransport
         ValidateDeviceId(deviceId);
         var prefix = pairingRequest ? PairingIdentityPrefix : IdentityPrefix;
         var pairingMode = pairingRequest ? "|PAIR" : "";
-        var line = Encoding.UTF8.GetBytes($"{prefix}|{deviceId}|{Encode(deviceName)}{pairingMode}\\n");
+        var line = Encoding.UTF8.GetBytes($"{prefix}|{deviceId}|{Encode(deviceName)}{pairingMode}\n");
         if (line.Length > 512) throw new InvalidDataException("The peer identity is too large.");
         stream.Write(line);
         stream.Flush();

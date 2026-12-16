@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.12]
+
+- Added phone-hosted WebShare: a browser-based local transfer page for devices connected to the phone's Wi-Fi hotspot, allowing uploads to the phone and downloads from it without a Windows client or internet connection.
+- Added a temporary authenticated QR/link for browser access, upload progress, safe file naming, and explicit server start/stop controls.
+- Preserved the existing app-to-app Wi-Fi transfer flow.
+
 ## [3.5.11]
 
 - Fixed Android Keystore AES-GCM pairing persistence by allowing the Keystore to generate the encryption IV, resolving Huawei EMUI 12 `Caller-provided IV not permitted` failures.

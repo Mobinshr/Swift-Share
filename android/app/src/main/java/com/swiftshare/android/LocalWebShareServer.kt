@@ -25,6 +25,7 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -41,6 +42,7 @@ internal class LocalWebShareServer(context: Context, val port: Int = DEFAULT_POR
     private val key = ByteArray(32).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
     private val closed = AtomicBoolean(false)
     private val workers = Executors.newFixedThreadPool(4)
+    private val clients = ConcurrentHashMap.newKeySet<Socket>()
     @Volatile private var listener: ServerSocket? = null
     @Volatile private var acceptThread: Thread? = null
 
@@ -66,7 +68,15 @@ internal class LocalWebShareServer(context: Context, val port: Int = DEFAULT_POR
             try {
                 val socket = server.accept()
                 socket.soTimeout = 120_000
-                workers.execute { handle(socket) }
+                clients.add(socket)
+                try {
+                    workers.execute {
+                        try { handle(socket) } finally { clients.remove(socket) }
+                    }
+                } catch (_: RuntimeException) {
+                    clients.remove(socket)
+                    runCatching { socket.close() }
+                }
             } catch (_: SocketException) {
                 if (closed.get()) return
             } catch (_: IOException) {
@@ -303,6 +313,8 @@ internal class LocalWebShareServer(context: Context, val port: Int = DEFAULT_POR
         if (!closed.compareAndSet(false, true)) return
         runCatching { listener?.close() }
         listener = null
+        clients.toList().forEach { runCatching { it.close() } }
+        clients.clear()
         workers.shutdownNow()
         acceptThread = null
     }

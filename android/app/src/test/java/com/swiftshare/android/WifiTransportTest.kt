@@ -97,7 +97,7 @@ class WifiTransportTest {
             output, deviceId, "My Android Phone", pairingRequest = true
         )
         assertEquals(
-            "SWIFT-SHARE-PEER/2|$deviceId|TXkgQW5kcm9pZCBQaG9uZQ|PAIR\\n",
+            "SWIFT-SHARE-PEER/2|$deviceId|TXkgQW5kcm9pZCBQaG9uZQ|PAIR\n",
             output.toByteArray().toString(Charsets.UTF_8)
         )
 

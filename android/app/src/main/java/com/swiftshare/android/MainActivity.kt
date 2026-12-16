@@ -237,6 +237,10 @@ class MainActivity : ComponentActivity() {
     private var wifiHotspotName by mutableStateOf("")
     private var wifiHotspotPassword by mutableStateOf("")
     private var wifiHotspotStatus by mutableStateOf("در حال آماده‌سازی نقطه اتصال گوشی…")
+    private var browserShareRunning by mutableStateOf(false)
+    private var browserShareUrl by mutableStateOf("")
+    private var browserShareStatus by mutableStateOf("برای اتصال از مرورگر، اشتراک‌گذاری را روشن کن.")
+    @Volatile private var browserShareServer: LocalWebShareServer? = null
     private var wifiLocationRequired by mutableStateOf(false)
     private var groupJoinRequested = false
     private var manualHotspotSetupPending = false
@@ -315,6 +319,12 @@ class MainActivity : ComponentActivity() {
                             sending = sendInProgress,
                             onCancelSend = { cancelSend() },
                             history = history,
+                            browserShareUrl = browserShareUrl,
+                            browserShareRunning = browserShareRunning,
+                            browserShareStatus = browserShareStatus,
+                            onStartBrowserShare = { startBrowserShare() },
+                            onStopBrowserShare = { stopBrowserShare() },
+                            onCopyBrowserShareUrl = { copyBrowserShareUrl() },
                             updateAvailable = availableUpdate != null,
                             onOpenUpdates = {
                                 if (availableUpdate != null) showUpdateDialog = true
@@ -1543,8 +1553,124 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+
+    private fun startBrowserShare() {
+        if (browserShareRunning) {
+            lifecycleScope.launch {
+                refreshBrowserShareAddress()
+                if (browserShareUrl.isBlank()) openTetherSettings()
+            }
+            return
+        }
+        browserShareStatus = "در حال راه‌اندازی صفحهٔ انتقال فایل…"
+        lifecycleScope.launch {
+            try {
+                val server = withContext(Dispatchers.IO) {
+                    LocalWebShareServer(applicationContext).also { it.start() }
+                }
+                browserShareServer = server
+                browserShareRunning = true
+                refreshBrowserShareAddress()
+                if (browserShareUrl.isBlank()) {
+                    browserShareStatus = "سرور آماده است؛ هات‌اسپات همراه گوشی را در تنظیمات روشن کن."
+                    openTetherSettings()
+                }
+                DiagnosticLogger.info("WebShare", "Browser transfer server started on port " + server.port)
+            } catch (error: Exception) {
+                browserShareRunning = false
+                browserShareUrl = ""
+                browserShareStatus = "راه‌اندازی انتقال با مرورگر ناموفق بود: " + (error.message ?: "خطای شبکه")
+                DiagnosticLogger.error("WebShare", "Could not start the browser transfer server.", error)
+            }
+        }
+    }
+
+    private suspend fun refreshBrowserShareAddress() {
+        val server = browserShareServer ?: return
+        val host = withContext(Dispatchers.IO) { findHotspotIpv4Address() }
+        if (host.isNullOrBlank()) {
+            browserShareUrl = ""
+            browserShareStatus = "سرور فعال است؛ هات‌اسپات همراه گوشی را روشن کن و دوباره بررسی آدرس را بزن."
+        } else {
+            browserShareUrl = server.urlFor(host)
+            browserShareStatus = "آمادهٔ اتصال؛ لپ‌تاپ را به هات‌اسپات گوشی وصل کن."
+        }
+    }
+
+    private fun findHotspotIpv4Address(): String? {
+        return try {
+            val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return null
+            var bestScore = Int.MIN_VALUE
+            var bestAddress: String? = null
+            while (interfaces.hasMoreElements()) {
+                val network = interfaces.nextElement()
+                if (!network.isUp || network.isLoopback || network.isVirtual) continue
+                val name = network.name.lowercase()
+                val hotspotInterface = name.contains("softap") || name.contains("tether") ||
+                    name == "ap0" || name.startsWith("ap")
+                val addresses = network.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val address = addresses.nextElement() as? java.net.Inet4Address ?: continue
+                    if (!address.isSiteLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress) continue
+                    val host = address.hostAddress ?: continue
+                    val score = when {
+                        host == "192.168.43.1" -> 1000
+                        host == "192.168.49.1" -> 950
+                        hotspotInterface -> 900
+                        host.startsWith("192.168.") && name.contains("wlan") -> 800
+                        host.startsWith("192.168.") -> 650
+                        name.contains("wlan") -> 500
+                        else -> 100
+                    }
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestAddress = host
+                    }
+                }
+            }
+            bestAddress
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun openTetherSettings() {
+        try {
+            startActivity(Intent("android.settings.TETHER_SETTINGS"))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+            } catch (error: Exception) {
+                browserShareStatus = "بازکردن تنظیمات هات‌اسپات ناموفق بود: " + (error.message ?: "خطا")
+            }
+        }
+    }
+
+    private fun copyBrowserShareUrl() {
+        if (browserShareUrl.isBlank()) return
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Swift Share Web", browserShareUrl))
+        browserShareStatus = "آدرس اتصال کپی شد؛ آن را در مرورگر لپ‌تاپ وارد کن."
+    }
+
+    private fun stopBrowserShare() {
+        val server = browserShareServer
+        browserShareServer = null
+        browserShareRunning = false
+        browserShareUrl = ""
+        browserShareStatus = "اشتراک‌گذاری مرورگر متوقف شد؛ هات‌اسپات گوشی روشن می‌ماند."
+        lifecycleScope.launch(Dispatchers.IO) { runCatching { server?.close() } }
+        DiagnosticLogger.info("WebShare", "Browser transfer server stopped.")
+    }
+
     override fun onResume() {
         super.onResume()
+        if (browserShareRunning) {
+            lifecycleScope.launch {
+                delay(350L)
+                refreshBrowserShareAddress()
+            }
+        }
         if (manualHotspotSetupPending) {
             manualHotspotSetupPending = false
             resumeManualHotspotGroupSetup()
@@ -1570,17 +1696,17 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        browserShareServer?.close()
+        browserShareServer = null
         sendJob?.cancel()
         try { activeWifiSocket?.close() } catch (_: Exception) { }
         try { activeWifiSendSocket?.close() } catch (_: Exception) { }
-
         activePreparedSendFile?.delete()
         activePreparedSendFile = null
         stopWifiReceiving()
         super.onDestroy()
     }
 }
-
 @androidx.compose.runtime.Composable
 private fun PermissionsIntroDialog(
     dontShowAgain: Boolean,
@@ -1621,6 +1747,12 @@ private fun MainScreen(
     sending: Boolean,
     onCancelSend: () -> Unit,
     history: String,
+    browserShareUrl: String,
+    browserShareRunning: Boolean,
+    browserShareStatus: String,
+    onStartBrowserShare: () -> Unit,
+    onStopBrowserShare: () -> Unit,
+    onCopyBrowserShareUrl: () -> Unit,
     updateAvailable: Boolean,
     onOpenUpdates: () -> Unit,
     incomingDeviceName: String?,
@@ -1670,6 +1802,16 @@ private fun MainScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings) }
+        item {
+            BrowserShareCard(
+                url = browserShareUrl,
+                running = browserShareRunning,
+                status = browserShareStatus,
+                onStart = onStartBrowserShare,
+                onStop = onStopBrowserShare,
+                onCopy = onCopyBrowserShareUrl
+            )
+        }
         if (!connected) {
             item {
                 Column(
@@ -1870,6 +2012,132 @@ private fun MainScreen(
             },
             dismissButton = { TextButton(onClick = onRejectIncoming) { Text("رد") } }
         )
+    }
+}
+
+
+@androidx.compose.runtime.Composable
+private fun BrowserShareCard(
+    url: String,
+    running: Boolean,
+    status: String,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onCopy: () -> Unit
+) {
+    val qrBitmap = remember(url) {
+        if (url.isBlank()) null else runCatching {
+            val matrix = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, 480, 480)
+            Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888).apply {
+                for (y in 0 until matrix.height) {
+                    for (x in 0 until matrix.width) {
+                        setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                    }
+                }
+            }
+        }.getOrNull()
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(260, easing = FastOutSlowInEasing)),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = SharePalette.Surface)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Wifi, contentDescription = null, tint = SharePalette.Mint)
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    "انتقال فایل با مرورگر",
+                    modifier = Modifier.weight(1f),
+                    color = SharePalette.Text,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text("WEB", color = SharePalette.Mint, style = MaterialTheme.typography.labelSmall)
+            }
+            Text(
+                "بدون نصب برنامه روی ویندوز؛ گوشی هات‌اسپات می‌سازد و لپ‌تاپ فقط با مرورگر وصل می‌شود.",
+                color = SharePalette.Muted,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(status, color = if (url.isNotBlank()) SharePalette.Mint else SharePalette.Muted,
+                style = MaterialTheme.typography.bodySmall)
+            if (!running) {
+                ActionButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "راه‌اندازی انتقال با مرورگر",
+                    icon = Icons.Rounded.Wifi,
+                    accent = SharePalette.Primary,
+                    onClick = onStart
+                )
+            } else if (url.isBlank()) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                    color = SharePalette.Mint,
+                    trackColor = SharePalette.SurfaceSoft
+                )
+                Text(
+                    "در تنظیمات گوشی، «نقطه اتصال همراه» را روشن کن. برای اشتراک اینترنت، دیتای موبایل را هم روشن بگذار.",
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                ActionButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "بازکردن تنظیمات هات‌اسپات",
+                    icon = Icons.Rounded.Refresh,
+                    accent = SharePalette.Primary,
+                    onClick = onStart
+                )
+                TextButton(onClick = onStop) { Text("توقف سرور مرورگر") }
+            } else {
+                if (qrBitmap != null) {
+                    Image(
+                        bitmap = qrBitmap.asImageBitmap(),
+                        contentDescription = "کد QR اتصال مرورگر",
+                        modifier = Modifier.size(176.dp)
+                            .background(Color.White, RoundedCornerShape(12.dp))
+                            .padding(7.dp)
+                    )
+                }
+                Text(
+                    "لپ‌تاپ را به هات‌اسپات گوشی وصل کن و این آدرس را در مرورگر باز کن:",
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    url,
+                    color = SharePalette.Primary,
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    "انتقال فایل بدون اینترنت انجام می‌شود؛ با روشن بودن دیتای موبایل، اینترنت لپ‌تاپ هم از گوشی تأمین می‌شود.",
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    ActionButton(
+                        modifier = Modifier.weight(1f),
+                        label = "کپی آدرس",
+                        icon = Icons.Rounded.FolderOpen,
+                        accent = SharePalette.Primary,
+                        onClick = onCopy
+                    )
+                    ActionButton(
+                        modifier = Modifier.weight(1f),
+                        label = "توقف",
+                        icon = Icons.Rounded.Close,
+                        accent = SharePalette.SurfaceRaised,
+                        contentColor = SharePalette.Text,
+                        onClick = onStop
+                    )
+                }
+            }
+        }
     }
 }
 

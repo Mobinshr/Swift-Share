@@ -152,7 +152,8 @@ internal class LocalSendDiscovery(
 
     private fun registerWithPeer(host: String, announced: LocalSendDeviceInfo): LocalSendDiscoveredDevice? {
         val protocol = announced.protocol ?: return null
-        val url = URL(protocol + "://" + host + ":" + announced.port + LocalSendProtocol.REGISTER)
+        val port = announced.port ?: return null
+        val url = URL(protocol + "://" + host + ":" + port + LocalSendProtocol.REGISTER)
         val body = localInfo.toRegisterJson().toString().toByteArray(StandardCharsets.UTF_8)
         val connection = url.openConnection() as HttpURLConnection
         try {
@@ -180,7 +181,7 @@ internal class LocalSendDiscovery(
                     !remote.fingerprint.equals(fingerprint, true)) return null
             }
             return LocalSendDiscoveredDevice(
-                remote.alias, host, announced.port, protocol, remote.fingerprint, remote.version,
+                remote.alias, host, port, protocol, remote.fingerprint, remote.version,
                 remote.deviceModel ?: announced.deviceModel,
                 remote.deviceType ?: announced.deviceType, remote.download
             )

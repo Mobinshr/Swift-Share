@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.5.11]
+
+- Fixed Android Keystore AES-GCM pairing persistence by allowing the Keystore to generate the encryption IV, resolving Huawei EMUI 12 `Caller-provided IV not permitted` failures.
+- Select the Android local IPv4 interface by matching the Windows QR target subnet before binding the pairing socket, avoiding accidental binding to an unrelated network interface.
+
 ## [3.5.10]
 
 - Changed Android group joining to open the QR scanner directly without opening Wi-Fi settings or shutting down an active phone hotspot.

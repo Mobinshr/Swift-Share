@@ -692,7 +692,12 @@ public sealed partial class MainWindow : Window
         else
         {
             var picker = new FileOpenPicker();
-            picker.FileTypeFilter.Add("*");
+            foreach (var extension in new[]
+            {
+                "*", ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp",
+                ".py", ".pyw", ".pyi", ".ipynb", ".pyx", ".pxd", ".pxi"
+            })
+                picker.FileTypeFilter.Add(extension);
             WinRT.Interop.InitializeWithWindow.Initialize(
                 picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
             var selectedFiles = await picker.PickMultipleFilesAsync();

@@ -108,28 +108,121 @@ jobs:
         run: dotnet test tests/SwiftShare.Tests/SwiftShare.Tests.csproj -c Release
       - name: Build WinUI 3 Windows client
         run: dotnet build windows/WinUI/SwiftShare.WinUI.csproj -c Release -r win-x64 -p:Platform=x64
-      - name: Publish self-contained Windows application for the Setup installer
+      - name: Publish self-contained WinUI 3 application for the Setup installer
         shell: pwsh
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain a semantic version such as 0.2.0." }
-          dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o artifacts/windows
-          if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "SwiftShare.exe was not produced." }
-      - name: Smoke test the published Windows application startup in Persian and English
+          if ($version -notmatch '^\d+\.\d+\.\d+      - name: Build standard Windows installer
         shell: pwsh
         run: |
-          $exe = (Resolve-Path 'artifacts/windows/SwiftShare.exe').Path
+          $version = (Get-Content VERSION -Raw).Trim()
+          $sourceDir = (Resolve-Path 'artifacts/windows').Path
+          $iconFile = (Resolve-Path 'windows/Assets/SwiftShare.ico').Path
+          $outputDir = Join-Path $PWD 'artifacts/installer'
+          New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+          }
+          if (!(Test-Path $iscc)) { throw 'Inno Setup compiler was not installed.' }
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$sourceDir" "/DOutputDir=$outputDir" "/DIconFile=$iconFile" 'windows/installer/SwiftShare.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE." }
+          $setup = Join-Path $outputDir "Swift-Share-v$version-win-x64-Setup.exe"
+          if (!(Test-Path $setup)) { throw 'The Windows setup installer was not produced.' }
+          if ((Get-Item $setup).Length -lt 1048576) { throw 'The Windows setup installer is unexpectedly small.' }
+      - name: Install v3.5.12 and verify in-place upgrade to WinUI 3
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          $legacyVersion = '3.5.12'
+          $legacyUrl = 'https://github.com/Mobinshr/Swift-Share/releases/download/v3.5.12/Swift-Share-v3.5.12-win-x64-Setup.exe'
+          $legacyHash = '1dbe67e89ee1e59d4c58af538c93b31b2196711aace9aab14b751bdda5432f37'
+          $legacyDirectory = Join-Path $PWD 'artifacts/legacy'
+          New-Item -ItemType Directory -Path $legacyDirectory -Force | Out-Null
+          $legacySetup = Join-Path $legacyDirectory "Swift-Share-v$legacyVersion-win-x64-Setup.exe"
+          Invoke-WebRequest -Uri $legacyUrl -OutFile $legacySetup
+          $actualLegacyHash = (Get-FileHash $legacySetup -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualLegacyHash -ne $legacyHash) {
+            throw "The downloaded v$legacyVersion installer SHA-256 did not match the published release digest."
+          }
+
+          $setup = (Resolve-Path (Get-ChildItem 'artifacts/installer/Swift-Share-v*-win-x64-Setup.exe' | Select-Object -First 1).FullName).Path
+          $install = Join-Path $env:LOCALAPPDATA 'Programs/Swift Share'
+          $exe = Join-Path $install 'SwiftShare.exe'
           $settingsDirectory = Join-Path $env:APPDATA 'Swift Share'
-          New-Item -ItemType Directory -Path $settingsDirectory -Force | Out-Null
           $settingsFile = Join-Path $settingsDirectory 'settings.json'
-          $diagnosticFile = Join-Path $env:LOCALAPPDATA 'Swift Share\startup.log'
+          $diagnosticDirectory = Join-Path $env:LOCALAPPDATA 'Swift Share'
+          New-Item -ItemType Directory -Path $settingsDirectory -Force | Out-Null
+          New-Item -ItemType Directory -Path $diagnosticDirectory -Force | Out-Null
+          $diagnosticFile = Join-Path $diagnosticDirectory 'startup.log'
+          $saveFolder = Join-Path $env:USERPROFILE 'Downloads/Swift Share Upgrade Test'
+          New-Item -ItemType Directory -Path $saveFolder -Force | Out-Null
+          $deviceId = 'a4d9281cbecf47b9a8124f89d0356e71'
+
+          @{
+            Language = 'fa'
+            PreferredTransport = 'wifi'
+            AutoCheckUpdates = $false
+            DiagnosticsEnabled = $true
+            DiagnosticsLevel = 'INFO'
+            SaveFolder = $saveFolder
+            WifiDeviceId = $deviceId
+          } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+
+          Write-Host "Installing the existing WPF v$legacyVersion package as the upgrade baseline."
+          $legacyInstaller = Start-Process -FilePath $legacySetup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
+          if ($legacyInstaller.ExitCode -ne 0) {
+            throw "The legacy v$legacyVersion installer failed with exit code $($legacyInstaller.ExitCode)."
+          }
+          if (!(Test-Path $exe) -or !(Test-Path (Join-Path $install '.swiftshare-installed'))) {
+            throw "The legacy Setup did not install Swift Share in the expected per-user folder."
+          }
+
+          if (Test-Path $diagnosticFile) { Remove-Item $diagnosticFile -Force }
+          $legacyProcess = Start-Process -FilePath $exe -WorkingDirectory $install -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $legacyProcess.Refresh()
+            $legacyDiagnostics = if (Test-Path $diagnosticFile) { Get-Content $diagnosticFile -Raw } else { '' }
+            if ($legacyProcess.HasExited -or
+                $legacyDiagnostics -notmatch 'Startup completed' -or
+                $legacyDiagnostics -notmatch ('Version=' + [regex]::Escape($legacyVersion))) {
+              throw ("The legacy WPF v$legacyVersion installation did not start correctly." + [Environment]::NewLine + $legacyDiagnostics)
+            }
+          }
+          finally {
+            $legacyProcess.Refresh()
+            if (!$legacyProcess.HasExited) {
+              Stop-Process -Id $legacyProcess.Id -Force
+              Wait-Process -Id $legacyProcess.Id -Timeout 10 -ErrorAction SilentlyContinue
+            }
+          }
+
+          Write-Host "Upgrading the existing WPF installation to WinUI 3 v$version without uninstalling it."
+          $installer = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
+          if ($installer.ExitCode -ne 0) {
+            throw "The WinUI 3 Setup installer failed with exit code $($installer.ExitCode)."
+          }
+          if (!(Test-Path $exe) -or !(Test-Path (Join-Path $install '.swiftshare-installed'))) {
+            throw "The WinUI 3 Setup did not place the app and installation marker in the expected per-user folder."
+          }
+
+          $savedSettings = Get-Content $settingsFile -Raw | ConvertFrom-Json
+          if ($savedSettings.SaveFolder -ne $saveFolder -or $savedSettings.WifiDeviceId -ne $deviceId) {
+            throw "The WPF-to-WinUI upgrade did not preserve the save folder and paired-device identity."
+          }
 
           foreach ($language in @('fa', 'en')) {
-            @{ Language = $language } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
-            Write-Host "Launching Swift Share with language '$language'."
-            $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+            if (Test-Path $diagnosticFile) { Remove-Item $diagnosticFile -Force }
+            $savedSettings.Language = $language
+            $savedSettings.AutoCheckUpdates = $false
+            $savedSettings.DiagnosticsEnabled = $true
+            $savedSettings.DiagnosticsLevel = 'INFO'
+            $savedSettings | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+            Write-Host "Launching installed WinUI 3 Swift Share v$version in '$language'."
+            $process = Start-Process -FilePath $exe -WorkingDirectory $install -PassThru
             try {
-              Start-Sleep -Seconds 8
+              Start-Sleep -Seconds 10
               $process.Refresh()
               $diagnostics = if (Test-Path $diagnosticFile) {
                 Get-Content $diagnosticFile -Raw
@@ -138,12 +231,463 @@ jobs:
               }
 
               if ($process.HasExited) {
-                throw ("SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
+                throw ("Installed WinUI 3 SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
               }
-              if ($diagnostics -notmatch 'Startup completed') {
-                throw ("Swift Share did not report a completed startup for language '$language'." + [Environment]::NewLine + $diagnostics)
+              if ($diagnostics -notmatch 'Startup completed' -or
+                  $diagnostics -notmatch 'UI=WinUI 3' -or
+                  $diagnostics -notmatch ('Version=' + [regex]::Escape($version))) {
+                throw ("The installed app did not complete WinUI 3 startup as v$version in language '$language'." + [Environment]::NewLine + $diagnostics)
               }
-              Write-Host "Swift Share started successfully in '$language' and remained active."
+              Write-Host "Installed WinUI 3 Swift Share v$version started successfully in '$language'."
+            }
+            finally {
+              $process.Refresh()
+              if (!$process.HasExited) {
+                Stop-Process -Id $process.Id -Force
+                Wait-Process -Id $process.Id -Timeout 10 -ErrorAction SilentlyContinue
+              }
+            }
+          }
+
+          $uninstaller = Get-ChildItem $install -Filter 'unins*.exe' | Select-Object -First 1
+          if ($null -ne $uninstaller) {
+            Start-Process -FilePath $uninstaller.FullName -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait
+          }
+          if (!(Test-Path $settingsFile)) {
+            throw "Uninstalling Swift Share removed the user's settings, which must remain outside the application folder."
+          }
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: swift-share-windows-installer
+          path: artifacts/installer/Swift-Share-v*-win-x64-Setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  prepare-release:
+    name: Automatically tag a tested main build
+    if: github.ref == 'refs/heads/main'
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      should_release: ${{ steps.release.outputs.should_release }}
+      app_version: ${{ steps.release.outputs.app_version }}
+      release_tag: ${{ steps.release.outputs.release_tag }}
+      version_code: ${{ steps.release.outputs.version_code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Create or reuse release tag
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION must contain a semantic version such as 0.2.0."; exit 1; }
+          TAG="v$VERSION"
+          APK_NAME="Swift-Share-v$VERSION.apk"
+          SETUP_NAME="Swift-Share-v$VERSION-win-x64-Setup.exe"
+          IFS='.' read -r VERSION_MAJOR VERSION_MINOR VERSION_PATCH <<< "$VERSION"
+          VERSION_CODE=$((VERSION_MAJOR * 1000000 + VERSION_MINOR * 10000 + VERSION_PATCH * 100 + 1))
+
+          echo "app_version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+          # If the release already has every expected asset, this commit has nothing to publish.
+          EXISTING_ASSETS="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null || true)"
+          if printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$APK_NAME" \
+             && printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$SETUP_NAME"; then
+            echo "Release $TAG already contains all required assets."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Never move an existing version tag to another commit.
+          REMOTE_TAG_SHA="$(git ls-remote --refs origin "refs/tags/$TAG" | awk 'NR == 1 { print $1 }')"
+          if [[ -n "$REMOTE_TAG_SHA" ]]; then
+            git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
+            TAG_COMMIT="$(git rev-parse "$TAG^{commit}")"
+            if [[ "$TAG_COMMIT" != "$GITHUB_SHA" ]]; then
+              # Permit only a workflow-only repair after an immutable tag was created.
+              if ! git merge-base --is-ancestor "$TAG_COMMIT" "$GITHUB_SHA"; then
+                echo "::error::Existing tag $TAG is not an ancestor of this main commit."
+                exit 1
+              fi
+              TAG_VERSION="$(git show "$TAG_COMMIT:VERSION" | tr -d '[:space:]')"
+              if [[ "$TAG_VERSION" != "$VERSION" ]]; then
+                echo "::error::Existing tag $TAG belongs to another app version."
+                exit 1
+              fi
+              CHANGED_PATHS="$(git diff --name-only "$TAG_COMMIT" "$GITHUB_SHA")"
+              if [[ "$CHANGED_PATHS" != ".github/workflows/build.yml" ]]; then
+                echo "::error::Existing tag may only be reused after a workflow-only repair."
+                exit 1
+              fi
+              echo "Reusing immutable tag $TAG after a workflow-only repair."
+            else
+              echo "Reusing existing tag $TAG for this exact commit."
+            fi
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" "$GITHUB_SHA" -m "Swift Share $TAG"
+            git push origin "refs/tags/$TAG"
+            echo "Created release tag $TAG."
+          fi
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+
+  android-release:
+    name: Signed Android release APK
+    if: needs.prepare-release.outputs.should_release == 'true'
+    needs: [android, prepare-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
+      - name: Restore permanent signing credentials from shared bundle
+        shell: bash
+        env:
+          MOBIN_APPS_SIGNING_BUNDLE: ${{ secrets.MOBIN_APPS_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, os, re, subprocess
+          from pathlib import Path
+
+          bundle = os.environ.get("MOBIN_APPS_SIGNING_BUNDLE", "")
+          if not bundle.strip():
+              raise SystemExit("Missing MOBIN_APPS_SIGNING_BUNDLE repository secret")
+
+          names = (
+              "ANDROID_KEYSTORE_BASE64",
+              "ANDROID_KEYSTORE_PASSWORD",
+              "ANDROID_KEY_ALIAS",
+              "ANDROID_KEY_PASSWORD",
+          )
+          headers = re.compile(
+              r"(?m)^[ \t]*(" + "|".join(map(re.escape, names)) + r")[ \t]*$"
+          )
+
+          def read_value(name):
+              current = re.search(rf"(?m)^[ \t]*{re.escape(name)}[ \t]*$", bundle)
+              if not current:
+                  raise SystemExit(f"Bundle is missing {name}")
+              start = current.end()
+              if bundle[start:start + 2] == "\r\n":
+                  start += 2
+              elif bundle[start:start + 1] == "\n":
+                  start += 1
+              following = headers.search(bundle, start)
+              end = following.start() if following else len(bundle)
+              value = bundle[start:end].strip()
+              if not value:
+                  raise SystemExit(f"Bundle has an empty {name}")
+              return value
+
+          encoded = re.sub(r"\s+", "", read_value("ANDROID_KEYSTORE_BASE64"))
+          keystore = base64.b64decode(encoded, validate=True)
+          if not keystore:
+              raise SystemExit("Decoded keystore is empty")
+
+          path = Path(os.environ["RUNNER_TEMP"]) / "mobin-apps-release.jks"
+          path.write_bytes(keystore)
+          path.chmod(0o600)
+          values = {
+              "ANDROID_KEYSTORE_BASE64": encoded,
+              "ANDROID_KEYSTORE_PASSWORD": read_value("ANDROID_KEYSTORE_PASSWORD"),
+              "ANDROID_KEY_ALIAS": read_value("ANDROID_KEY_ALIAS"),
+              "ANDROID_KEY_PASSWORD": read_value("ANDROID_KEY_PASSWORD"),
+          }
+          if any("\n" in value or "\r" in value for value in values.values()):
+              raise SystemExit("Signing bundle contains an invalid multiline value")
+          subprocess.run(
+              ["keytool", "-list", "-keystore", str(path),
+               "-storepass", values["ANDROID_KEYSTORE_PASSWORD"],
+               "-alias", values["ANDROID_KEY_ALIAS"]],
+              check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+          )
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              for key, value in values.items():
+                  env_file.write(f"{key}={value}\n")
+          print("Shared signing bundle parsed and keystore validated.")
+          PY
+      - name: Build permanent-signed Android APK
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
+        run: |
+          set -euo pipefail
+          [[ "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gradle -p android -PappVersion="$APP_VERSION" :app:assembleRelease --no-daemon
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+      - name: Upload signed Android APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: swift-share-android-release
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish stable release
+    if: needs.prepare-release.outputs.should_release == 'true'
+    needs: [android-release, windows, prepare-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout release metadata and changelog
+        uses: actions/checkout@v7
+      - name: Download signed Android APK
+        uses: actions/download-artifact@v7
+        with:
+          name: swift-share-android-release
+          path: artifacts/android
+      - name: Download Windows installer
+        uses: actions/download-artifact@v7
+        with:
+          name: swift-share-windows-installer
+          path: artifacts/installer
+      - name: Prepare versioned release assets (APK and Windows Setup only)
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
+        run: |
+          set -euo pipefail
+          VERSION="$APP_VERSION"
+          APK_NAME="Swift-Share-v$VERSION.apk"
+          SETUP_NAME="Swift-Share-v$VERSION-win-x64-Setup.exe"
+          mkdir -p release-assets
+          cp artifacts/android/app-release.apk "release-assets/$APK_NAME"
+          cp "artifacts/installer/$SETUP_NAME" "release-assets/$SETUP_NAME"
+          test -s "release-assets/$APK_NAME"
+          test -s "release-assets/$SETUP_NAME"
+          [[ "$(find release-assets -maxdepth 1 -type f | wc -l)" -eq 2 ]]
+          sha256sum "release-assets/$APK_NAME" "release-assets/$SETUP_NAME"
+
+      - name: Prepare version-specific release notes
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
+          VERSION_CODE: ${{ needs.prepare-release.outputs.version_code }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.release_tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          version = os.environ["APP_VERSION"]
+          lines = Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
+          heading = f"## [{version}]"
+          try:
+              start = lines.index(heading) + 1
+          except ValueError:
+              raise SystemExit(f"CHANGELOG.md has no exact section for VERSION={version}")
+          end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+          notes = "\n".join(lines[start:end]).strip()
+          if not notes or not any(line.lstrip().startswith("- ") for line in notes.splitlines()):
+              raise SystemExit(f"CHANGELOG.md section {heading} is empty")
+          metadata = [
+              f"App version: {version}",
+              "Package: com.swiftshare.android",
+              f"Version code: {os.environ['VERSION_CODE']}",
+              "Minimum Android: 10",
+              f"Release tag: {os.environ['RELEASE_TAG']}",
+              f"APK file: Swift-Share-v{version}.apk",
+              f"Windows Setup file: Swift-Share-v{version}-win-x64-Setup.exe",
+              f"Commit: {os.environ['COMMIT_SHA']}",
+              "",
+              "## تغییرات",
+              notes,
+              "",
+          ]
+          Path("release-notes.md").write_text("\n".join(metadata), encoding="utf-8")
+          PY
+      - name: Publish stable GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.prepare-release.outputs.release_tag }}
+          name: Swift Share v${{ needs.prepare-release.outputs.app_version }}
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          body_path: release-notes.md
+          files: |
+            release-assets/*
+
+  cleanup-merged-branches:
+    name: Clean up branches from merged pull requests
+    if: >-
+      always() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.android.result == 'success' &&
+      needs.windows.result == 'success' &&
+      needs.prepare-release.result == 'success' &&
+      (needs.release.result == 'success' || needs.release.result == 'skipped')
+    needs: [android, windows, prepare-release, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Delete only branches whose current tip matches a merged PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repository="$GITHUB_REPOSITORY"
+          branches="$(gh api --paginate --slurp "repos/$repository/branches?per_page=100" | jq -c 'add')"
+          merged_prs="$(gh api --paginate --slurp "repos/$repository/pulls?state=closed&per_page=100" | jq -c 'add')"
+          open_prs="$(gh api --paginate --slurp "repos/$repository/pulls?state=open&per_page=100" | jq -c 'add')"
+          deleted=0
+
+          while IFS=$'\t' read -r branch sha; do
+            [[ -n "$branch" ]] || continue
+            [[ "$branch" == "main" ]] && continue
+
+            if jq -e --arg name "$branch" --arg repo "$repository" \
+              'any(.[]; .head.ref == $name and .head.repo.full_name == $repo)' \
+              <<< "$open_prs" >/dev/null; then
+              echo "Keeping $branch: an open pull request still uses it."
+              continue
+            fi
+
+            if jq -e --arg name "$branch" --arg sha "$sha" --arg repo "$repository" \
+              'any(.[]; .merged_at != null and .head.sha == $sha and .head.repo.full_name == $repo)' \
+              <<< "$merged_prs" >/dev/null; then
+              echo "Deleting merged branch: $branch"
+              gh api --method DELETE "repos/$repository/git/refs/heads/$branch"
+              deleted=$((deleted + 1))
+            else
+              echo "Keeping $branch: its current tip is not an exact merged PR head."
+            fi
+          done < <(jq -r '.[] | select(.protected != true) | [.name, .commit.sha] | @tsv' <<< "$branches")
+
+          # Remove only legacy branches whose exact tips were reviewed against main.
+          # If a branch moved or an open PR starts using it, keep it for manual review.
+          branches_after_merged_cleanup="$(gh api --paginate --slurp "repos/$repository/branches?per_page=100" | jq -c 'add')"
+          declare -A audited_obsolete_branches=(
+            ["feat/v3.0.0-secure-wifi"]="5c5f030b485039336a9333e1ebe0de625393483f"
+            ["feature/v0.3.0-wifi-settings-localization"]="07ed4d79091fcab790f8df4c6a271dae3a9c49d4"
+            ["fix/wifi-only-transfer-hardening"]="5a3afed0d1c99e0d9d8e636e4182788c23fefd47"
+            ["maintenance/protocol-docs-release-notes"]="ab00fadcf193e5c94bbbac1c5a3316b0ad678242"
+          )
+          for branch in "${!audited_obsolete_branches[@]}"; do
+            current_sha="$(jq -r --arg name "$branch" '[.[] | select(.name == $name) | .commit.sha][0] // empty' <<< "$branches_after_merged_cleanup")"
+            [[ -n "$current_sha" ]] || continue
+            if [[ "$current_sha" != "${audited_obsolete_branches[$branch]}" ]]; then
+              echo "Keeping $branch: its tip changed after the audit."
+              continue
+            fi
+            if jq -e --arg name "$branch" --arg repo "$repository" \\
+              'any(.[]; .head.ref == $name and .head.repo.full_name == $repo)' \\
+              <<< "$open_prs" >/dev/null; then
+              echo "Keeping $branch: an open pull request still uses it."
+              continue
+            fi
+            echo "Deleting audited obsolete branch: $branch"
+            gh api --method DELETE "repos/$repository/git/refs/heads/$branch"
+            deleted=$((deleted + 1))
+          done
+
+          echo "Branch cleanup complete. Deleted $deleted merged branch(es)."
+
+      - name: Keep only the five latest stable releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          releases="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -c 'add // []')"
+          mapfile -t old_tags < <(
+            jq -r '
+              map(select(.draft == false and .prerelease == false and .published_at != null))
+              | sort_by(.published_at)
+              | reverse
+              | .[5:]
+              | .[].tag_name
+            ' <<< "$releases"
+          )
+
+          for tag in "${old_tags[@]}"; do
+            [[ -n "$tag" ]] || continue
+            echo "Deleting stable release outside the five newest: $tag"
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          done
+
+          echo "Release cleanup complete. Kept the five newest stable releases."
+
+) { throw "VERSION must contain a semantic version such as 0.2.0." }
+          dotnet publish windows/WinUI/SwiftShare.WinUI.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:WindowsAppSDKSelfContained=true -p:Version=$version -o artifacts/windows
+          if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "The WinUI 3 SwiftShare.exe was not produced." }
+          $publishedFiles = @(Get-ChildItem artifacts/windows -Recurse -File)
+          if ($publishedFiles.Count -lt 10) { throw "The self-contained WinUI 3 publish output is incomplete ($($publishedFiles.Count) files)." }
+          Write-Host "Published $($publishedFiles.Count) self-contained WinUI 3 files."
+      - name: Smoke test the published WinUI 3 application in Persian and English
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'artifacts/windows/SwiftShare.exe').Path
+          $settingsDirectory = Join-Path $env:APPDATA 'Swift Share'
+          New-Item -ItemType Directory -Path $settingsDirectory -Force | Out-Null
+          $settingsFile = Join-Path $settingsDirectory 'settings.json'
+          $diagnosticDirectory = Join-Path $env:LOCALAPPDATA 'Swift Share'
+          New-Item -ItemType Directory -Path $diagnosticDirectory -Force | Out-Null
+          $diagnosticFile = Join-Path $diagnosticDirectory 'startup.log'
+
+          foreach ($language in @('fa', 'en')) {
+            if (Test-Path $diagnosticFile) { Remove-Item $diagnosticFile -Force }
+            @{
+              Language = $language
+              AutoCheckUpdates = $false
+              DiagnosticsEnabled = $true
+              DiagnosticsLevel = 'INFO'
+            } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+
+            Write-Host "Launching published WinUI 3 Swift Share with language '$language'."
+            $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+            try {
+              Start-Sleep -Seconds 10
+              $process.Refresh()
+              $diagnostics = if (Test-Path $diagnosticFile) {
+                Get-Content $diagnosticFile -Raw
+              } else {
+                '<No startup diagnostic file was created.>'
+              }
+
+              if ($process.HasExited) {
+                throw ("WinUI 3 SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
+              }
+              if ($diagnostics -notmatch 'Startup completed' -or
+                  $diagnostics -notmatch 'UI=WinUI 3' -or
+                  $diagnostics -notmatch ('Version=' + [regex]::Escape($version))) {
+                throw ("WinUI 3 did not complete startup as v$version in language '$language'." + [Environment]::NewLine + $diagnostics)
+              }
+              Write-Host "Published WinUI 3 Swift Share v$version started successfully in '$language'."
             }
             finally {
               $process.Refresh()

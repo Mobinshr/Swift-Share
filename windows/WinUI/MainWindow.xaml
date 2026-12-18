@@ -59,7 +59,11 @@
         </Border>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <Grid x:Name="MainContentGrid" MaxWidth="1180" HorizontalAlignment="Center" Margin="24" RowSpacing="20">\n                <Grid.RowDefinitions>\n                    <RowDefinition Height="Auto" />\n                    <RowDefinition Height="Auto" />\n                </Grid.RowDefinitions>
+            <Grid x:Name="MainContentGrid" MaxWidth="1180" HorizontalAlignment="Center" Margin="24" RowSpacing="20">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1.12*" />
                     <ColumnDefinition Width="0.88*" />

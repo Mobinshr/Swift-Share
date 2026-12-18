@@ -832,6 +832,7 @@ class MainActivity : ComponentActivity() {
 
                 override fun onStopped() {
                     wifiHotspotReservation = null
+                    if (isFinishing || isDestroyed) return
                     wifiHotspotName = ""
                     wifiHotspotPassword = ""
                     wifiHotspotStartRequested = false

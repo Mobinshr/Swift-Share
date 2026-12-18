@@ -20,7 +20,7 @@ require(versionParts.size == 3) { "VERSION must contain exactly three numeric co
 val majorVersion = versionParts[0]
 val minorVersion = versionParts[1]
 val patchVersion = versionParts[2]
-require(majorVersion in 0..21 && minorVersion in 0..999 && patchVersion in 0..99_999) {
+require(majorVersion in 0..20 && minorVersion in 0..999 && patchVersion in 0..99_999) {
     "VERSION exceeds the supported Android version-code component ranges."
 }
 val appVersionCodeLong = majorVersion.toLong() * 100_000_000L +

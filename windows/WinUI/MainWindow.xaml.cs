@@ -25,7 +25,9 @@ public sealed partial class MainWindow : Window
     private readonly ObservableCollection<WifiPeer> _wifiDevices = new();
     private readonly AppPreferences _preferences;
     private readonly DispatcherQueueTimer _updateTimer;
+    private readonly DispatcherQueueTimer _updateBlinkTimer;
     private readonly DispatcherQueueTimer _wifiDiscoveryTimer;
+    private bool _updateBlinkPhase;
 
     private string[] _pendingWifiFiles = Array.Empty<string>();
     private TcpListener? _wifiListener;
@@ -80,6 +82,16 @@ public sealed partial class MainWindow : Window
         _updateTimer = DispatcherQueue.CreateTimer();
         _updateTimer.Interval = TimeSpan.FromHours(6);
         _updateTimer.IsRepeating = true;
+        _updateBlinkTimer = DispatcherQueue.CreateTimer();
+        _updateBlinkTimer.Interval = TimeSpan.FromMilliseconds(620);
+        _updateBlinkTimer.IsRepeating = true;
+        _updateBlinkTimer.Tick += (_, _) =>
+        {
+            _updateBlinkPhase = !_updateBlinkPhase;
+            UpdateIndicatorHalo.Opacity = _availableUpdate is null
+                ? 0
+                : _updateBlinkPhase ? 0.42 : 0.06;
+        };
         _updateTimer.Tick += async (_, _) =>
         {
             if (_preferences.AutoCheckUpdates &&
@@ -112,6 +124,7 @@ public sealed partial class MainWindow : Window
             NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
             _wifiDiscoveryTimer.Stop();
             _updateTimer.Stop();
+            _updateBlinkTimer.Stop();
             CancelActiveSend();
             StopWifiReceiving();
         };
@@ -149,9 +162,7 @@ public sealed partial class MainWindow : Window
             : "فایل فقط پس از بررسی کامل SHA-256 در مقصد ثبت می‌شود.";
         InvitationCopyButton.Content = english ? "Copy invitation" : "کپی کد دعوت";
         FooterStatusText.Text = english ? "Direct Wi-Fi transfer" : "انتقال مستقیم Wi-Fi";
-        UpdateIndicatorButton.Content = _availableUpdate is not null
-            ? "● " + _availableUpdate.Version
-            : english ? "Check for updates" : "بررسی به‌روزرسانی";
+        RefreshUpdateIndicator();
         GroupConnectionStatus.Text = english
             ? "The phone must host the Wi-Fi hotspot for transfers."
             : "برای انتقال، گوشی باید نقطه اتصال Wi-Fi را فعال کند.";
@@ -959,6 +970,35 @@ public sealed partial class MainWindow : Window
         StatusText.Text = AppLocalization.T("گزارش عیب‌یابی ذخیره شد.", "Diagnostic report saved.");
     }
 
+    private void RefreshUpdateIndicator(bool busy = false)
+    {
+        var english = AppLocalization.CurrentLanguage == "en";
+        var update = _availableUpdate;
+        UpdateIndicatorGlyph.Text = busy ? "…" : update is null ? "↻" : "";
+        UpdateIndicatorGlyph.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+            Microsoft.UI.ColorHelper.FromArgb(255, 169, 190, 212));
+        UpdateIndicatorDot.Opacity = update is null ? 0 : 1;
+        if (update is null)
+        {
+            UpdateIndicatorHalo.Opacity = 0;
+            _updateBlinkTimer.Stop();
+            _updateBlinkPhase = false;
+        }
+        else
+        {
+            _updateBlinkTimer.Start();
+            UpdateIndicatorHalo.Opacity = 0.42;
+        }
+
+        ToolTipService.SetToolTip(
+            UpdateIndicatorButton,
+            busy
+                ? (english ? "Checking or installing update…" : "در حال بررسی یا نصب به‌روزرسانی…")
+                : update is null
+                    ? (english ? "Check for updates" : "بررسی به‌روزرسانی")
+                    : (english ? "Update available: " : "نسخه جدید موجود است: ") + update.Version);
+    }
+
     private async void UpdateIndicator_Click(object sender, RoutedEventArgs e) =>
         await CheckUpdatesAsync(showPrompt: true);
 
@@ -967,7 +1007,7 @@ public sealed partial class MainWindow : Window
         if (_updateBusy) return;
         _updateBusy = true;
         UpdateIndicatorButton.IsEnabled = false;
-        UpdateIndicatorButton.Content = AppLocalization.T("در حال بررسی…", "Checking…");
+        RefreshUpdateIndicator(busy: true);
         try
         {
             if (_availableUpdate is null)
@@ -983,7 +1023,7 @@ public sealed partial class MainWindow : Window
             _updateAvailable = _availableUpdate is not null;
             if (_availableUpdate is null)
             {
-                UpdateIndicatorButton.Content = AppLocalization.T("به‌روز است", "Up to date");
+                RefreshUpdateIndicator();
                 if (showPrompt)
                     await ShowMessageAsync(
                         AppLocalization.T("برنامه به‌روز است · نسخه ", "App is up to date · version ") +
@@ -992,14 +1032,14 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            UpdateIndicatorButton.Content = "● " + _availableUpdate.Version;
+            RefreshUpdateIndicator();
             if (showPrompt)
                 await ShowUpdatePromptAsync(_availableUpdate);
         }
         catch (Exception error)
         {
             AppDiagnostics.Error("Updates", "Update check failed.", error);
-            UpdateIndicatorButton.Content = AppLocalization.T("تلاش دوباره", "Try again");
+            RefreshUpdateIndicator();
             if (showPrompt)
                 await ShowMessageAsync(error.Message, AppLocalization.T("خطای به‌روزرسانی", "Update error"));
         }
@@ -1007,6 +1047,7 @@ public sealed partial class MainWindow : Window
         {
             _updateBusy = false;
             UpdateIndicatorButton.IsEnabled = true;
+            RefreshUpdateIndicator();
         }
     }
 
@@ -1047,13 +1088,15 @@ public sealed partial class MainWindow : Window
 
         _updateBusy = true;
         UpdateIndicatorButton.IsEnabled = false;
-        UpdateIndicatorButton.Content = AppLocalization.T("در حال دریافت…", "Downloading…");
+        RefreshUpdateIndicator(busy: true);
         try
         {
             var progress = new Progress<double>(value =>
                 DispatcherQueue.TryEnqueue(() =>
-                    UpdateIndicatorButton.Content = AppLocalization.T("دریافت ", "Downloading ") +
-                        (value * 100).ToString("0") + "%"));
+                    ToolTipService.SetToolTip(
+                        UpdateIndicatorButton,
+                        AppLocalization.T("در حال دریافت: ", "Downloading: ") +
+                        (value * 100).ToString("0") + "%")));
             var folder = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Swift Share", "Updates");
@@ -1076,9 +1119,7 @@ public sealed partial class MainWindow : Window
         {
             _updateBusy = false;
             UpdateIndicatorButton.IsEnabled = true;
-            UpdateIndicatorButton.Content = _updateAvailable && _availableUpdate is not null
-                ? "● " + _availableUpdate.Version
-                : AppLocalization.T("به‌روزرسانی", "Updates");
+            RefreshUpdateIndicator();
         }
     }
 }

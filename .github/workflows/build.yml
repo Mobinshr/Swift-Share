@@ -255,6 +255,18 @@ jobs:
             }
           }
 
+          # Seed a known settings payload after the legacy app smoke test. This validates
+          # that the new installer and WinUI application preserve real persisted preferences.
+          @{
+            Language = 'fa'
+            PreferredTransport = 'wifi'
+            AutoCheckUpdates = $false
+            DiagnosticsEnabled = $true
+            DiagnosticsLevel = 'INFO'
+            SaveFolder = $saveFolder
+            WifiDeviceId = $deviceId
+          } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+
           Write-Host "Upgrading the existing WPF installation to WinUI 3 v$version without uninstalling it."
           $installer = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
           if ($installer.ExitCode -ne 0) {
@@ -295,7 +307,14 @@ jobs:
                   $diagnostics -notmatch ('Version=' + [regex]::Escape($version))) {
                 throw ("The installed app did not complete WinUI 3 startup as v$version in language '$language'." + [Environment]::NewLine + $diagnostics)
               }
-              Write-Host "Installed WinUI 3 Swift Share v$version started successfully in '$language'."
+              $persistedSettings = Get-Content $settingsFile -Raw | ConvertFrom-Json
+              if ($persistedSettings.Language -ne $language -or
+                  $persistedSettings.SaveFolder -ne $saveFolder -or
+                  $persistedSettings.WifiDeviceId -ne $deviceId -or
+                  $persistedSettings.PreferredTransport -ne 'wifi') {
+                throw "WinUI 3 did not persist the language, save folder, Wi-Fi mode, and paired-device identity."
+              }
+              Write-Host "Installed WinUI 3 Swift Share v$version started and persisted settings in '$language'."
             }
             finally {
               $process.Refresh()

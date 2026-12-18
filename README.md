@@ -27,7 +27,7 @@ Windows does not start transfer listeners or discovery when the app opens. It st
 2. On Windows, connect the laptop's Wi-Fi to the hotspot name and password shown on the phone. The laptop must use Wi-Fi; Ethernet is not used for Wi-Fi transfers.
 3. After the laptop is connected to the phone hotspot, open Swift Share on Windows and choose **Create group** to display its QR invitation. On Android, choose **Join group** and scan that QR code once to pair the devices. Windows services remain closed until this explicit action; after any network change, create/join or search again to restart them.
 4. After pairing, the apps automatically discover the trusted device over this direct hotspot. Either side can choose files and send them; the receiving side asks for approval.
-5. Keep the laptop connected to the phone's hotspot during transfers. There is no separate Wi-Fi receiving mode and no manual device-search step.
+5. Keep the laptop connected to the phone's hotspot during transfers. There is no separate Wi-Fi receiving mode. After reopening Swift Share or after a network change, choose **Search again** (or create/join the group again) to explicitly restart Windows discovery and receiving.
 
 Within the phone-created hotspot, the apps use UDP discovery on port **43820** and TCP transfers on port **43821**. Received files are saved in `Downloads/Swift Share`.
 

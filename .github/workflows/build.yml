@@ -375,7 +375,7 @@ jobs:
           APK_NAME="Swift-Share-v$VERSION.apk"
           SETUP_NAME="Swift-Share-v$VERSION-win-x64-Setup.exe"
           IFS='.' read -r VERSION_MAJOR VERSION_MINOR VERSION_PATCH <<< "$VERSION"
-          if (( VERSION_MAJOR < 0 || VERSION_MAJOR > 21 || VERSION_MINOR < 0 || VERSION_MINOR > 999 || VERSION_PATCH < 0 || VERSION_PATCH > 99999 )); then
+          if (( VERSION_MAJOR < 0 || VERSION_MAJOR > 20 || VERSION_MINOR < 0 || VERSION_MINOR > 999 || VERSION_PATCH < 0 || VERSION_PATCH > 99999 )); then
             echo "::error::VERSION components exceed the supported Android versionCode ranges."
             exit 1
           fi

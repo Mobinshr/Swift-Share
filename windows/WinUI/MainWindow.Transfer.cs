@@ -1,0 +1,354 @@
+using Microsoft.UI;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
+using QRCoder;
+using SwiftShare;
+using System.Collections.ObjectModel;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using Windows.Graphics;
+
+namespace SwiftShare.WinUI;
+
+public sealed partial class MainWindow
+{
+    private async Task ReceiveWifiLoopAsync(TcpListener listener, CancellationToken token)
+    {
+        var progress = new ProgressUpdateThrottle(new Progress<double>(value =>
+            DispatcherQueue.TryEnqueue(() => TransferProgress.Value = value * 100)));
+
+        while (!token.IsCancellationRequested)
+        {
+            TcpClient client;
+            try
+            {
+                client = await listener.AcceptTcpClientAsync(token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (SocketException) when (token.IsCancellationRequested)
+            {
+                break;
+            }
+
+            _activeWifiClient = client;
+            using (client)
+            {
+                try
+                {
+                    client.ReceiveTimeout = 120_000;
+                    client.SendTimeout = 120_000;
+                    using var networkStream = client.GetStream();
+                    var identity = WifiTransport.ReadPeerIdentity(networkStream);
+                    var storedSecret = WifiPairingStore.GetSecret(identity.DeviceId);
+                    var isPaired = storedSecret is not null;
+                    AppDiagnostics.Info(
+                        "Wi-Fi",
+                        $"Incoming peer identity received. PairingRequest={identity.PairingRequest}; PreviouslyPaired={isPaired}.");
+
+                    var pairingSecret = identity.PairingRequest
+                        ? _wifiInvitationSecret?.ToArray()
+                            ?? throw new CryptographicException("No active pairing invitation is available.")
+                        : storedSecret ?? _wifiInvitationSecret?.ToArray()
+                            ?? throw new CryptographicException("This device is not paired.");
+
+                    using var secureSession = await Task.Run(
+                        () => SecureWifiSession.Establish(
+                            networkStream, initiator: false, pairingSecret: pairingSecret), token);
+                    var command = secureSession.Stream.ReadByte();
+
+                    if (command == WifiTransport.PairCommand)
+                    {
+                        WifiPairingStore.SavePeer(
+                            identity.DeviceId,
+                            identity.Name,
+                            client.Client.RemoteEndPoint?.ToString() ?? "",
+                            pairingSecret);
+                        secureSession.Stream.WriteByte(WifiTransport.PairAcceptedCommand);
+                        secureSession.Stream.Flush();
+
+                        if (identity.PairingRequest || !isPaired)
+                        {
+                            _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
+                            DispatcherQueue.TryEnqueue(async () => await ShowWifiConnectionQrAsync());
+                        }
+
+                        DispatcherQueue.TryEnqueue(() =>
+                        {
+                            GroupConnectionStatus.Text = AppLocalization.T("دستگاه «", "Paired with ") +
+                                identity.Name + AppLocalization.T("»؛ انتقال دوطرفه فعال است.", ". Two-way transfer is ready.");
+                            StatusText.Text = AppLocalization.T("جفت‌سازی امن کامل شد.", "Secure pairing completed.");
+                        });
+                        _ = DiscoverPairedWifiPeersAsync();
+                        continue;
+                    }
+
+                    if (!isPaired || command != WifiTransport.TransferCommand)
+                        throw new CryptographicException(AppLocalization.T("درخواست از دستگاه جفت‌شده معتبر نیست.", "The incoming request is not from a paired device."));
+
+                    var approved = await ConfirmIncomingTransferAsync(identity.Name);
+                    if (!approved)
+                    {
+                        DispatcherQueue.TryEnqueue(() =>
+                            WifiStatusText.Text = AppLocalization.T("درخواست دریافت رد شد.", "Incoming transfer declined."));
+                        continue;
+                    }
+
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        WifiStatusText.Text = AppLocalization.T(
+                            "در حال دریافت و بررسی فایل رمزنگاری‌شده…",
+                            "Receiving and verifying the encrypted file…");
+                        TransferProgress.Value = 0;
+                    });
+
+                    var path = await Task.Run(
+                        () => TransferProtocol.ReceiveFileAsync(
+                            secureSession.Stream, progress, token, _preferences.SaveFolder), token);
+                    AppDiagnostics.Info("Wi-Fi", "Incoming encrypted file transfer completed and verified.");
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        WifiStatusText.Text = AppLocalization.T("فایل دریافت و تأیید شد: ", "File received and verified: ") +
+                            Path.GetFileName(path);
+                        StatusText.Text = AppLocalization.T("دریافت کامل شد.", "Receive completed.");
+                        TransferProgress.Value = 100;
+                    });
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception error) when (!token.IsCancellationRequested)
+                {
+                    AppDiagnostics.Error("Wi-Fi", "Incoming file transfer failed.", error);
+                    DispatcherQueue.TryEnqueue(() =>
+                        WifiStatusText.Text = AppLocalization.T("دریافت ناموفق بود: ", "Receive failed: ") + error.Message);
+                }
+                finally
+                {
+                    _activeWifiClient = null;
+                }
+            }
+        }
+    }
+
+    private async Task<bool> ConfirmIncomingTransferAsync(string deviceName)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = AppLocalization.T("درخواست دریافت", "Incoming transfer"),
+            Content = AppLocalization.T("دستگاه «", "Device “") + deviceName +
+                AppLocalization.T("» می‌خواهد فایلی ارسال کند. دریافت را تأیید می‌کنی؟", "” wants to send a file. Accept it?"),
+            PrimaryButtonText = AppLocalization.T("دریافت", "Accept"),
+            CloseButtonText = AppLocalization.T("رد", "Decline"),
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = RootGrid.XamlRoot
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    private void StopWifiReceiving()
+    {
+        var cancellation = _wifiCancellation;
+        _wifiCancellation = null;
+        try { cancellation?.Cancel(); } catch { }
+        try { _activeWifiClient?.Close(); } catch { }
+        _activeWifiClient = null;
+        try { _wifiListener?.Stop(); } catch { }
+        _wifiListener = null;
+        try { _wifiDiscoveryServer?.Dispose(); } catch { }
+        _wifiDiscoveryServer = null;
+        cancellation?.Dispose();
+
+        if (_wifiInvitationSecret is { } secret)
+            CryptographicOperations.ZeroMemory(secret);
+        _wifiInvitationSecret = null;
+        _currentInvitation = "";
+    }
+
+    private async void Send_Click(object sender, RoutedEventArgs e) =>
+        await SendWifiAsync();
+
+    private async Task SendWifiAsync()
+    {
+        var target = GroupDevicesList.SelectedItem as WifiPeer
+            ?? (_wifiDevices.Count == 1 ? _wifiDevices[0] : null);
+        string[] files;
+
+        if (_pendingWifiFiles.Length > 0)
+        {
+            files = _pendingWifiFiles;
+        }
+        else
+        {
+            var picker = new FileOpenPicker();
+            foreach (var extension in new[]
+            {
+                "*", ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp",
+                ".py", ".pyw", ".pyi", ".ipynb", ".pyx", ".pxd", ".pxi"
+            })
+                picker.FileTypeFilter.Add(extension);
+            WinRT.Interop.InitializeWithWindow.Initialize(
+                picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            var selectedFiles = await picker.PickMultipleFilesAsync();
+            if (selectedFiles is null || selectedFiles.Count == 0) return;
+            files = selectedFiles.Select(file => file.Path)
+                .Where(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path))
+                .ToArray();
+        }
+
+        if (files.Length == 0) return;
+        if (target is null)
+        {
+            _pendingWifiFiles = files;
+            GroupConnectionStatus.Text = AppLocalization.T(
+                "فایل‌ها در صف هستند؛ ابتدا گوشی را جفت کن.",
+                "Files are queued. Pair the phone first.");
+            StatusText.Text = AppLocalization.T(
+                "فایل‌ها پس از پیدا شدن مقصد ارسال می‌شوند.",
+                "Files will be sent when a destination is available.");
+            return;
+        }
+
+        if (_sendCancellation is not null) return;
+        _sendCancellation = new CancellationTokenSource();
+        var token = _sendCancellation.Token;
+        CancelTransferButton.Visibility = Visibility.Visible;
+        SendButton.IsEnabled = false;
+        TransferProgress.Value = 0;
+
+        var progress = new ProgressUpdateThrottle(new Progress<double>(value =>
+            DispatcherQueue.TryEnqueue(() => TransferProgress.Value = value * 100)));
+        var transferSucceeded = false;
+
+        try
+        {
+            for (var index = 0; index < files.Length; index++)
+            {
+                token.ThrowIfCancellationRequested();
+                var filePath = files[index];
+                WifiStatusText.Text = AppLocalization.T(
+                    $"در حال ارسال فایل {index + 1} از {files.Length}: {Path.GetFileName(filePath)}",
+                    $"Sending file {index + 1} of {files.Length}: {Path.GetFileName(filePath)}");
+                StatusText.Text = AppLocalization.T("در حال اتصال به ", "Connecting to ") + target.Name + "…";
+                TransferProgress.Value = 0;
+
+                using var client = new TcpClient();
+                _activeSendWifiClient = client;
+                try
+                {
+                    using var connectionTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    connectionTimeout.CancelAfter(TimeSpan.FromSeconds(20));
+                    await client.ConnectAsync(target.Address, target.Port, connectionTimeout.Token);
+                    token.ThrowIfCancellationRequested();
+                    client.ReceiveTimeout = 120_000;
+                    client.SendTimeout = 120_000;
+                    using var networkStream = client.GetStream();
+                    var pairingSecret = WifiPairingStore.GetSecret(target.DeviceId)
+                        ?? throw new CryptographicException(AppLocalization.T("این دستگاه دیگر جفت‌شده نیست.", "This device is no longer paired."));
+                    WifiTransport.WritePeerIdentity(
+                        networkStream, _preferences.WifiDeviceId, Environment.MachineName);
+                    using var secureSession = await Task.Run(
+                        () => SecureWifiSession.Establish(
+                            networkStream, initiator: true, pairingSecret: pairingSecret), token);
+                    secureSession.Stream.WriteByte(WifiTransport.TransferCommand);
+                    secureSession.Stream.Flush();
+                    await Task.Run(
+                        () => TransferProtocol.SendFileAsync(
+                            secureSession.Stream, filePath, progress, token), token);
+                }
+                finally
+                {
+                    if (ReferenceEquals(_activeSendWifiClient, client))
+                        _activeSendWifiClient = null;
+                }
+            }
+
+            WifiStatusText.Text = AppLocalization.T(
+                files.Length == 1
+                    ? "فایل ارسال شد و مقصد صحت آن را تأیید کرد."
+                    : $"{files.Length} فایل ارسال شد و مقصد صحت همه را تأیید کرد.",
+                files.Length == 1
+                    ? "File sent and verified by the receiver."
+                    : $"{files.Length} files sent and verified by the receiver.");
+            StatusText.Text = AppLocalization.T("ارسال کامل شد.", "Transfer completed.");
+            TransferProgress.Value = 100;
+            transferSucceeded = true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            SetSendCancelledStatus();
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            SetSendCancelledStatus();
+        }
+        catch (Exception error)
+        {
+            WifiStatusText.Text = AppLocalization.T("ارسال ناموفق بود: ", "Send failed: ") + error.Message;
+            await ShowMessageAsync(error.Message, AppLocalization.T("خطای انتقال", "Transfer error"));
+        }
+        finally
+        {
+            if (transferSucceeded) _pendingWifiFiles = Array.Empty<string>();
+            FinishSendOperation();
+        }
+    }
+
+    private void CancelTransfer_Click(object sender, RoutedEventArgs e)
+    {
+        CancelActiveSend();
+        StatusText.Text = AppLocalization.T("در حال لغو ارسال…", "Cancelling transfer…");
+    }
+
+    private void CancelActiveSend()
+    {
+        try { _sendCancellation?.Cancel(); } catch { }
+        try { _activeSendWifiClient?.Close(); } catch { }
+    }
+
+    private void FinishSendOperation()
+    {
+        var cancellation = _sendCancellation;
+        _sendCancellation = null;
+        cancellation?.Dispose();
+        _activeSendWifiClient = null;
+        CancelTransferButton.Visibility = Visibility.Collapsed;
+        SendButton.IsEnabled = true;
+    }
+
+    private void SetSendCancelledStatus()
+    {
+        var message = AppLocalization.T(
+            "ارسال لغو شد؛ ممکن است فایل جاری درست پیش از لغو در مقصد کامل شده باشد.",
+            "Sending was cancelled. The current file may have completed just before cancellation.");
+        StatusText.Text = message;
+        WifiStatusText.Text = message;
+    }
+
+    private async Task ShowMessageAsync(string message, string title)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = new TextBlock { Text = message, TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap },
+            CloseButtonText = AppLocalization.T("باشه", "OK"),
+            XamlRoot = RootGrid.XamlRoot
+        };
+        await dialog.ShowAsync();
+    }
+
+
+}

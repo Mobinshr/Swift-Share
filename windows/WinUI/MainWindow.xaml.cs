@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
     private bool _showGroupInvitation;
     private bool _updateBusy;
     private bool _isDiscovering;
+    private bool _startingWifiServices;
     private bool _isStarted;
     private bool _updateAvailable;
     private AppUpdate? _availableUpdate;
@@ -62,6 +63,7 @@ public sealed partial class MainWindow : Window
             appWindow.SetIcon(iconPath);
         appWindow.Resize(new SizeInt32(1060, 700));
         _preferences = preferences;
+        MainContentGrid.SizeChanged += MainContentGrid_SizeChanged;
         _preferences.PreferredTransport = "wifi";
         _preferences.Save();
 
@@ -73,8 +75,11 @@ public sealed partial class MainWindow : Window
         _wifiDiscoveryTimer.IsRepeating = true;
         _wifiDiscoveryTimer.Tick += async (_, _) =>
         {
-            if (!_isDiscovering && _sendCancellation is null && AreWifiServicesReady)
+            if (_isDiscovering || _sendCancellation is not null) return;
+            if (AreWifiServicesReady)
                 await DiscoverPairedWifiPeersAsync(updateStatus: false);
+            else
+                await EnsureWifiServicesStartedAsync();
         };
 
         _updateTimer = DispatcherQueue.CreateTimer();
@@ -128,6 +133,27 @@ public sealed partial class MainWindow : Window
             CancelActiveSend();
             StopWifiReceiving();
         };
+    }
+
+    private void MainContentGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var compact = e.NewSize.Width < 860;
+        if (compact)
+        {
+            MainContentGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
+            MainContentGrid.ColumnDefinitions[1].Width = new GridLength(0);
+            MainContentGrid.ColumnSpacing = 0;
+            Grid.SetColumn(TransferPanel, 0);
+            Grid.SetRow(TransferPanel, 1);
+        }
+        else
+        {
+            MainContentGrid.ColumnDefinitions[0].Width = new GridLength(1.12, GridUnitType.Star);
+            MainContentGrid.ColumnDefinitions[1].Width = new GridLength(0.88, GridUnitType.Star);
+            MainContentGrid.ColumnSpacing = 20;
+            Grid.SetColumn(TransferPanel, 1);
+            Grid.SetRow(TransferPanel, 0);
+        }
     }
 
     private void ApplyLanguageToUi()
@@ -390,23 +416,31 @@ public sealed partial class MainWindow : Window
     private async Task<bool> EnsureWifiServicesStartedAsync()
     {
         if (AreWifiServicesReady) return true;
-        StopWifiReceiving();
+        if (_startingWifiServices) return false;
 
+        _startingWifiServices = true;
+        StopWifiReceiving();
         try
         {
-            AppDiagnostics.Info("Wi-Fi", "Starting direct Wi-Fi receive and discovery services.");
+            AppDiagnostics.Info("Wi-Fi", "Starting direct Wi-Fi services on the active phone-hotspot route.");
             if (_preferences.WifiDeviceId.Length != 32)
                 _preferences.WifiDeviceId = Guid.NewGuid().ToString("N");
             _preferences.Save();
 
+            // Never expose the transfer listeners on Ethernet, VPN, loopback, or
+            // every available adapter. The selector requires one unambiguous
+            // active wireless route with a gateway (the phone hotspot).
+            var bindAddress = GetPreferredLocalIpv4Address();
             var sockets = WifiServiceSockets.Start(
                 WifiTransport.TcpPort,
-                WifiTransport.DiscoveryPort);
+                WifiTransport.DiscoveryPort,
+                bindAddress);
             _wifiListener = sockets.Listener;
             _wifiDiscoveryServer = sockets.Discovery;
             _wifiCancellation = new CancellationTokenSource();
             _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
 
+            AppDiagnostics.Info("Wi-Fi", $"Bound TCP/UDP transfer services to hotspot Wi-Fi address {bindAddress}.");
             var token = _wifiCancellation.Token;
             _ = WifiTransport.RespondToDiscoveryAsync(
                 _wifiDiscoveryServer, Environment.MachineName, _preferences.WifiDeviceId, token);
@@ -418,15 +452,15 @@ public sealed partial class MainWindow : Window
             {
                 await ShowWifiConnectionQrAsync();
                 WifiStatusText.Text = AppLocalization.T(
-                    "Wi-Fi آماده است؛ لپ‌تاپ را به نقطه اتصال گوشی وصل کن.",
-                    "Wi-Fi is ready. Connect this PC to the phone hotspot.");
+                    "سرویس انتقال فقط روی اتصال Wi-Fi هات‌اسپات فعال است.",
+                    "Transfer services are bound only to the active phone-hotspot Wi-Fi route.");
             }
             catch (InvalidOperationException)
             {
                 GroupQrPanel.Visibility = Visibility.Collapsed;
                 GroupConnectionStatus.Text = AppLocalization.T(
-                    "سرویس انتقال آماده است؛ لپ‌تاپ را به هات‌اسپات گوشی وصل کن تا کد QR ساخته شود.",
-                    "Transfer services are ready. Connect this PC to the phone hotspot to generate the QR code.");
+                    "سرویس آماده است؛ کد دعوت پس از اتصال به هات‌اسپات گوشی نمایش داده می‌شود.",
+                    "Services are ready; the invitation appears after connecting to the phone hotspot.");
                 WifiStatusText.Text = GroupConnectionStatus.Text;
             }
             await DiscoverPairedWifiPeersAsync();
@@ -434,10 +468,16 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception error)
         {
-            AppDiagnostics.Error("Wi-Fi", "Could not start Wi-Fi services.", error);
+            AppDiagnostics.Warning("Wi-Fi", "Wi-Fi services remain stopped until a usable phone-hotspot route is available: " + error.Message);
             StopWifiReceiving();
-            WifiStatusText.Text = AppLocalization.T("راه‌اندازی Wi-Fi ناموفق بود: ", "Could not start Wi-Fi: ") + error.Message;
+            WifiStatusText.Text = AppLocalization.T(
+                "برای شروع انتقال، لپ‌تاپ را به هات‌اسپات گوشی وصل کن. ",
+                "Connect this PC to the phone hotspot to start transfer. ") + error.Message;
             return false;
+        }
+        finally
+        {
+            _startingWifiServices = false;
         }
     }
 
@@ -519,21 +559,30 @@ public sealed partial class MainWindow : Window
     {
         DispatcherQueue.TryEnqueue(async () =>
         {
-            if (!AreWifiServicesReady) return;
+            // A Wi-Fi address change invalidates the old bind endpoint and invitation.
+            if (AreWifiServicesReady)
+                StopWifiReceiving();
+
+            if (!await EnsureWifiServicesStartedAsync())
+            {
+                GroupQrPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+
             try
             {
                 await ShowWifiConnectionQrAsync();
                 WifiStatusText.Text = AppLocalization.T(
-                    "اتصال شبکه تغییر کرد؛ کد دعوت به‌روز شد.",
-                    "Network connection changed. The invitation was refreshed.");
+                    "اتصال شبکه تغییر کرد؛ سرویس‌ها روی رابط Wi-Fi جدید راه‌اندازی شدند.",
+                    "Network changed. Services were rebound to the active Wi-Fi interface.");
                 await DiscoverPairedWifiPeersAsync(updateStatus: false);
             }
-            catch
+            catch (Exception error)
             {
                 GroupQrPanel.Visibility = Visibility.Collapsed;
                 WifiStatusText.Text = AppLocalization.T(
-                    "برای ساخت کد دعوت، لپ‌تاپ را به هات‌اسپات گوشی وصل کن.",
-                    "Connect this PC to the phone hotspot to generate an invitation.");
+                    "برای ساخت کد دعوت، لپ‌تاپ را به هات‌اسپات گوشی وصل کن. ",
+                    "Connect this PC to the phone hotspot to generate an invitation. ") + error.Message;
             }
         });
     }

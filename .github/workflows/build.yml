@@ -2,7 +2,7 @@ name: Build, test and release Swift Share
 
 on:
   push:
-    branches: [main]
+    branches: [main, refactor/winui3-remove-webshare]
   pull_request:
   workflow_dispatch:
 

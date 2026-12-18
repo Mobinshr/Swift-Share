@@ -149,8 +149,7 @@ public sealed class WifiServiceAndQrTests
             var rgb = new byte[bitmap.Width * bitmap.Height * 3];
             for (var y = 0; y < bitmap.Height; y++)
             {
-                var sourceY = data.Stride >= 0 ? y : bitmap.Height - 1 - y;
-                Marshal.Copy(IntPtr.Add(data.Scan0, sourceY * stride), row, 0, stride);
+                Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, stride);
                 for (var x = 0; x < bitmap.Width; x++)
                 {
                     var source = x * 3;

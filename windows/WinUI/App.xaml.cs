@@ -36,11 +36,33 @@ public partial class App : Application
         var depth = 0;
         while (current is not null && depth < 8)
         {
+            var location = "";
+            foreach (var propertyName in new[] { "LineNumber", "LinePosition" })
+            {
+                var property = current.GetType().GetProperty(propertyName);
+                if (property is null) continue;
+                try
+                {
+                    location += $"; {propertyName}={property.GetValue(current)}";
+                }
+                catch
+                {
+                    // Diagnostic property may not be readable on every WinUI runtime.
+                }
+            }
+
             AppDiagnostics.Error(
                 "Startup",
                 $"{context}; InnerDepth={depth}; Type={current.GetType().FullName}; " +
-                $"HResult=0x{current.HResult:X8}; Message={current.Message}",
+                $"HResult=0x{current.HResult:X8}{location}; Message={current.Message}",
                 current);
+
+            foreach (System.Collections.DictionaryEntry entry in current.Data)
+            {
+                AppDiagnostics.Error(
+                    "Startup",
+                    $"{context}; ExceptionData[{entry.Key}]={entry.Value}");
+            }
             current = current.InnerException;
             depth++;
         }

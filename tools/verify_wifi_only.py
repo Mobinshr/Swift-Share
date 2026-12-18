@@ -14,7 +14,7 @@ FORBIDDEN_WEB_SHARE = re.compile(
     re.IGNORECASE,
 )
 FORBIDDEN_WPF = re.compile(
-    r"<UseWPF\\s*>|PresentationFramework|System\\.Windows(?:\\.|;)|System\\.Xaml",
+    r"<UseWPF\s*>|PresentationFramework|System\.Windows(?:\.|;)|System\.Xaml",
     re.IGNORECASE,
 )
 TEXT_SUFFIXES = {

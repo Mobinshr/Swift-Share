@@ -905,26 +905,19 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             if (!silent) wifiStatus = "در حال پیدا کردن دستگاه جفت‌شده در شبکه…"
             try {
-                val knownHosts = withContext(Dispatchers.IO) {
-                    WifiPairingStore.all(this@MainActivity)
-                        .map { it.host }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                }
-                val bindAddress = withContext(Dispatchers.IO) {
-                    if (knownHosts.isEmpty()) {
-                        WifiNetworkAddressSelector.findLocalWifiIpv4Address()
-                    } else {
-                        knownHosts.firstNotNullOfOrNull { host ->
-                            WifiNetworkAddressSelector.findLocalWifiIpv4Address(host)
-                        }
-                    }
-                }
-                if (bindAddress.isNullOrBlank()) {
+                // Do not probe whichever Wi-Fi network happens to be active at
+                // application startup. Discovery is allowed only after the user
+                // has created the phone-hosted group and the receiver is bound
+                // to that exact hotspot address.
+                val bindAddress = activeWifiBindAddress
+                if (bindAddress.isNullOrBlank() || wifiReceiveJob?.isActive != true) {
                     if (!silent) {
-                        wifiStatus = "برای جست‌وجوی امن، هات‌اسپات همین گوشی را روشن کن و اتصال Wi-Fi را بررسی کن."
+                        wifiStatus = "برای جست‌وجوی دستگاه، ابتدا گزینه «ایجاد گروه» را بزن تا هات‌اسپات گوشی آماده شود."
                     }
-                    DiagnosticLogger.info("Wi-Fi", "Discovery skipped because no unique matching hotspot interface is available.")
+                    DiagnosticLogger.info(
+                        "Wi-Fi",
+                        "Discovery skipped because the phone-hosted hotspot listener is not active."
+                    )
                     return@launch
                 }
 

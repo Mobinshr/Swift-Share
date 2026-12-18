@@ -45,7 +45,7 @@ public sealed partial class MainWindow : Window
         _wifiDiscoveryServer is not null &&
         _wifiCancellation is { IsCancellationRequested: false };
 
-    public MainWindow(AppPreferences preferences)
+    internal MainWindow(AppPreferences preferences)
     {
         InitializeComponent();
         _preferences = preferences;

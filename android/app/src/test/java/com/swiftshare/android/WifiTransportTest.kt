@@ -197,4 +197,42 @@ class WifiTransportTest {
         )
     }
 
+    @Test
+    fun manualHotspotFallbackIsOfferedWhenHotspotStartedButReceiveServicesNeverBecomeReady() {
+        // An active LocalOnlyHotspot reservation is not proof that the app found
+        // the AP interface or successfully created both receive sockets.
+        assertTrue(
+            WifiGroupSetupFallbackPolicy.shouldOpenManualHotspotFallback(
+                groupCreationPending = true,
+                fallbackAlreadyAttempted = false,
+                receiveServicesReady = false
+            )
+        )
+    }
+
+    @Test
+    fun manualHotspotFallbackIsNotRepeatedAfterSuccessOrCancellation() {
+        assertFalse(
+            WifiGroupSetupFallbackPolicy.shouldOpenManualHotspotFallback(
+                groupCreationPending = false,
+                fallbackAlreadyAttempted = false,
+                receiveServicesReady = false
+            )
+        )
+        assertFalse(
+            WifiGroupSetupFallbackPolicy.shouldOpenManualHotspotFallback(
+                groupCreationPending = true,
+                fallbackAlreadyAttempted = true,
+                receiveServicesReady = false
+            )
+        )
+        assertFalse(
+            WifiGroupSetupFallbackPolicy.shouldOpenManualHotspotFallback(
+                groupCreationPending = true,
+                fallbackAlreadyAttempted = false,
+                receiveServicesReady = true
+            )
+        )
+    }
+
 }

@@ -166,6 +166,21 @@ public sealed class WifiServiceAndQrTests
                     IPAddress.Parse("169.254.10.2"), true, true, "link-local-wifi")
             }));
     }
+    [Fact]
+    public void WifiServicesCannotStartUntilTheUserExplicitlyRequestsAConnection()
+    {
+        Assert.False(WifiServiceActivationPolicy.ShouldStartServices(false));
+        Assert.True(WifiServiceActivationPolicy.ShouldStartServices(true));
+    }
+
+    [Fact]
+    public void BackgroundDiscoveryRequiresBothExplicitActivationAndReadySockets()
+    {
+        Assert.False(WifiServiceActivationPolicy.ShouldDiscoverPeers(false, true));
+        Assert.False(WifiServiceActivationPolicy.ShouldDiscoverPeers(true, false));
+        Assert.True(WifiServiceActivationPolicy.ShouldDiscoverPeers(true, true));
+    }
+
     private static string? DecodeQrBitmap(Bitmap bitmap)
     {
         var rectangle = new Rectangle(0, 0, bitmap.Width, bitmap.Height);

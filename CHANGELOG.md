@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.2]
+
+- Start Windows Wi-Fi listeners and discovery only after an explicit user action; remove automatic startup/retry on arbitrary Wi-Fi routes.
+- Stop Windows sockets, discovery, pending transfers, and stale invitations after any network-address change; require an explicit group/search action before restarting.
+- Recover Android group creation when a LocalOnlyHotspot reservation starts but no usable IPv4 interface or receive sockets become ready; close the reservation before offering the manual system-hotspot settings fallback.
+- Add regression tests for explicit Windows service activation and Android manual-hotspot fallback decisions; update network and security documentation to match the enforced behavior.
+
 ## [4.0.1]
 
 - Bind Android and Windows discovery senders and outbound pairing/file-transfer sockets to the selected phone-hotspot Wi-Fi interface; send discovery only to that interface's subnet-directed broadcast and remove global/cross-adapter discovery.

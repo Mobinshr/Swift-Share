@@ -510,12 +510,24 @@ class MainActivity : ComponentActivity() {
             }
 
             if (!groupCreationPending) return@launch
-            if (wifiHotspotReservation == null && !groupManualFallbackAttempted) {
-                fallbackToManualHotspotSettings(
-                    "هات‌اسپات خودکار توسط گوشی شروع نشد؛ تنظیمات نقطه اتصال باز می‌شود تا پس از روشن‌کردن آن، گروه آماده شود."
+            val receiveServicesReady = wifiServerSocket != null && wifiDiscoverySocket != null
+            if (WifiGroupSetupFallbackPolicy.shouldOpenManualHotspotFallback(
+                    groupCreationPending = groupCreationPending,
+                    fallbackAlreadyAttempted = groupManualFallbackAttempted,
+                    receiveServicesReady = receiveServicesReady
                 )
+            ) {
+                val automaticHotspotStarted = wifiHotspotReservation != null
+                val fallbackMessage = if (automaticHotspotStarted) {
+                    "هات‌اسپات خودکار روشن شد، اما برنامه نتوانست رابط شبکه یا سرویس دریافت را آماده کند؛ رزرو خودکار بسته می‌شود و تنظیمات هات‌اسپات دستی باز می‌شود. پس از فعال‌کردن هات‌اسپات دستی به برنامه برگرد."
+                } else {
+                    "هات‌اسپات خودکار شروع نشد؛ تنظیمات نقطه اتصال باز می‌شود. هات‌اسپات را دستی روشن کن و سپس به برنامه برگرد."
+                }
+                fallbackToManualHotspotSettings(fallbackMessage)
             } else {
-                wifiStatus = "هات‌اسپات شروع شده، اما نشانی شبکه یا سرویس دریافت هنوز آماده نیست. یک‌بار Wi-Fi را خاموش و روشن کن و دوباره تلاش کن."
+                wifiHotspotStatus = "رابط شبکه یا سرویس دریافت آماده نشد. هات‌اسپات دستی را روشن نگه دار و دوباره به Swift Share برگرد."
+                wifiStatus = wifiHotspotStatus
+                DiagnosticLogger.warning("Group", "Group setup timed out after the manual hotspot fallback had already been attempted.")
             }
         }
     }
@@ -524,9 +536,14 @@ class MainActivity : ComponentActivity() {
         if (!groupCreationPending || groupManualFallbackAttempted) return
         groupManualFallbackAttempted = true
         groupSetupJob?.cancel()
+
+        // Release a LocalOnlyHotspot reservation and close its bound sockets
+        // before asking the user to enable the regular system hotspot.
+        stopWifiReceiving()
         openManualHotspotSettings()
         wifiHotspotStatus = message
-        DiagnosticLogger.warning("Group", "Falling back to Android hotspot settings.")
+        wifiStatus = message
+        DiagnosticLogger.warning("Group", "Falling back to Android hotspot settings after automatic hotspot/interface setup failed.")
     }
 
     private fun completeWifiGroupSetup(host: String, manualHotspot: Boolean) {
@@ -786,9 +803,10 @@ class MainActivity : ComponentActivity() {
             val callback = object : WifiManager.LocalOnlyHotspotCallback() {
                 override fun onStarted(reservation: WifiManager.LocalOnlyHotspotReservation) {
                 DiagnosticLogger.info("Wi-Fi", "Local-only hotspot started successfully.")
-                    if (isFinishing || isDestroyed) {
+                    if (isFinishing || isDestroyed || groupManualFallbackAttempted || groupManualFallbackActive) {
                         wifiHotspotStartRequested = false
                         try { reservation.close() } catch (_: Exception) { }
+                        DiagnosticLogger.warning("Wi-Fi", "Ignored a late local-only hotspot callback after the manual fallback was selected.")
                         return
                     }
                     wifiHotspotReservation = reservation
@@ -828,6 +846,15 @@ class MainActivity : ComponentActivity() {
                     wifiHotspotName = ""
                     wifiHotspotPassword = ""
                     wifiHotspotStartRequested = false
+
+                    // Releasing the automatic reservation is part of handing off
+                    // to the manual system hotspot. Preserve the pending invitation
+                    // and setup state while that handoff is in progress.
+                    if (groupManualFallbackAttempted) {
+                        DiagnosticLogger.info("Wi-Fi", "Automatic hotspot stopped during the manual-hotspot handoff; pending group setup is preserved.")
+                        return
+                    }
+
                     // Android may stop the local-only hotspot without an explicit
                     // user action. Close old sockets so a later group cannot reuse
                     // listeners bound to a dead hotspot address.

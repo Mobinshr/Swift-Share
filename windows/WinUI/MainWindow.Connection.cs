@@ -109,6 +109,8 @@ public sealed partial class MainWindow
         _preferences.Save();
 
         using var client = new TcpClient();
+        var localWifiAddress = GetPreferredLocalIpv4Address();
+        client.Client.Bind(new IPEndPoint(localWifiAddress, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         await client.ConnectAsync(target.Address, target.Port, timeout.Token);
         client.ReceiveTimeout = 20_000;

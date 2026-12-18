@@ -6,6 +6,7 @@
 - Removed the Android browser-based Web Share server, home-screen card, controls, and dedicated tests.
 - Preserved direct Android-to-Windows and Windows-to-Android Wi-Fi transfer, QR pairing, encrypted sessions, SHA-256 verification, diagnostics, settings, and in-app updates.
 - Split shared transfer, security, preferences, diagnostics, and update logic into the reusable Windows core library.
+- Fixed JSON persistence for language, diagnostics, save-folder, update, and paired-device settings, with a regression test for round-trip serialization.
 
 ## [3.5.12]
 

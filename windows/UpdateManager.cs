@@ -655,12 +655,19 @@ internal static class UpdateManager
 
             function Show-UpdateError([string]$message) {
                 try {
-                    Add-Type -AssemblyName PresentationFramework
-                    [System.Windows.MessageBox]::Show(
+                    Add-Type -TypeDefinition @"
+            using System;
+            using System.Runtime.InteropServices;
+            public static class SwiftShareNativeMessageBox {
+                [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+                public static extern int MessageBox(IntPtr hWnd, string text, string caption, uint type);
+            }
+            "@ -ErrorAction Stop
+                    [SwiftShareNativeMessageBox]::MessageBox(
+                        [IntPtr]::Zero,
                         $message + [Environment]::NewLine + [Environment]::NewLine + "گزارش خطا: $log",
                         'Swift Share - Update',
-                        [System.Windows.MessageBoxButton]::OK,
-                        [System.Windows.MessageBoxImage]::Error
+                        0x10
                     ) | Out-Null
                 } catch {}
             }
@@ -775,12 +782,19 @@ internal static class UpdateManager
 
             function Show-UpdateError([string]$message) {
                 try {
-                    Add-Type -AssemblyName PresentationFramework
-                    [System.Windows.MessageBox]::Show(
+                    Add-Type -TypeDefinition @"
+            using System;
+            using System.Runtime.InteropServices;
+            public static class SwiftShareNativeMessageBox {
+                [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+                public static extern int MessageBox(IntPtr hWnd, string text, string caption, uint type);
+            }
+            "@ -ErrorAction Stop
+                    [SwiftShareNativeMessageBox]::MessageBox(
+                        [IntPtr]::Zero,
                         $message + [Environment]::NewLine + [Environment]::NewLine + "گزارش خطا: $log",
                         'Swift Share - Update',
-                        [System.Windows.MessageBoxButton]::OK,
-                        [System.Windows.MessageBoxImage]::Error
+                        0x10
                     ) | Out-Null
                 } catch {}
             }

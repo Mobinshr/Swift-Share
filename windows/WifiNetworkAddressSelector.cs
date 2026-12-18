@@ -49,6 +49,40 @@ internal static class WifiNetworkAddressSelector
         return addresses[0];
     }
 
+
+    internal static IPAddress GetSubnetBroadcastAddress(IPAddress address, IPAddress subnetMask)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        ArgumentNullException.ThrowIfNull(subnetMask);
+        if (address.AddressFamily != AddressFamily.InterNetwork ||
+            subnetMask.AddressFamily != AddressFamily.InterNetwork)
+            throw new ArgumentException("A local IPv4 address and IPv4 subnet mask are required.");
+
+        var addressBytes = address.GetAddressBytes();
+        var maskBytes = subnetMask.GetAddressBytes();
+        var sawZero = false;
+        var prefixLength = 0;
+        foreach (var value in maskBytes)
+        {
+            for (var bit = 7; bit >= 0; bit--)
+            {
+                var set = (value & (1 << bit)) != 0;
+                if (set && sawZero)
+                    throw new ArgumentException("The IPv4 subnet mask is not contiguous.", nameof(subnetMask));
+                if (set) prefixLength++;
+                else sawZero = true;
+            }
+        }
+
+        if (prefixLength is < 1 or > 30)
+            throw new ArgumentException("The IPv4 subnet mask does not define a broadcast-capable subnet.", nameof(subnetMask));
+
+        var broadcastBytes = new byte[4];
+        for (var index = 0; index < 4; index++)
+            broadcastBytes[index] = (byte)(addressBytes[index] | (maskBytes[index] ^ 255));
+        return new IPAddress(broadcastBytes);
+    }
+
     internal static bool IsInSameSubnet(IPAddress address, IPAddress subnetMask, IPAddress other)
     {
         if (address.AddressFamily != AddressFamily.InterNetwork ||

@@ -152,31 +152,19 @@ internal static class WifiTransport
     }
 
     internal static async Task<IReadOnlyList<WifiPeer>> DiscoverAsync(
-        TimeSpan timeout, CancellationToken cancellationToken)
+        IPAddress bindAddress,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
     {
-        using var client = new UdpClient { EnableBroadcast = true };
-        var broadcasts = new HashSet<IPAddress> { IPAddress.Broadcast };
-        foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
+        ArgumentNullException.ThrowIfNull(bindAddress);
+        if (bindAddress.AddressFamily != AddressFamily.InterNetwork)
+            throw new ArgumentException("Discovery requires a local Wi-Fi IPv4 address.", nameof(bindAddress));
+
+        var broadcastAddress = GetBroadcastAddressForLocalAddress(bindAddress);
+        using var client = new UdpClient(new IPEndPoint(bindAddress, 0))
         {
-            if (network.OperationalStatus != OperationalStatus.Up ||
-                network.NetworkInterfaceType == NetworkInterfaceType.Loopback)
-                continue;
-            try
-            {
-                foreach (var address in network.GetIPProperties().UnicastAddresses)
-                {
-                    if (address.Address.AddressFamily != AddressFamily.InterNetwork || address.IPv4Mask is null)
-                        continue;
-                    var ip = address.Address.GetAddressBytes();
-                    var mask = address.IPv4Mask.GetAddressBytes();
-                    var broadcast = new byte[4];
-                    for (var index = 0; index < 4; index++)
-                        broadcast[index] = (byte)(ip[index] | (mask[index] ^ 255));
-                    broadcasts.Add(new IPAddress(broadcast));
-                }
-            }
-            catch (NetworkInformationException) { }
-        }
+            EnableBroadcast = true
+        };
 
         var request = Encoding.UTF8.GetBytes(Request);
         var found = new Dictionary<string, WifiPeer>(StringComparer.OrdinalIgnoreCase);
@@ -187,10 +175,16 @@ internal static class WifiTransport
             cancellationToken.ThrowIfCancellationRequested();
             if (DateTime.UtcNow - lastBroadcast >= TimeSpan.FromMilliseconds(650))
             {
-                foreach (var address in broadcasts)
+                try
                 {
-                    try { await client.SendAsync(request, new IPEndPoint(address, DiscoveryPort), cancellationToken); }
-                    catch (SocketException) { }
+                    await client.SendAsync(
+                        request,
+                        new IPEndPoint(broadcastAddress, DiscoveryPort),
+                        cancellationToken);
+                }
+                catch (SocketException)
+                {
+                    // A transient broadcast error is retried during the bounded window.
                 }
                 lastBroadcast = DateTime.UtcNow;
             }
@@ -211,6 +205,37 @@ internal static class WifiTransport
         }
 
         return found.Values.OrderBy(peer => peer.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
+    private static IPAddress GetBroadcastAddressForLocalAddress(IPAddress localAddress)
+    {
+        var matches = new List<IPAddress>();
+        foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (network.OperationalStatus != OperationalStatus.Up ||
+                network.NetworkInterfaceType != NetworkInterfaceType.Wireless80211)
+                continue;
+            try
+            {
+                foreach (var entry in network.GetIPProperties().UnicastAddresses)
+                {
+                    if (entry.IPv4Mask is null || !entry.Address.Equals(localAddress))
+                        continue;
+                    matches.Add(WifiNetworkAddressSelector.GetSubnetBroadcastAddress(
+                        entry.Address, entry.IPv4Mask));
+                }
+            }
+            catch (NetworkInformationException)
+            {
+                // Ignore interfaces that disappear while the network is changing.
+            }
+        }
+
+        var unique = matches.Distinct().ToArray();
+        if (unique.Length != 1)
+            throw new InvalidOperationException(
+                "The selected Wi-Fi address does not map to one unambiguous broadcast-capable subnet.");
+        return unique[0];
     }
 
     internal static async Task RespondToDiscoveryAsync(

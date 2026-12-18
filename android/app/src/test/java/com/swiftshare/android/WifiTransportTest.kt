@@ -117,6 +117,62 @@ class WifiTransportTest {
         assertNull(WifiTransport.parseResponse(invalidId, invalidId.size, "192.168.1.5"))
     }
     @Test
+    fun addressSelectorRejectsMultipleWifiInterfacesInsteadOfGuessing() {
+        val candidates = listOf(
+            WifiIpv4AddressCandidate(
+                "rmnet_data0",
+                byteArrayOf(10, 1, 2, 3),
+                24,
+                isWifi = false
+            ),
+            WifiIpv4AddressCandidate(
+                "wlan0",
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 1),
+                24,
+                isWifi = true
+            ),
+            WifiIpv4AddressCandidate(
+                "ap0",
+                byteArrayOf(192.toByte(), 168.toByte(), 50, 1),
+                24,
+                isWifi = true
+            )
+        )
+
+        assertNull(WifiNetworkAddressSelector.selectAddress(candidates))
+        assertEquals(
+            "192.168.49.1",
+            WifiNetworkAddressSelector.selectAddress(
+                candidates,
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 23)
+            )
+        )
+        assertNull(
+            WifiNetworkAddressSelector.selectAddress(
+                candidates,
+                byteArrayOf(192.toByte(), 168.toByte(), 51, 23)
+            )
+        )
+    }
+
+    @Test
+    fun discoveryBroadcastIsCalculatedForTheSelectedSubnetOnly() {
+        assertArrayEquals(
+            byteArrayOf(192.toByte(), 168.toByte(), 49, 255.toByte()),
+            WifiNetworkAddressSelector.calculateBroadcastAddress(
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 23),
+                24
+            )
+        )
+        assertNull(
+            WifiNetworkAddressSelector.calculateBroadcastAddress(
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 23),
+                32
+            )
+        )
+    }
+
+    @Test
     fun hotspotAddressSelectorMatchesOnlyTheRequestedLocalSubnet() {
         assertTrue(
             WifiNetworkAddressSelector.isSameIpv4Subnet(

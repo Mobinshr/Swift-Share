@@ -7,6 +7,7 @@ import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
@@ -145,21 +146,33 @@ internal object WifiTransport {
         }
     }
 
-    suspend fun discover(timeoutMillis: Long = 3_000L): List<WifiPeer> = withContext(Dispatchers.IO) {
-        val broadcasts = linkedSetOf<InetAddress>()
-        try {
-            val interfaces = NetworkInterface.getNetworkInterfaces()
-            while (interfaces.hasMoreElements()) {
-                val network = interfaces.nextElement()
-                if (!network.isUp || network.isLoopback) continue
-                for (entry in network.interfaceAddresses) entry.broadcast?.let { broadcasts.add(it) }
-            }
-        } catch (_: Exception) { }
-        broadcasts.add(InetAddress.getByName("255.255.255.255"))
+    suspend fun discover(
+        bindAddress: String,
+        timeoutMillis: Long = 3_000L
+    ): List<WifiPeer> = withContext(Dispatchers.IO) {
+        val localAddress = InetAddress.getByName(bindAddress) as? java.net.Inet4Address
+            ?: throw IllegalArgumentException("A local Wi-Fi IPv4 address is required.")
+        val network = NetworkInterface.getByInetAddress(localAddress)
+            ?: throw IllegalStateException("The selected Wi-Fi interface is no longer available.")
+        if (!network.isUp || !WifiNetworkAddressSelector.isWifiInterface(network.name)) {
+            throw IllegalStateException("The selected address is not on an active Wi-Fi interface.")
+        }
+        val interfaceAddress = network.interfaceAddresses.singleOrNull {
+            it.address == localAddress
+        } ?: throw IllegalStateException("The selected IPv4 address is ambiguous on its interface.")
+        val broadcastBytes = WifiNetworkAddressSelector.calculateBroadcastAddress(
+            localAddress.address,
+            interfaceAddress.networkPrefixLength.toInt()
+        ) ?: throw IllegalStateException("The selected Wi-Fi subnet has no usable broadcast address.")
+        val broadcast = InetAddress.getByAddress(broadcastBytes)
 
         val found = linkedMapOf<String, WifiPeer>()
         val request = REQUEST.toByteArray(StandardCharsets.UTF_8)
-        DatagramSocket().use { socket ->
+        DatagramSocket(null).use { socket ->
+            // Bind the discovery sender to the same Wi-Fi interface as the
+            // receiver. Never use global broadcast or enumerate other adapters.
+            socket.reuseAddress = false
+            socket.bind(InetSocketAddress(localAddress, 0))
             socket.broadcast = true
             socket.soTimeout = 250
             val deadline = System.currentTimeMillis() + timeoutMillis
@@ -168,9 +181,10 @@ internal object WifiTransport {
             while (System.currentTimeMillis() < deadline) {
                 val now = System.currentTimeMillis()
                 if (now - lastBroadcast >= 650L) {
-                    for (address in broadcasts) {
-                        try { socket.send(DatagramPacket(request, request.size, address, DISCOVERY_PORT)) }
-                        catch (_: Exception) { }
+                    try {
+                        socket.send(DatagramPacket(request, request.size, broadcast, DISCOVERY_PORT))
+                    } catch (_: Exception) {
+                        // Continue the bounded discovery window; a later retry may succeed.
                     }
                     lastBroadcast = now
                 }

@@ -249,6 +249,8 @@ public sealed partial class MainWindow
                 _activeSendWifiClient = client;
                 try
                 {
+                    var localWifiAddress = GetPreferredLocalIpv4Address();
+                    client.Client.Bind(new IPEndPoint(localWifiAddress, 0));
                     using var connectionTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     connectionTimeout.CancelAfter(TimeSpan.FromSeconds(20));
                     await client.ConnectAsync(target.Address, target.Port, connectionTimeout.Token);

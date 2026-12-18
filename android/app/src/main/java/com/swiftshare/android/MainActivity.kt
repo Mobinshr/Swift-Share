@@ -231,6 +231,9 @@ class MainActivity : ComponentActivity() {
     private var activeWifiSocket: Socket? = null
     private var activeWifiSendSocket: Socket? = null
     private var wifiReceiveJob: Job? = null
+    private var activeWifiBindAddress: String? = null
+    private var wifiNetworkMonitorJob: Job? = null
+    private var wifiMonitoringRequested = false
     private var wifiMulticastLock: WifiManager.MulticastLock? = null
     private var wifiHotspotReservation: WifiManager.LocalOnlyHotspotReservation? = null
     private var wifiHotspotStartRequested = false
@@ -620,27 +623,19 @@ class MainActivity : ComponentActivity() {
                 val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                 withContext(Dispatchers.IO) {
                     val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(peer.host)
+                        ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ اتصال به شبکهٔ هات‌اسپات را بررسی کن.")
                     DiagnosticLogger.info(
                         "Group",
-                        "QR invitation received. Target=${peer.host}:${peer.port}; LocalWiFiAddress=${localWifiAddress ?: "unavailable"}; HotspotReservationActive=${wifiHotspotReservation != null}."
+                        "QR invitation received. Target=" + peer.host + ":" + peer.port +
+                            "; LocalWiFiAddress=" + localWifiAddress +
+                            "; HotspotReservationActive=" + (wifiHotspotReservation != null) + "."
                     )
                     Socket().use { socket ->
-                        if (!localWifiAddress.isNullOrBlank()) {
-                            try {
-                                socket.bind(
-                                    InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0)
-                                )
-                                DiagnosticLogger.info(
-                                    "Group",
-                                    "Bound QR pairing socket to the phone's local hotspot/Wi-Fi address $localWifiAddress."
-                                )
-                            } catch (bindError: Exception) {
-                                DiagnosticLogger.warning(
-                                    "Group",
-                                    "Could not bind QR pairing socket to $localWifiAddress; continuing with the system route. ${bindError.message}"
-                                )
-                            }
-                        }
+                        socket.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
+                        DiagnosticLogger.info(
+                            "Group",
+                            "Bound QR pairing socket to the phone's local hotspot/Wi-Fi address " + localWifiAddress + "."
+                        )
                         socket.connect(InetSocketAddress(peer.host, peer.port), 12_000)
                         socket.soTimeout = 20_000
                         WifiTransport.writePeerIdentity(
@@ -829,10 +824,24 @@ class MainActivity : ComponentActivity() {
 
                 override fun onStopped() {
                     wifiHotspotReservation = null
+                    if (isFinishing || isDestroyed) return
                     wifiHotspotName = ""
                     wifiHotspotPassword = ""
                     wifiHotspotStartRequested = false
-                    wifiHotspotStatus = "نقطه اتصال متوقف شد؛ برای ادامه دوباره تلاش کن."
+                    // Android may stop the local-only hotspot without an explicit
+                    // user action. Close old sockets so a later group cannot reuse
+                    // listeners bound to a dead hotspot address.
+                    stopWifiReceiving()
+                    groupSetupJob?.cancel()
+                    groupCreationPending = false
+                    groupManualFallbackActive = false
+                    manualHotspotSetupPending = false
+                    groupInvitation = ""
+                    groupInviteSecret = null
+                    showGroupInvitationDialog = false
+                    wifiHotspotStatus = "نقطه اتصال متوقف شد؛ برای ساخت اتصال تازه، دوباره «ایجاد گروه» را بزن."
+                    wifiStatus = "هات‌اسپات متوقف شده و سرویس‌های انتقال بسته شدند."
+                    DiagnosticLogger.warning("Wi-Fi", "Android stopped the local-only hotspot; old receive/discovery sockets were closed.")
                 }
 
                 override fun onFailed(reason: Int) {
@@ -896,7 +905,25 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             if (!silent) wifiStatus = "در حال پیدا کردن دستگاه جفت‌شده در شبکه…"
             try {
-                val discovered = WifiTransport.discover()
+                // Do not probe whichever Wi-Fi network happens to be active at
+                // application startup. Discovery is allowed only after the user
+                // has created the phone-hosted group and the receiver is bound
+                // to that exact hotspot address.
+                val bindAddress = activeWifiBindAddress
+                if (bindAddress.isNullOrBlank() || wifiReceiveJob?.isActive != true) {
+                    if (!silent) {
+                        wifiStatus = "برای جست‌وجوی دستگاه، ابتدا گزینه «ایجاد گروه» را بزن تا هات‌اسپات گوشی آماده شود."
+                    }
+                    DiagnosticLogger.info(
+                        "Wi-Fi",
+                        "Discovery skipped because the phone-hosted hotspot listener is not active."
+                    )
+                    return@launch
+                }
+
+                // Discovery is sent only through the selected hotspot interface;
+                // unrelated Wi-Fi, Ethernet and cellular routes are not scanned.
+                val discovered = WifiTransport.discover(bindAddress)
                 val paired = withContext(Dispatchers.IO) {
                     discovered.mapNotNull { candidate ->
                         val trusted = WifiPairingStore.find(this@MainActivity, candidate.deviceId)
@@ -908,7 +935,8 @@ class MainActivity : ComponentActivity() {
                 wifiPeers.addAll(paired)
                 if (!silent) DiagnosticLogger.info(
                     "Wi-Fi",
-                    "Discovery completed. VisibleCount=${discovered.size}; PairedCount=${paired.size}."
+                    "Discovery completed on " + bindAddress + ". VisibleCount=" + discovered.size +
+                        "; PairedCount=" + paired.size + "."
                 )
                 if (paired.none { it.host == selectedWifiHost }) {
                     selectedWifiHost = paired.firstOrNull()?.host.orEmpty()
@@ -916,11 +944,12 @@ class MainActivity : ComponentActivity() {
                 if (!silent) {
                     wifiStatus = if (paired.isEmpty())
                         "هنوز دستگاه جفت‌شده‌ای پیدا نشد؛ ابتدا لپ‌تاپ را به هات‌اسپات همین گوشی وصل کن و QR ویندوز را یک‌بار اسکن کن."
-                    else "${paired.size} دستگاه جفت‌شده در هات‌اسپات گوشی آماده ارسال است."
+                    else paired.size.toString() + " دستگاه جفت‌شده در هات‌اسپات گوشی آماده ارسال است."
                 }
             } catch (error: Exception) {
                 if (!silent) DiagnosticLogger.error("Wi-Fi", "Device discovery failed.", error)
-                if (!silent) wifiStatus = "پیدا کردن دستگاه جفت‌شده در هات‌اسپات ناموفق بود: ${error.message ?: "خطای اتصال"}"
+                if (!silent) wifiStatus = "پیدا کردن دستگاه جفت‌شده در هات‌اسپات ناموفق بود: " +
+                    (error.message ?: "خطای اتصال")
             }
         }
     }
@@ -986,6 +1015,9 @@ class MainActivity : ComponentActivity() {
             withContext(Dispatchers.IO) {
                 val pairingSecret = target.pairingSecret
                     ?: throw SecurityException("این رایانه هنوز جفت نشده است؛ کد QR را اسکن کنید.")
+                val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(target.host)
+                    ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ هات‌اسپات گوشی را بررسی کن.")
+                connected.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
                 connected.connect(InetSocketAddress(target.host, target.port), 12_000)
                 connected.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
                 WifiTransport.writePeerIdentity(
@@ -1066,8 +1098,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startWifiReceiving(bindAddress: String) {
-        if (wifiReceiveJob?.isActive == true) return
-        DiagnosticLogger.info("Wi-Fi", "Starting Wi-Fi receive and discovery services.")
+        if (wifiReceiveJob?.isActive == true && activeWifiBindAddress == bindAddress) return
+        if (wifiReceiveJob?.isActive == true || activeWifiBindAddress != null) {
+            stopWifiSocketServices()
+        }
+        wifiMonitoringRequested = true
+        activeWifiBindAddress = bindAddress
+        DiagnosticLogger.info("Wi-Fi", "Starting Wi-Fi receive and discovery services on " + bindAddress + ".")
         try {
             val manager = applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager
             if (manager != null && wifiMulticastLock?.isHeld != true) {
@@ -1239,29 +1276,82 @@ class MainActivity : ComponentActivity() {
                 discoveryJob?.cancel()
                 try { udp?.close() } catch (_: Exception) { }
                 try { tcp?.close() } catch (_: Exception) { }
-                wifiDiscoverySocket = null
-                wifiServerSocket = null
-                activeWifiSocket = null
-                try {
-                    wifiMulticastLock?.let { if (it.isHeld) it.release() }
-                } catch (_: Exception) { }
-                wifiMulticastLock = null
-                wifiReceiving = false
+                // A cancelled older receiver must not clear sockets or locks
+                // belonging to a newer receiver started on the replacement IP.
+                val finishedJob = currentCoroutineContext()[Job]
+                if (wifiReceiveJob === finishedJob) {
+                    wifiDiscoverySocket = null
+                    wifiServerSocket = null
+                    activeWifiSocket = null
+                    activeWifiBindAddress = null
+                    try {
+                        wifiMulticastLock?.let { if (it.isHeld) it.release() }
+                    } catch (_: Exception) { }
+                    wifiMulticastLock = null
+                    wifiReceiving = false
+                    wifiReceiveJob = null
+                }
+            }
+        }
+        startWifiNetworkMonitor()
+    }
+
+    /**
+     * Keeps the manual hotspot fallback usable after users switch the hotspot
+     * off/on or Android assigns a different local IPv4 address.
+     */
+    private fun startWifiNetworkMonitor() {
+        if (wifiNetworkMonitorJob?.isActive == true) return
+        wifiNetworkMonitorJob = lifecycleScope.launch {
+            while (isActive && wifiMonitoringRequested) {
+                delay(1_500L)
+                val currentAddress = withContext(Dispatchers.IO) {
+                    WifiNetworkAddressSelector.findLocalWifiIpv4Address()
+                }
+                val boundAddress = activeWifiBindAddress
+                val receiverActive = wifiReceiveJob?.isActive == true
+                if (currentAddress != boundAddress ||
+                    (currentAddress != null && !receiverActive)
+                ) {
+                    DiagnosticLogger.warning(
+                        "Wi-Fi",
+                        "Hotspot interface changed. Previous=" + (boundAddress ?: "none") +
+                            "; Current=" + (currentAddress ?: "unavailable") + "."
+                    )
+                    stopWifiSocketServices()
+                    if (!currentAddress.isNullOrBlank()) {
+                        startWifiReceiving(currentAddress)
+                    } else {
+                        wifiStatus = "هات‌اسپات گوشی در دسترس نیست؛ پس از روشن‌شدن دوباره، اتصال به‌صورت خودکار بازیابی می‌شود."
+                    }
+                }
             }
         }
     }
 
-    private fun stopWifiReceiving() {
+    /** Stops only TCP/UDP services; the hotspot reservation and monitor remain owned by the caller. */
+    private fun stopWifiSocketServices() {
         wifiReceiving = false
         try { activeWifiSocket?.close() } catch (_: Exception) { }
         try { wifiDiscoverySocket?.close() } catch (_: Exception) { }
         try { wifiServerSocket?.close() } catch (_: Exception) { }
         wifiReceiveJob?.cancel()
         wifiReceiveJob = null
+        wifiDiscoverySocket = null
+        wifiServerSocket = null
+        activeWifiSocket = null
+        activeWifiBindAddress = null
         try {
             wifiMulticastLock?.let { if (it.isHeld) it.release() }
         } catch (_: Exception) { }
         wifiMulticastLock = null
+    }
+
+    private fun stopWifiReceiving() {
+        wifiMonitoringRequested = false
+        wifiNetworkMonitorJob?.cancel()
+        wifiNetworkMonitorJob = null
+        stopWifiSocketServices()
         try { wifiHotspotReservation?.close() } catch (_: Exception) { }
         wifiHotspotReservation = null
         wifiHotspotStartRequested = false

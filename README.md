@@ -13,6 +13,7 @@ This page describes the project and stays version-independent. Release-specific 
 - **Integrity:** SHA-256 is checked while receiving; a file is finalized only after its digest matches.
 - **Updates:** Both apps use the latest stable GitHub Release metadata, select the exact versioned platform package, and verify its SHA-256 digest before installation.
 - **Android interface:** Refreshed Material 3 dark interface focused on Wi-Fi group pairing, file transfer, and reorganized settings.
+- **Browser transfer:** The phone-hosted Web Share server and browser transfer page have been removed; transfers now use the native Android and Windows apps.
 
 ## Wi-Fi transfer
 

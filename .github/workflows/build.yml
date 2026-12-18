@@ -375,7 +375,15 @@ jobs:
           APK_NAME="Swift-Share-v$VERSION.apk"
           SETUP_NAME="Swift-Share-v$VERSION-win-x64-Setup.exe"
           IFS='.' read -r VERSION_MAJOR VERSION_MINOR VERSION_PATCH <<< "$VERSION"
-          VERSION_CODE=$((VERSION_MAJOR * 1000000 + VERSION_MINOR * 10000 + VERSION_PATCH * 100 + 1))
+          if (( VERSION_MAJOR < 0 || VERSION_MAJOR > 21 || VERSION_MINOR < 0 || VERSION_MINOR > 999 || VERSION_PATCH < 0 || VERSION_PATCH > 99999 )); then
+            echo "::error::VERSION components exceed the supported Android versionCode ranges."
+            exit 1
+          fi
+          VERSION_CODE=$((VERSION_MAJOR * 100000000 + VERSION_MINOR * 100000 + VERSION_PATCH))
+          if (( VERSION_CODE < 1 || VERSION_CODE > 2100000000 )); then
+            echo "::error::VERSION produces an Android versionCode outside the supported range."
+            exit 1
+          fi
 
           echo "app_version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "release_tag=$TAG" >> "$GITHUB_OUTPUT"

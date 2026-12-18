@@ -13,21 +13,37 @@ public partial class App : Application
         RequestedTheme = ApplicationTheme.Dark;
         UnhandledException += (_, args) =>
         {
-            AppDiagnostics.WriteException("Unhandled WinUI exception", args.Exception);
+            LogExceptionChain("Unhandled WinUI exception", args.Exception);
             args.Handled = true;
         };
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             if (args.ExceptionObject is Exception error)
-                AppDiagnostics.WriteException("Unhandled application-domain exception", error);
+                LogExceptionChain("Unhandled application-domain exception", error);
             else
                 AppDiagnostics.Write("Unhandled application-domain exception: " + args.ExceptionObject);
         };
         TaskScheduler.UnobservedTaskException += (_, args) =>
         {
-            AppDiagnostics.WriteException("Unobserved task exception", args.Exception);
+            LogExceptionChain("Unobserved task exception", args.Exception);
             args.SetObserved();
         };
+    }
+
+    private static void LogExceptionChain(string context, Exception exception)
+    {
+        var current = exception;
+        var depth = 0;
+        while (current is not null && depth < 8)
+        {
+            AppDiagnostics.Error(
+                "Startup",
+                $"{context}; InnerDepth={depth}; Type={current.GetType().FullName}; " +
+                $"HResult=0x{current.HResult:X8}; Message={current.Message}",
+                current);
+            current = current.InnerException;
+            depth++;
+        }
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -45,7 +61,7 @@ public partial class App : Application
         }
         catch (Exception error)
         {
-            AppDiagnostics.WriteException("WinUI application startup failed", error);
+            LogExceptionChain("WinUI application startup failed", error);
             throw;
         }
     }

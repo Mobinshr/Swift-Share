@@ -106,6 +106,8 @@ jobs:
           python -c "from PIL import Image; image=Image.open('windows/Assets/SwiftShare.ico'); sizes=image.ico.sizes(); required={(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)}; print('Windows ICO sizes:', sorted(sizes)); assert image.format == 'ICO' and required.issubset(sizes), 'Windows ICO is incomplete or invalid.'"
       - name: Run Windows protocol unit tests
         run: dotnet test tests/SwiftShare.Tests/SwiftShare.Tests.csproj -c Release
+      - name: Build WinUI 3 Windows client
+        run: dotnet build windows/WinUI/SwiftShare.WinUI.csproj -c Release -r win-x64 -p:Platform=x64
       - name: Publish self-contained Windows application for the Setup installer
         shell: pwsh
         run: |

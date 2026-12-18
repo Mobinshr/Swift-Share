@@ -398,11 +398,14 @@ public sealed partial class MainWindow
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            // A route change may mean the laptop has moved from the phone hotspot
-            // to another Wi-Fi network. Fail closed: never rebind automatically.
-            if (!_wifiConnectionRequested && !AreWifiServicesReady)
+            // No listener is exposed while service startup is still pending.
+            // Let the explicit Create/Join action resolve the current route rather
+            // than cancelling it because an unrelated adapter changed meanwhile.
+            if (!AreWifiServicesReady)
                 return;
 
+            // A route change may mean the laptop has moved from the phone hotspot
+            // to another Wi-Fi network. Fail closed: never rebind automatically.
             _wifiConnectionRequested = false;
             _showGroupInvitation = false;
             CancelActiveSend();

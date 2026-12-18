@@ -859,7 +859,7 @@ private fun RecentActivity(history: String) {
 }
 
 @androidx.compose.runtime.Composable
-private fun UpdatePromptDialog(
+internal fun UpdatePromptDialog(
     info: AppUpdate,
     currentVersion: String,
     currentVersionCode: Long,
@@ -943,7 +943,7 @@ private fun UpdatePromptDialog(
 }
 
 @androidx.compose.runtime.Composable
-private fun SettingsScreen(
+internal fun SettingsScreen(
     language: String,
     version: String,
     updateStatus: String,
@@ -1258,7 +1258,7 @@ private fun UpdatePanel(
 }
 
 @androidx.compose.runtime.Composable
-private fun Text(
+internal fun Text(
     text: String,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,

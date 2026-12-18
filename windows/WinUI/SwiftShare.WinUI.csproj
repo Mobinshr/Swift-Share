@@ -21,6 +21,10 @@
     <Compile Remove="CoreAssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
+    <ApplicationDefinition Update="App.xaml" Link="App.xaml" />
+    <Page Update="MainWindow.xaml" Link="MainWindow.xaml" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <ProjectReference Include="..\SwiftShare.Core.csproj" />
   </ItemGroup>

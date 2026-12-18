@@ -388,10 +388,21 @@ public sealed partial class MainWindow : Window
 
             StatusText.Text = AppLocalization.T("در انتظار دستگاه جفت‌شده…", "Waiting for a paired device…");
             TransferProgress.Value = 0;
-            await ShowWifiConnectionQrAsync();
-            WifiStatusText.Text = AppLocalization.T(
-                "Wi-Fi آماده است؛ لپ‌تاپ را به نقطه اتصال گوشی وصل کن.",
-                "Wi-Fi is ready. Connect this PC to the phone hotspot.");
+            try
+            {
+                await ShowWifiConnectionQrAsync();
+                WifiStatusText.Text = AppLocalization.T(
+                    "Wi-Fi آماده است؛ لپ‌تاپ را به نقطه اتصال گوشی وصل کن.",
+                    "Wi-Fi is ready. Connect this PC to the phone hotspot.");
+            }
+            catch (InvalidOperationException)
+            {
+                GroupQrPanel.Visibility = Visibility.Collapsed;
+                GroupConnectionStatus.Text = AppLocalization.T(
+                    "سرویس انتقال آماده است؛ لپ‌تاپ را به هات‌اسپات گوشی وصل کن تا کد QR ساخته شود.",
+                    "Transfer services are ready. Connect this PC to the phone hotspot to generate the QR code.");
+                WifiStatusText.Text = GroupConnectionStatus.Text;
+            }
             await DiscoverPairedWifiPeersAsync();
             return AreWifiServicesReady;
         }

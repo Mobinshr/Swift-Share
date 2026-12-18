@@ -25,7 +25,7 @@
                 <StackPanel Spacing="3" VerticalAlignment="Center">
                     <TextBlock Text="Swift Share" FontSize="26" FontWeight="SemiBold"
                                Foreground="#F3F7FD" />
-                    <TextBlock Text="DIRECT • PRIVATE • FAST" FontSize="11"
+                    <TextBlock x:Name="HeaderTagline" Text="DIRECT • PRIVATE • FAST" FontSize="11"
                                CharacterSpacing="180" Foreground="#8FA5BE" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10"
@@ -63,9 +63,9 @@
                             CornerRadius="20" Padding="22">
                         <StackPanel Spacing="14">
                             <StackPanel Spacing="4">
-                                <TextBlock Text="اتصال مستقیم" FontSize="21" FontWeight="SemiBold"
+                                <TextBlock x:Name="ConnectionTitleText" Text="اتصال مستقیم" FontSize="21" FontWeight="SemiBold"
                                            Foreground="#F3F7FD" />
-                                <TextBlock Text="گوشی و رایانه را از طریق هات‌اسپات گوشی به هم وصل کن."
+                                <TextBlock x:Name="ConnectionSubtitleText" Text="گوشی و رایانه را از طریق هات‌اسپات گوشی به هم وصل کن."
                                            TextWrapping="Wrap" Foreground="#A8BBD0" />
                             </StackPanel>
                             <TextBlock x:Name="GroupConnectionStatus" Text="در حال آماده‌سازی سرویس انتقال…"
@@ -91,7 +91,7 @@
                                            Foreground="#B7C7DA" />
                                 <TextBlock x:Name="GroupQrAddress" TextAlignment="Center"
                                            Foreground="#78B8FF" FontWeight="SemiBold" />
-                                <Button Content="کپی کد دعوت" Click="CopyInvitation_Click"
+                                <Button x:Name="InvitationCopyButton" Content="کپی کد دعوت" Click="CopyInvitation_Click"
                                         HorizontalAlignment="Center" Padding="14,8" />
                             </StackPanel>
                         </StackPanel>
@@ -105,7 +105,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="دستگاه‌های جفت‌شده" FontSize="18"
+                                <TextBlock x:Name="DevicesTitleText" Text="دستگاه‌های جفت‌شده" FontSize="18"
                                            FontWeight="SemiBold" Foreground="#F3F7FD" />
                                 <TextBlock x:Name="DeviceCountText" Grid.Column="1" Text="۰ دستگاه"
                                            Foreground="#8FA5BE" VerticalAlignment="Center" />
@@ -131,9 +131,9 @@
                             BorderBrush="#2B4561" BorderThickness="1" CornerRadius="20"
                             Padding="22">
                         <StackPanel Spacing="13">
-                            <TextBlock Text="انتقال فایل" FontSize="21" FontWeight="SemiBold"
+                            <TextBlock x:Name="TransferTitleText" Text="انتقال فایل" FontSize="21" FontWeight="SemiBold"
                                        Foreground="#F3F7FD" />
-                            <TextBlock Text="ارسال مستقیم و رمزنگاری‌شده بین دستگاه‌های جفت‌شده."
+                            <TextBlock x:Name="TransferSubtitleText" Text="ارسال مستقیم و رمزنگاری‌شده بین دستگاه‌های جفت‌شده."
                                        Foreground="#A8BBD0" TextWrapping="Wrap" />
                             <Border Background="#0F1D2D" BorderBrush="#2B4561"
                                     BorderThickness="1" CornerRadius="12" Padding="13">
@@ -161,11 +161,11 @@
                     <Border Background="#14253A" BorderBrush="#2B4561" BorderThickness="1"
                             CornerRadius="20" Padding="22">
                         <StackPanel Spacing="8">
-                            <TextBlock Text="امنیت و حریم خصوصی" FontSize="17"
+                            <TextBlock x:Name="SecurityTitleText" Text="امنیت و حریم خصوصی" FontSize="17"
                                        FontWeight="SemiBold" Foreground="#F3F7FD" />
-                            <TextBlock Text="ارتباط با تبادل کلید موقت P-256، مشتق‌سازی HKDF-SHA-256 و رمزنگاری AES-256-GCM محافظت می‌شود."
+                            <TextBlock x:Name="SecurityDetailsText" Text="ارتباط با تبادل کلید موقت P-256، مشتق‌سازی HKDF-SHA-256 و رمزنگاری AES-256-GCM محافظت می‌شود."
                                        Foreground="#A8BBD0" TextWrapping="Wrap" />
-                            <TextBlock Text="فایل فقط پس از بررسی کامل SHA-256 در مقصد ثبت می‌شود."
+                            <TextBlock x:Name="IntegrityDetailsText" Text="فایل فقط پس از بررسی کامل SHA-256 در مقصد ثبت می‌شود."
                                        Foreground="#7FE0BD" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>

@@ -212,7 +212,8 @@ internal static class WifiTransport
         var matches = new List<IPAddress>();
         foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
         {
-            if (network.OperationalStatus != OperationalStatus.Up)
+            if (network.OperationalStatus != OperationalStatus.Up ||
+                network.NetworkInterfaceType != NetworkInterfaceType.Wireless80211)
                 continue;
             try
             {

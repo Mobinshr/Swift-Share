@@ -2,13 +2,14 @@
 
 ## [4.0.0]
 
-- Hardened direct Wi-Fi service binding so Windows and Android listeners use the active phone-hotspot interface instead of all network interfaces.
-- Made Windows Wi-Fi service startup retry when the phone hotspot becomes available and refresh services after network changes.
-- Replaced WPF-dependent QR image validation with cross-platform image decoding and removed WPF-based updater error dialogs.
-- Improved the Windows layout to adapt between side-by-side and stacked panels when the window is resized.
-- Corrected Android version-code generation to prevent collisions between valid semantic versions while staying within Android's version-code limit.
-- Added regression coverage for network binding, QR readability, version metadata, and retired UI dependencies.
-- Preserved the encrypted cross-platform transfer protocol, QR pairing, SHA-256 verification, settings, and in-app updates.
+- Bind Android TCP/UDP receive and discovery listeners to the selected hotspot IPv4 address; start them only after the hotspot interface is available.
+- Bind Windows TCP/UDP transfer services to the active phone-hotspot Wi-Fi interface, retry service startup when the hotspot appears, and rebind after network changes.
+- Split the Android Compose screens and reusable UI components out of MainActivity; separate the WinUI window's connection, transfer, settings, and update code into focused partial files.
+- Make the WinUI layout responsive by stacking the main panels on narrow windows.
+- Remove the remaining WPF dependencies from the Windows app's updater error dialogs and test project; use native Win32 error dialogs and Windows imaging APIs with ZXing for QR regression tests.
+- Fix Android versionCode generation to prevent collisions and validate supported semantic-version ranges.
+- Add regression coverage for Android hotspot subnet selection, Windows service binding, QR readability, updater behavior, and the absence of WPF dependencies.
+- Preserve QR pairing, the existing encrypted cross-platform Wi-Fi transfer protocol, SHA-256 verification, user approval for incoming files, settings, and in-app updates.
 
 ## [3.5.13]
 

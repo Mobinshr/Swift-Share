@@ -56,9 +56,6 @@ public sealed partial class MainWindow : Window
         var appWindow = AppWindow.GetFromWindowId(windowId);
         appWindow.Title = "Swift Share";
         appWindow.Resize(new SizeInt32(1060, 700));
-        if (appWindow.Presenter is OverlappedPresenter presenter)
-            presenter.PreferredMinimumSize = new SizeInt32(820, 580);
-
         _preferences = preferences;
         _preferences.PreferredTransport = "wifi";
         _preferences.Save();

@@ -5,6 +5,7 @@
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <UseWinUI>true</UseWinUI>
+    <WinUISDKReferences>false</WinUISDKReferences>
     <WindowsPackageType>None</WindowsPackageType>
     <EnableMsixTooling>false</EnableMsixTooling>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
@@ -13,7 +14,7 @@
     <AssemblyName>SwiftShare</AssemblyName>
     <RootNamespace>SwiftShare.WinUI</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Assets\SwiftShare.ico</ApplicationIcon>
+    <ApplicationIcon>..\Assets\SwiftShare.ico</ApplicationIcon>
     <Platforms>x64</Platforms>
   </PropertyGroup>
   <ItemGroup>
@@ -21,6 +22,6 @@
     <ProjectReference Include="..\SwiftShare.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="Assets\SwiftShare.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\Assets\SwiftShare.ico" Link="Assets\SwiftShare.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

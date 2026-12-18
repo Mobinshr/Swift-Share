@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.13]
+
+- Replaced the Windows WPF desktop client with a WinUI 3 / Windows App SDK interface while retaining the standard Windows title-bar controls.
+- Removed the Android browser-based Web Share server, home-screen card, controls, and dedicated tests.
+- Preserved direct Android-to-Windows and Windows-to-Android Wi-Fi transfer, QR pairing, encrypted sessions, SHA-256 verification, diagnostics, settings, and in-app updates.
+- Split shared transfer, security, preferences, diagnostics, and update logic into the reusable Windows core library.
+
 ## [3.5.12]
 
 - Added phone-hosted WebShare: a browser-based local transfer page for devices connected to the phone's Wi-Fi hotspot, allowing uploads to the phone and downloads from it without a Windows client or internet connection.

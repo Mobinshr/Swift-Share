@@ -18,7 +18,7 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../windows/SwiftShare.csproj" />
+    <ProjectReference Include="../../windows/SwiftShare.Core.csproj" />
     <None Include="../../protocol/wifi-v2-vectors.properties" Link="protocol/wifi-v2-vectors.properties" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -12,6 +12,10 @@
     <ApplicationIcon>Assets\SwiftShare.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="WinUI\\**\\*.cs" />
+    <Page Remove="WinUI\\**\\*.xaml" />
+  </ItemGroup>
+  <ItemGroup>
     <Resource Include="Assets\SwiftShare.ico" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>

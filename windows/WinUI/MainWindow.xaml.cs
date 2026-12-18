@@ -141,6 +141,16 @@ public sealed partial class MainWindow : Window
             : "فایل فقط پس از بررسی کامل SHA-256 در مقصد ثبت می‌شود.";
         InvitationCopyButton.Content = english ? "Copy invitation" : "کپی کد دعوت";
         FooterStatusText.Text = english ? "Direct Wi-Fi transfer" : "انتقال مستقیم Wi-Fi";
+        UpdateIndicatorButton.Content = _availableUpdate is not null
+            ? "● " + _availableUpdate.Version
+            : english ? "Check for updates" : "بررسی به‌روزرسانی";
+        GroupConnectionStatus.Text = english
+            ? "The phone must host the Wi-Fi hotspot for transfers."
+            : "برای انتقال، گوشی باید نقطه اتصال Wi-Fi را فعال کند.";
+        StatusText.Text = english ? "Waiting for a paired device…" : "در انتظار دستگاه جفت‌شده…";
+        WifiStatusText.Text = english
+            ? "Connect this PC to the phone hotspot."
+            : "هات‌اسپات گوشی را روشن کن و لپ‌تاپ را به آن وصل کن.";
         if (!string.IsNullOrWhiteSpace(_currentInvitation))
         {
             GroupQrInstructions.Text = english

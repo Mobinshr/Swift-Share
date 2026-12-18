@@ -24,12 +24,16 @@ public sealed partial class MainWindow
 {
     private async void CreateGroup_Click(object sender, RoutedEventArgs e)
     {
+        _wifiConnectionRequested = true;
         _showGroupInvitation = true;
         GroupActionsPanel.Visibility = Visibility.Collapsed;
         GroupConnectionStatus.Text = AppLocalization.T("در حال ساخت گروه…", "Creating group…");
 
         if (!await EnsureWifiServicesStartedAsync())
         {
+            _wifiConnectionRequested = false;
+            _showGroupInvitation = false;
+            GroupQrPanel.Visibility = Visibility.Collapsed;
             GroupConnectionStatus.Text = WifiStatusText.Text;
             GroupActionsPanel.Visibility = Visibility.Visible;
             return;
@@ -74,6 +78,7 @@ public sealed partial class MainWindow
         if (result != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text))
             return;
 
+        _wifiConnectionRequested = true;
         _showGroupInvitation = false;
         GroupQrPanel.Visibility = Visibility.Collapsed;
         GroupActionsPanel.Visibility = Visibility.Collapsed;
@@ -83,9 +88,12 @@ public sealed partial class MainWindow
         try
         {
             if (!await EnsureWifiServicesStartedAsync())
+            {
+                _wifiConnectionRequested = false;
                 throw new InvalidOperationException(AppLocalization.T(
                     "سرویس‌های Wi-Fi راه‌اندازی نشدند. اتصال هات‌اسپات گوشی را بررسی کن.",
                     "Wi-Fi services could not start. Check the phone hotspot connection."));
+            }
             await JoinWifiInvitationAsync(input.Text.Trim());
         }
         catch (Exception error)
@@ -150,8 +158,16 @@ public sealed partial class MainWindow
         GroupConnectionStatus.Text = AppLocalization.T("کد دعوت کپی شد.", "Invitation copied.");
     }
 
-    private async void RefreshDevices_Click(object sender, RoutedEventArgs e) =>
+    private async void RefreshDevices_Click(object sender, RoutedEventArgs e)
+    {
+        _wifiConnectionRequested = true;
+        if (!await EnsureWifiServicesStartedAsync())
+        {
+            _wifiConnectionRequested = false;
+            return;
+        }
         await DiscoverPairedWifiPeersAsync();
+    }
 
     private void GroupDevicesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -232,6 +248,11 @@ public sealed partial class MainWindow
 
     private async Task<bool> EnsureWifiServicesStartedAsync()
     {
+        if (!WifiServiceActivationPolicy.ShouldStartServices(_wifiConnectionRequested))
+        {
+            AppDiagnostics.Warning("Wi-Fi", "Ignored service startup without an explicit user connection request.");
+            return false;
+        }
         if (AreWifiServicesReady) return true;
         if (_startingWifiServices) return false;
 
@@ -239,14 +260,15 @@ public sealed partial class MainWindow
         StopWifiReceiving();
         try
         {
-            AppDiagnostics.Info("Wi-Fi", "Starting direct Wi-Fi services on the active phone-hotspot route.");
+            AppDiagnostics.Info("Wi-Fi", "Starting direct Wi-Fi services after an explicit user request.");
             if (_preferences.WifiDeviceId.Length != 32)
                 _preferences.WifiDeviceId = Guid.NewGuid().ToString("N");
             _preferences.Save();
 
-            // Never expose the transfer listeners on Ethernet, VPN, loopback, or
-            // every available adapter. The selector requires one unambiguous
-            // active wireless route with a gateway (the phone hotspot).
+            // Never expose transfer listeners on Ethernet, VPN, loopback, or
+            // multiple adapters. Windows can identify a wireless route, but it
+            // cannot prove the route's SSID is the phone hotspot; the user must
+            // connect to the phone hotspot before explicitly starting the group.
             var bindAddress = GetPreferredLocalIpv4Address();
             var sockets = WifiServiceSockets.Start(
                 WifiTransport.TcpPort,
@@ -269,8 +291,8 @@ public sealed partial class MainWindow
             {
                 await ShowWifiConnectionQrAsync();
                 WifiStatusText.Text = AppLocalization.T(
-                    "سرویس انتقال فقط روی اتصال Wi-Fi هات‌اسپات فعال است.",
-                    "Transfer services are bound only to the active phone-hotspot Wi-Fi route.");
+                    "سرویس انتقال پس از درخواست شما روی رابط Wi-Fi انتخاب‌شده فعال است؛ مطمئن شو این همان هات‌اسپات گوشی است.",
+                    "Transfer services are active on the selected Wi-Fi route after your request; confirm it is the phone hotspot.");
             }
             catch (InvalidOperationException)
             {
@@ -374,33 +396,27 @@ public sealed partial class MainWindow
 
     private void OnNetworkAddressChanged(object? sender, EventArgs e)
     {
-        DispatcherQueue.TryEnqueue(async () =>
+        DispatcherQueue.TryEnqueue(() =>
         {
-            // A Wi-Fi address change invalidates the old bind endpoint and invitation.
-            if (AreWifiServicesReady)
-                StopWifiReceiving();
-
-            if (!await EnsureWifiServicesStartedAsync())
-            {
-                GroupQrPanel.Visibility = Visibility.Collapsed;
+            // A route change may mean the laptop has moved from the phone hotspot
+            // to another Wi-Fi network. Fail closed: never rebind automatically.
+            if (!_wifiConnectionRequested && !AreWifiServicesReady)
                 return;
-            }
 
-            try
-            {
-                await ShowWifiConnectionQrAsync();
-                WifiStatusText.Text = AppLocalization.T(
-                    "اتصال شبکه تغییر کرد؛ سرویس‌ها روی رابط Wi-Fi جدید راه‌اندازی شدند.",
-                    "Network changed. Services were rebound to the active Wi-Fi interface.");
-                await DiscoverPairedWifiPeersAsync(updateStatus: false);
-            }
-            catch (Exception error)
-            {
-                GroupQrPanel.Visibility = Visibility.Collapsed;
-                WifiStatusText.Text = AppLocalization.T(
-                    "برای ساخت کد دعوت، لپ‌تاپ را به هات‌اسپات گوشی وصل کن. ",
-                    "Connect this PC to the phone hotspot to generate an invitation. ") + error.Message;
-            }
+            _wifiConnectionRequested = false;
+            _showGroupInvitation = false;
+            CancelActiveSend();
+            StopWifiReceiving();
+            GroupQrPanel.Visibility = Visibility.Collapsed;
+            GroupActionsPanel.Visibility = Visibility.Visible;
+
+            const string faMessage =
+                "تغییر شبکه شناسایی شد؛ برای جلوگیری از فعال‌ماندن سرویس روی شبکه‌ای دیگر، اتصال متوقف شد. به هات‌اسپات گوشی وصل شو و دوباره ایجاد گروه، پیوستن به گروه یا جست‌وجوی دستگاه‌ها را بزن.";
+            const string enMessage =
+                "The network changed. Services were stopped to avoid silently exposing them on another Wi-Fi network. Connect to the phone hotspot, then explicitly create/join a group or search for devices again.";
+            GroupConnectionStatus.Text = AppLocalization.T(faMessage, enMessage);
+            WifiStatusText.Text = GroupConnectionStatus.Text;
+            AppDiagnostics.Warning("Wi-Fi", "Network address changed. Listeners, discovery, invitation and pending transfer were stopped; explicit user activation is required.");
         });
     }
 

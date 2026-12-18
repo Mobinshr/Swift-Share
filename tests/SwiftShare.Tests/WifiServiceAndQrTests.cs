@@ -3,8 +3,9 @@ using System.Net;
 using System.Net.Sockets;
 using SwiftShare;
 using Xunit;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
+using SixLabors.ImageSharp.Processing;
 using ZXing;
 
 namespace SwiftShare.Tests;
@@ -70,44 +71,13 @@ public sealed class WifiServiceAndQrTests
         Assert.True(width >= 300);
         Assert.Equal(width, height);
 
-        // Decode the actual PNG produced by the Windows QR renderer with an
-        // independent QR decoder. This catches clipped, malformed, or unreadable QR images.
-        var bitmap = new BitmapImage();
-        using (var stream = new MemoryStream(png))
-        {
-            bitmap.BeginInit();
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.StreamSource = stream;
-            bitmap.EndInit();
-        }
-        var rgb = new FormatConvertedBitmap(bitmap, PixelFormats.Rgb24, null, 0);
-        var pixels = new byte[rgb.PixelWidth * rgb.PixelHeight * 3];
-        rgb.CopyPixels(pixels, rgb.PixelWidth * 3, 0);
-        var decoder = new BarcodeReaderGeneric();
-        var decoded = decoder.Decode(
-            pixels,
-            rgb.PixelWidth,
-            rgb.PixelHeight,
-            RGBLuminanceSource.BitmapFormat.RGB24);
-        Assert.NotNull(decoded);
-        Assert.Equal(payload, decoded!.Text);
+        // Decode the actual PNG with an independent decoder. This test is cross-platform
+        // and intentionally does not depend on WPF or a desktop UI framework.
+        Assert.Equal(payload, DecodeQrPng(png));
 
         // Verify that the complete QR remains decodable at the WinUI 3 screen's
-        // actual 208x208 display size, not only in the full-resolution PNG.
-        var displayScale = 208d / bitmap.PixelWidth;
-        var displayBitmap = new TransformedBitmap(
-            bitmap,
-            new ScaleTransform(displayScale, displayScale));
-        var displayRgb = new FormatConvertedBitmap(displayBitmap, PixelFormats.Rgb24, null, 0);
-        var displayPixels = new byte[displayRgb.PixelWidth * displayRgb.PixelHeight * 3];
-        displayRgb.CopyPixels(displayPixels, displayRgb.PixelWidth * 3, 0);
-        var displayDecoded = new BarcodeReaderGeneric().Decode(
-            displayPixels,
-            displayRgb.PixelWidth,
-            displayRgb.PixelHeight,
-            RGBLuminanceSource.BitmapFormat.RGB24);
-        Assert.NotNull(displayDecoded);
-        Assert.Equal(payload, displayDecoded!.Text);
+        // 208x208 display size, not only in the full-resolution PNG.
+        Assert.Equal(payload, DecodeQrPng(png, 208));
 
         Assert.True(WifiTransport.TryParseConnectionInvitation(payload, out var parsed));
         Assert.NotNull(parsed);
@@ -156,4 +126,41 @@ public sealed class WifiServiceAndQrTests
                     IPAddress.Parse("169.254.10.2"), true, true, "link-local-wifi")
             }));
     }
+    private static string? DecodeQrPng(byte[] png, int? displaySize = null)
+    {
+        using var image = Image.Load<Rgb24>(png);
+        if (displaySize is int size)
+        {
+            image.Mutate(context => context.Resize(
+                new ResizeOptions
+                {
+                    Size = new Size(size, size),
+                    Mode = ResizeMode.Stretch,
+                    Sampler = KnownResamplers.NearestNeighbor
+                }));
+        }
+
+        var pixels = new byte[image.Width * image.Height * 3];
+        var offset = 0;
+        image.ProcessPixelRows(accessor =>
+        {
+            for (var y = 0; y < accessor.Height; y++)
+            {
+                var row = accessor.GetRowSpan(y);
+                for (var x = 0; x < row.Length; x++)
+                {
+                    pixels[offset++] = row[x].R;
+                    pixels[offset++] = row[x].G;
+                    pixels[offset++] = row[x].B;
+                }
+            }
+        });
+
+        return new BarcodeReaderGeneric().Decode(
+            pixels,
+            image.Width,
+            image.Height,
+            RGBLuminanceSource.BitmapFormat.RGB24)?.Text;
+    }
+
 }

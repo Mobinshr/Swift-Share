@@ -140,6 +140,7 @@ public sealed partial class MainWindow : Window
         var compact = e.NewSize.Width < 860;
         if (compact)
         {
+            MainContentGrid.RowSpacing = 20;
             MainContentGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
             MainContentGrid.ColumnDefinitions[1].Width = new GridLength(0);
             MainContentGrid.ColumnSpacing = 0;
@@ -148,6 +149,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
+            MainContentGrid.RowSpacing = 0;
             MainContentGrid.ColumnDefinitions[0].Width = new GridLength(1.12, GridUnitType.Star);
             MainContentGrid.ColumnDefinitions[1].Width = new GridLength(0.88, GridUnitType.Star);
             MainContentGrid.ColumnSpacing = 20;

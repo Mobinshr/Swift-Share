@@ -57,6 +57,9 @@ public sealed partial class MainWindow : Window
             WinRT.Interop.WindowNative.GetWindowHandle(this));
         var appWindow = AppWindow.GetFromWindowId(windowId);
         appWindow.Title = "Swift Share";
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "SwiftShare.ico");
+        if (File.Exists(iconPath))
+            appWindow.SetIcon(iconPath);
         appWindow.Resize(new SizeInt32(1060, 700));
         _preferences = preferences;
         _preferences.PreferredTransport = "wifi";
@@ -609,7 +612,7 @@ public sealed partial class MainWindow : Window
                     }
 
                     if (!isPaired || command != WifiTransport.TransferCommand)
-                        throw new CryptographicException("The incoming request is not from a paired device.");
+                        throw new CryptographicException(AppLocalization.T("درخواست از دستگاه جفت‌شده معتبر نیست.", "The incoming request is not from a paired device."));
 
                     var approved = await ConfirmIncomingTransferAsync(identity.Name);
                     if (!approved)
@@ -770,7 +773,7 @@ public sealed partial class MainWindow : Window
                     client.SendTimeout = 120_000;
                     using var networkStream = client.GetStream();
                     var pairingSecret = WifiPairingStore.GetSecret(target.DeviceId)
-                        ?? throw new CryptographicException("This device is no longer paired.");
+                        ?? throw new CryptographicException(AppLocalization.T("این دستگاه دیگر جفت‌شده نیست.", "This device is no longer paired."));
                     WifiTransport.WritePeerIdentity(
                         networkStream, _preferences.WifiDeviceId, Environment.MachineName);
                     using var secureSession = await Task.Run(

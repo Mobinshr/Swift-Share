@@ -506,7 +506,7 @@ public sealed partial class MainWindow : Window
                         if (identity.PairingRequest || !isPaired)
                         {
                             _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
-                            await DispatcherQueue.EnqueueAsync(async () => await ShowWifiConnectionQrAsync());
+                            DispatcherQueue.TryEnqueue(async () => await ShowWifiConnectionQrAsync());
                         }
 
                         DispatcherQueue.TryEnqueue(() =>
@@ -871,7 +871,7 @@ public sealed partial class MainWindow : Window
             picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
         var file = await picker.PickSaveFileAsync();
         if (file is null) return;
-        await FileIO.WriteTextAsync(file, AppDiagnostics.GetExportReport());
+        AppDiagnostics.Export(file.Path);
         StatusText.Text = AppLocalization.T("گزارش عیب‌یابی ذخیره شد.", "Diagnostic report saved.");
     }
 

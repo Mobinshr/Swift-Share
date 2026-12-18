@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.0.0]
+
+- Hardened direct Wi-Fi service binding so Windows and Android listeners use the active phone-hotspot interface instead of all network interfaces.
+- Made Windows Wi-Fi service startup retry when the phone hotspot becomes available and refresh services after network changes.
+- Replaced WPF-dependent QR image validation with cross-platform image decoding and removed WPF-based updater error dialogs.
+- Improved the Windows layout to adapt between side-by-side and stacked panels when the window is resized.
+- Corrected Android version-code generation to prevent collisions between valid semantic versions while staying within Android's version-code limit.
+- Added regression coverage for network binding, QR readability, version metadata, and retired UI dependencies.
+- Preserved the encrypted cross-platform transfer protocol, QR pairing, SHA-256 verification, settings, and in-app updates.
+
 ## [3.5.13]
 
 - Replaced the Windows WPF desktop client with a WinUI 3 / Windows App SDK interface while retaining the standard Windows title-bar controls.

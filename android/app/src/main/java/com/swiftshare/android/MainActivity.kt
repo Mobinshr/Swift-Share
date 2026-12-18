@@ -623,27 +623,19 @@ class MainActivity : ComponentActivity() {
                 val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                 withContext(Dispatchers.IO) {
                     val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(peer.host)
+                        ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ اتصال به شبکهٔ هات‌اسپات را بررسی کن.")
                     DiagnosticLogger.info(
                         "Group",
-                        "QR invitation received. Target=${peer.host}:${peer.port}; LocalWiFiAddress=${localWifiAddress ?: "unavailable"}; HotspotReservationActive=${wifiHotspotReservation != null}."
+                        "QR invitation received. Target=" + peer.host + ":" + peer.port +
+                            "; LocalWiFiAddress=" + localWifiAddress +
+                            "; HotspotReservationActive=" + (wifiHotspotReservation != null) + "."
                     )
                     Socket().use { socket ->
-                        if (!localWifiAddress.isNullOrBlank()) {
-                            try {
-                                socket.bind(
-                                    InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0)
-                                )
-                                DiagnosticLogger.info(
-                                    "Group",
-                                    "Bound QR pairing socket to the phone's local hotspot/Wi-Fi address $localWifiAddress."
-                                )
-                            } catch (bindError: Exception) {
-                                DiagnosticLogger.warning(
-                                    "Group",
-                                    "Could not bind QR pairing socket to $localWifiAddress; continuing with the system route. ${bindError.message}"
-                                )
-                            }
-                        }
+                        socket.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
+                        DiagnosticLogger.info(
+                            "Group",
+                            "Bound QR pairing socket to the phone's local hotspot/Wi-Fi address " + localWifiAddress + "."
+                        )
                         socket.connect(InetSocketAddress(peer.host, peer.port), 12_000)
                         socket.soTimeout = 20_000
                         WifiTransport.writePeerIdentity(
@@ -1030,6 +1022,9 @@ class MainActivity : ComponentActivity() {
             withContext(Dispatchers.IO) {
                 val pairingSecret = target.pairingSecret
                     ?: throw SecurityException("این رایانه هنوز جفت نشده است؛ کد QR را اسکن کنید.")
+                val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(target.host)
+                    ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ هات‌اسپات گوشی را بررسی کن.")
+                connected.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
                 connected.connect(InetSocketAddress(target.host, target.port), 12_000)
                 connected.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
                 WifiTransport.writePeerIdentity(

@@ -74,8 +74,8 @@ public sealed class WifiServiceAndQrTests
         Assert.True(width >= 300);
         Assert.Equal(width, height);
 
-        // Decode the actual PNG with an independent decoder. This test is cross-platform
-        // and intentionally does not depend on WPF or a desktop UI framework.
+        // Decode the actual PNG with Windows' built-in GDI+ imaging APIs and an
+        // independent ZXing decoder; the test no longer depends on WPF.
         using var pngStream = new MemoryStream(png);
         using var bitmap = new Bitmap(pngStream);
         Assert.Equal(payload, DecodeQrBitmap(bitmap));

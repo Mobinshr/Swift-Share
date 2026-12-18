@@ -846,6 +846,15 @@ class MainActivity : ComponentActivity() {
                     wifiHotspotName = ""
                     wifiHotspotPassword = ""
                     wifiHotspotStartRequested = false
+
+                    // Releasing the automatic reservation is part of handing off
+                    // to the manual system hotspot. Preserve the pending invitation
+                    // and setup state while that handoff is in progress.
+                    if (groupManualFallbackAttempted) {
+                        DiagnosticLogger.info("Wi-Fi", "Automatic hotspot stopped during the manual-hotspot handoff; pending group setup is preserved.")
+                        return
+                    }
+
                     // Android may stop the local-only hotspot without an explicit
                     // user action. Close old sockets so a later group cannot reuse
                     // listeners bound to a dead hotspot address.

@@ -5,6 +5,8 @@ namespace SwiftShare;
 
 internal sealed class AppPreferences
 {
+    public AppPreferences() { }
+
     public string PreferredTransport { get; set; } = "wifi";
     public string Language { get; set; } = "fa";
     public bool AutoCheckUpdates { get; set; } = true;

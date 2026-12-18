@@ -31,6 +31,23 @@ public sealed class UpdateManagerTests
         Assert.Equal(string.Empty, UpdateManager.ExtractReleaseNotes("App version: 3.1.1"));
     }
     [Fact]
+    public void LegacyWindowsUpdaterErrorDialogUsesNativeWin32InsteadOfWpf()
+    {
+        var script = UpdateManager.BuildWindowsUpdaterScript(
+            processId: 2147483647,
+            downloadedExecutable: @"C:\Users\Test\AppData\Local\Swift Share\Updates\update.exe",
+            targetExecutable: @"C:\Users\Test\AppData\Local\Programs\Swift Share\SwiftShare.exe",
+            stagedExecutable: @"C:\Users\Test\AppData\Local\Programs\Swift Share\SwiftShare.exe.staged",
+            backupExecutable: @"C:\Users\Test\AppData\Local\Programs\Swift Share\SwiftShare.exe.backup",
+            logPath: @"C:\Users\Test\AppData\Local\Swift Share\update.log");
+
+        Assert.Contains("user32.dll", script);
+        Assert.Contains("MessageBox(IntPtr hWnd, string text, string caption, uint type)", script);
+        Assert.DoesNotContain("PresentationFramework", script);
+        Assert.DoesNotContain("System.Windows.MessageBox", script);
+    }
+
+    [Fact]
     public void WindowsUpdaterUsesLargeDownloadBuffer()
     {
         Assert.Equal(5 * 1024 * 1024, UpdateManager.DownloadBufferSizeBytes);

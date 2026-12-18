@@ -444,7 +444,9 @@ public sealed partial class MainWindow : Window
         await bitmap.SetSourceAsync(stream);
         GroupQrImage.Source = bitmap;
         GroupQrAddress.Text = AppLocalization.T("نشانی رایانه: ", "Computer address: ") + address;
-        GroupQrPanel.Visibility = Visibility.Visible;
+        GroupQrPanel.Visibility = _showGroupInvitation
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private static IPAddress GetPreferredLocalIpv4Address()

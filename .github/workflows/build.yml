@@ -118,7 +118,12 @@ jobs:
           if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "The WinUI 3 SwiftShare.exe was not produced." }
           $publishedFiles = @(Get-ChildItem artifacts/windows -Recurse -File)
           if ($publishedFiles.Count -lt 10) { throw "The self-contained WinUI 3 publish output is incomplete ($($publishedFiles.Count) files)." }
+          $xamlResources = @($publishedFiles | Where-Object { $_.Extension -in @('.pri', '.xbf') })
+          if ($xamlResources.Count -lt 1) {
+            throw "The published WinUI app has no PRI/XBF XAML resources; it would fail at Application.LoadComponent."
+          }
           Write-Host "Published $($publishedFiles.Count) self-contained WinUI 3 files."
+          $xamlResources | ForEach-Object { Write-Host "XAML resource: $($_.FullName.Substring((Resolve-Path 'artifacts/windows').Path.Length + 1))" }
       - name: Smoke test the published WinUI 3 application in Persian and English
         shell: pwsh
         run: |

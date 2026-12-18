@@ -3,6 +3,7 @@
     <TargetFramework>net10.0-windows7.0</TargetFramework>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>SwiftShare.Core</AssemblyName>
     <RootNamespace>SwiftShare</RootNamespace>

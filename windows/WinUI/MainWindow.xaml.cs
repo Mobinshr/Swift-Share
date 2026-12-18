@@ -1,4 +1,6 @@
+using Microsoft.UI;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -14,6 +16,7 @@ using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
+using Windows.Graphics;
 
 namespace SwiftShare.WinUI;
 
@@ -48,6 +51,14 @@ public sealed partial class MainWindow : Window
     internal MainWindow(AppPreferences preferences)
     {
         InitializeComponent();
+        var windowId = Win32Interop.GetWindowIdFromWindow(
+            WinRT.Interop.WindowNative.GetWindowHandle(this));
+        var appWindow = AppWindow.GetFromWindowId(windowId);
+        appWindow.Title = "Swift Share";
+        appWindow.Resize(new SizeInt32(1060, 700));
+        if (appWindow.Presenter is OverlappedPresenter presenter)
+            presenter.PreferredMinimumSize = new SizeInt32(820, 580);
+
         _preferences = preferences;
         _preferences.PreferredTransport = "wifi";
         _preferences.Save();

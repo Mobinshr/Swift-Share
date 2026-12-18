@@ -8,11 +8,12 @@ This page describes the project and stays version-independent. Release-specific 
 ## Platforms
 
 - **Android:** Kotlin, Android 10 (API 29) and newer.
-- **Windows:** C# / WPF, x64. Distributed as a per-user Setup installer only; no separate .NET runtime or administrator rights are required.
+- **Windows:** C# / WinUI 3 with Windows App SDK, x64. Distributed as one self-contained per-user Setup installer; no separate .NET or Windows App SDK installation and no administrator rights are required.
 - **Transport:** Direct Wi-Fi transfer over a local-only hotspot created by the Android phone.
 - **Integrity:** SHA-256 is checked while receiving; a file is finalized only after its digest matches.
 - **Updates:** Both apps use the latest stable GitHub Release metadata, select the exact versioned platform package, and verify its SHA-256 digest before installation.
 - **Android interface:** Refreshed Material 3 dark interface focused on Wi-Fi group pairing, file transfer, and reorganized settings.
+- **Browser transfer:** The phone-hosted Web Share server and browser transfer page have been removed; transfers now use the native Android and Windows apps.
 
 ## Wi-Fi transfer
 
@@ -51,7 +52,7 @@ This is a custom application-level protocol, not TLS, and it has not received an
 ## Settings and interface
 
 - **Android:** Material 3 dark interface with phone-hosted hotspot setup, QR-based paired-device discovery, one send action with automatic Wi-Fi receiving, Persian and English, and update management in Settings.
-- **Windows:** WPF interface aligned with the Android home-screen layout, with direct phone-hotspot Wi-Fi, QR-based paired-device discovery, one send action with automatic Wi-Fi receiving, Persian and English, and update management in Settings.
+- **Windows:** Fluent WinUI 3 interface with a native Windows title bar, direct phone-hotspot Wi-Fi, QR-based paired-device discovery, one send action with automatic Wi-Fi receiving, Persian and English, and update management in Settings.
 - **Multi-file sending:** Select multiple files in one picker on either platform. Swift Share sends them sequentially as separate transfers; each file is independently hashed and acknowledged, and the receiving device asks for approval for each incoming file. The sender can cancel the current transfer and stop the remaining queue; an incoming partial file is discarded. If the receiver had already committed the current file at the moment of cancellation, it may still be present.
 - Wi-Fi is the only supported transport. Both apps keep dedicated settings.
 
@@ -90,7 +91,8 @@ Starting with v1.0.0, releases are published as standard stable GitHub Releases 
 ## Compatibility
 
 - Android minimum version: Android 10 (API 29).
-- Windows recommended package: per-user Setup installer (self-contained, no separate .NET runtime, no administrator rights required).
+- Windows minimum version: Windows 10 version 1809 (build 17763) or newer.
+- Windows recommended package: self-contained WinUI 3 per-user Setup installer (includes the Windows App SDK runtime files; no administrator rights required).
 - Wi-Fi requires the Windows laptop to join the local-only hotspot created by the Android phone; no shared router or internet is needed.
 - Wi-Fi discovery: UDP 43820. Wi-Fi file transfer: TCP 43821.
 - Wi-Fi transfer and discovery are included starting with v0.3.0.

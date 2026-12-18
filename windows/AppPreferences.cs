@@ -5,15 +5,17 @@ namespace SwiftShare;
 
 internal sealed class AppPreferences
 {
-    internal string PreferredTransport { get; set; } = "wifi";
-    internal string Language { get; set; } = "fa";
-    internal bool AutoCheckUpdates { get; set; } = true;
-    internal bool DiagnosticsEnabled { get; set; } = true;
-    internal string DiagnosticsLevel { get; set; } = "INFO";
-    internal DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;
-    internal bool UpdateAvailable { get; set; }
-    internal string SaveFolder { get; set; } = DefaultSaveFolder;
-    internal string WifiDeviceId { get; set; } = Guid.NewGuid().ToString("N");
+    public AppPreferences() { }
+
+    public string PreferredTransport { get; set; } = "wifi";
+    public string Language { get; set; } = "fa";
+    public bool AutoCheckUpdates { get; set; } = true;
+    public bool DiagnosticsEnabled { get; set; } = true;
+    public string DiagnosticsLevel { get; set; } = "INFO";
+    public DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;
+    public bool UpdateAvailable { get; set; }
+    public string SaveFolder { get; set; } = DefaultSaveFolder;
+    public string WifiDeviceId { get; set; } = Guid.NewGuid().ToString("N");
 
     internal static string DefaultSaveFolder => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),

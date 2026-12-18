@@ -92,9 +92,9 @@ public sealed class WifiServiceAndQrTests
         Assert.NotNull(decoded);
         Assert.Equal(payload, decoded!.Text);
 
-        // Verify that the complete QR remains decodable at the Windows UI's
-        // actual 260x260 display size, not only in the full-resolution PNG.
-        var displayScale = 260d / bitmap.PixelWidth;
+        // Verify that the complete QR remains decodable at the WinUI 3 screen's
+        // actual 208x208 display size, not only in the full-resolution PNG.
+        var displayScale = 208d / bitmap.PixelWidth;
         var displayBitmap = new TransformedBitmap(
             bitmap,
             new ScaleTransform(displayScale, displayScale));

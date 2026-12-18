@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, refactor/winui3-remove-webshare]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -106,28 +107,48 @@ jobs:
           python -c "from PIL import Image; image=Image.open('windows/Assets/SwiftShare.ico'); sizes=image.ico.sizes(); required={(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)}; print('Windows ICO sizes:', sorted(sizes)); assert image.format == 'ICO' and required.issubset(sizes), 'Windows ICO is incomplete or invalid.'"
       - name: Run Windows protocol unit tests
         run: dotnet test tests/SwiftShare.Tests/SwiftShare.Tests.csproj -c Release
-      - name: Publish self-contained Windows application for the Setup installer
+      - name: Build WinUI 3 Windows client
+        run: dotnet build windows/WinUI/SwiftShare.WinUI.csproj -c Release -r win-x64 -p:Platform=x64
+      - name: Publish self-contained WinUI 3 application for the Setup installer
         shell: pwsh
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain a semantic version such as 0.2.0." }
-          dotnet publish windows/SwiftShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=$version -o artifacts/windows
-          if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "SwiftShare.exe was not produced." }
-      - name: Smoke test the published Windows application startup in Persian and English
+          dotnet publish windows/WinUI/SwiftShare.WinUI.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:WindowsAppSDKSelfContained=true -p:Version=$version -o artifacts/windows
+          if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "The WinUI 3 SwiftShare.exe was not produced." }
+          $publishedFiles = @(Get-ChildItem artifacts/windows -Recurse -File)
+          if ($publishedFiles.Count -lt 10) { throw "The self-contained WinUI 3 publish output is incomplete ($($publishedFiles.Count) files)." }
+          $xamlResources = @($publishedFiles | Where-Object { $_.Extension -in @('.pri', '.xbf') })
+          if ($xamlResources.Count -lt 1) {
+            throw "The published WinUI app has no PRI/XBF XAML resources; it would fail at Application.LoadComponent."
+          }
+          Write-Host "Published $($publishedFiles.Count) self-contained WinUI 3 files."
+          $xamlResources | ForEach-Object { Write-Host "XAML resource: $($_.FullName.Substring((Resolve-Path 'artifacts/windows').Path.Length + 1))" }
+      - name: Smoke test the published WinUI 3 application in Persian and English
         shell: pwsh
         run: |
+          $version = (Get-Content VERSION -Raw).Trim()
           $exe = (Resolve-Path 'artifacts/windows/SwiftShare.exe').Path
           $settingsDirectory = Join-Path $env:APPDATA 'Swift Share'
+          $diagnosticDirectory = Join-Path $env:LOCALAPPDATA 'Swift Share'
           New-Item -ItemType Directory -Path $settingsDirectory -Force | Out-Null
+          New-Item -ItemType Directory -Path $diagnosticDirectory -Force | Out-Null
           $settingsFile = Join-Path $settingsDirectory 'settings.json'
-          $diagnosticFile = Join-Path $env:LOCALAPPDATA 'Swift Share\startup.log'
+          $diagnosticFile = Join-Path $diagnosticDirectory 'startup.log'
 
           foreach ($language in @('fa', 'en')) {
-            @{ Language = $language } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
-            Write-Host "Launching Swift Share with language '$language'."
+            if (Test-Path $diagnosticFile) { Remove-Item $diagnosticFile -Force }
+            @{
+              Language = $language
+              AutoCheckUpdates = $false
+              DiagnosticsEnabled = $true
+              DiagnosticsLevel = 'INFO'
+            } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+
+            Write-Host "Launching published WinUI 3 Swift Share with language '$language'."
             $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
             try {
-              Start-Sleep -Seconds 8
+              Start-Sleep -Seconds 10
               $process.Refresh()
               $diagnostics = if (Test-Path $diagnosticFile) {
                 Get-Content $diagnosticFile -Raw
@@ -136,12 +157,14 @@ jobs:
               }
 
               if ($process.HasExited) {
-                throw ("SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
+                throw ("WinUI 3 SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
               }
-              if ($diagnostics -notmatch 'Startup completed') {
-                throw ("Swift Share did not report a completed startup for language '$language'." + [Environment]::NewLine + $diagnostics)
+              if ($diagnostics -notmatch 'Startup completed' -or
+                  $diagnostics -notmatch 'UI=WinUI 3' -or
+                  $diagnostics -notmatch ('Version=' + [regex]::Escape($version))) {
+                throw ("WinUI 3 did not complete startup as v$version in language '$language'." + [Environment]::NewLine + $diagnostics)
               }
-              Write-Host "Swift Share started successfully in '$language' and remained active."
+              Write-Host "Published WinUI 3 Swift Share v$version started successfully in '$language'."
             }
             finally {
               $process.Refresh()
@@ -169,33 +192,111 @@ jobs:
           $setup = Join-Path $outputDir "Swift-Share-v$version-win-x64-Setup.exe"
           if (!(Test-Path $setup)) { throw 'The Windows setup installer was not produced.' }
           if ((Get-Item $setup).Length -lt 1048576) { throw 'The Windows setup installer is unexpectedly small.' }
-      - name: Install and launch the packaged Windows Setup in Persian and English
+      - name: Install v3.5.12 and verify in-place upgrade to WinUI 3
         shell: pwsh
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
+          $legacyVersion = '3.5.12'
+          $legacyUrl = 'https://github.com/Mobinshr/Swift-Share/releases/download/v3.5.12/Swift-Share-v3.5.12-win-x64-Setup.exe'
+          $legacyHash = '1dbe67e89ee1e59d4c58af538c93b31b2196711aace9aab14b751bdda5432f37'
+          $legacyDirectory = Join-Path $PWD 'artifacts/legacy'
+          New-Item -ItemType Directory -Path $legacyDirectory -Force | Out-Null
+          $legacySetup = Join-Path $legacyDirectory "Swift-Share-v$legacyVersion-win-x64-Setup.exe"
+          Invoke-WebRequest -Uri $legacyUrl -OutFile $legacySetup
+          $actualLegacyHash = (Get-FileHash $legacySetup -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualLegacyHash -ne $legacyHash) {
+            throw "The downloaded v$legacyVersion installer SHA-256 did not match the published release digest."
+          }
+
           $setup = (Resolve-Path (Get-ChildItem 'artifacts/installer/Swift-Share-v*-win-x64-Setup.exe' | Select-Object -First 1).FullName).Path
           $install = Join-Path $env:LOCALAPPDATA 'Programs/Swift Share'
           $exe = Join-Path $install 'SwiftShare.exe'
           $settingsDirectory = Join-Path $env:APPDATA 'Swift Share'
           $settingsFile = Join-Path $settingsDirectory 'settings.json'
-          $diagnosticFile = Join-Path $env:LOCALAPPDATA 'Swift Share\startup.log'
+          $diagnosticDirectory = Join-Path $env:LOCALAPPDATA 'Swift Share'
           New-Item -ItemType Directory -Path $settingsDirectory -Force | Out-Null
+          New-Item -ItemType Directory -Path $diagnosticDirectory -Force | Out-Null
+          $diagnosticFile = Join-Path $diagnosticDirectory 'startup.log'
+          $saveFolder = Join-Path $env:USERPROFILE 'Downloads/Swift Share Upgrade Test'
+          New-Item -ItemType Directory -Path $saveFolder -Force | Out-Null
+          $deviceId = 'a4d9281cbecf47b9a8124f89d0356e71'
 
-          $installer = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
-          if ($installer.ExitCode -ne 0) {
-            throw "The packaged Setup installer failed with exit code $($installer.ExitCode)."
+          @{
+            Language = 'fa'
+            PreferredTransport = 'wifi'
+            AutoCheckUpdates = $false
+            DiagnosticsEnabled = $true
+            DiagnosticsLevel = 'INFO'
+            SaveFolder = $saveFolder
+            WifiDeviceId = $deviceId
+          } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+
+          Write-Host "Installing the existing WPF v$legacyVersion package as the upgrade baseline."
+          $legacyInstaller = Start-Process -FilePath $legacySetup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
+          if ($legacyInstaller.ExitCode -ne 0) {
+            throw "The legacy v$legacyVersion installer failed with exit code $($legacyInstaller.ExitCode)."
           }
           if (!(Test-Path $exe) -or !(Test-Path (Join-Path $install '.swiftshare-installed'))) {
-            throw "The Setup installer did not place the app and its installation marker in the expected per-user folder."
+            throw "The legacy Setup did not install Swift Share in the expected per-user folder."
+          }
+
+          if (Test-Path $diagnosticFile) { Remove-Item $diagnosticFile -Force }
+          $legacyProcess = Start-Process -FilePath $exe -WorkingDirectory $install -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $legacyProcess.Refresh()
+            $legacyDiagnostics = if (Test-Path $diagnosticFile) { Get-Content $diagnosticFile -Raw } else { '' }
+            if ($legacyProcess.HasExited -or
+                $legacyDiagnostics -notmatch 'Startup completed' -or
+                $legacyDiagnostics -notmatch ('Version=' + [regex]::Escape($legacyVersion))) {
+              throw ("The legacy WPF v$legacyVersion installation did not start correctly." + [Environment]::NewLine + $legacyDiagnostics)
+            }
+          }
+          finally {
+            $legacyProcess.Refresh()
+            if (!$legacyProcess.HasExited) {
+              Stop-Process -Id $legacyProcess.Id -Force
+              Wait-Process -Id $legacyProcess.Id -Timeout 10 -ErrorAction SilentlyContinue
+            }
+          }
+
+          # Seed a known settings payload after the legacy app smoke test. This validates
+          # that the new installer and WinUI application preserve real persisted preferences.
+          @{
+            Language = 'fa'
+            PreferredTransport = 'wifi'
+            AutoCheckUpdates = $false
+            DiagnosticsEnabled = $true
+            DiagnosticsLevel = 'INFO'
+            SaveFolder = $saveFolder
+            WifiDeviceId = $deviceId
+          } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+
+          Write-Host "Upgrading the existing WPF installation to WinUI 3 v$version without uninstalling it."
+          $installer = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait -PassThru
+          if ($installer.ExitCode -ne 0) {
+            throw "The WinUI 3 Setup installer failed with exit code $($installer.ExitCode)."
+          }
+          if (!(Test-Path $exe) -or !(Test-Path (Join-Path $install '.swiftshare-installed'))) {
+            throw "The WinUI 3 Setup did not place the app and installation marker in the expected per-user folder."
+          }
+
+          $savedSettings = Get-Content $settingsFile -Raw | ConvertFrom-Json
+          if ($savedSettings.SaveFolder -ne $saveFolder -or $savedSettings.WifiDeviceId -ne $deviceId) {
+            throw "The WPF-to-WinUI upgrade did not preserve the save folder and paired-device identity."
           }
 
           foreach ($language in @('fa', 'en')) {
             if (Test-Path $diagnosticFile) { Remove-Item $diagnosticFile -Force }
-            @{ Language = $language } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
-            Write-Host "Launching the installed Swift Share app with language '$language'."
+            $savedSettings.Language = $language
+            $savedSettings.AutoCheckUpdates = $false
+            $savedSettings.DiagnosticsEnabled = $true
+            $savedSettings.DiagnosticsLevel = 'INFO'
+            $savedSettings | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+            Write-Host "Launching installed WinUI 3 Swift Share v$version in '$language'."
             $process = Start-Process -FilePath $exe -WorkingDirectory $install -PassThru
             try {
-              Start-Sleep -Seconds 8
+              Start-Sleep -Seconds 10
               $process.Refresh()
               $diagnostics = if (Test-Path $diagnosticFile) {
                 Get-Content $diagnosticFile -Raw
@@ -204,12 +305,21 @@ jobs:
               }
 
               if ($process.HasExited) {
-                throw ("Installed SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
+                throw ("Installed WinUI 3 SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
               }
-              if ($diagnostics -notmatch 'Startup completed' -or $diagnostics -notmatch ('Version=' + [regex]::Escape($version))) {
-                throw ("The installed app did not complete startup as v$version in language '$language'." + [Environment]::NewLine + $diagnostics)
+              if ($diagnostics -notmatch 'Startup completed' -or
+                  $diagnostics -notmatch 'UI=WinUI 3' -or
+                  $diagnostics -notmatch ('Version=' + [regex]::Escape($version))) {
+                throw ("The installed app did not complete WinUI 3 startup as v$version in language '$language'." + [Environment]::NewLine + $diagnostics)
               }
-              Write-Host "Installed Swift Share v$version started successfully in '$language'."
+              $persistedSettings = Get-Content $settingsFile -Raw | ConvertFrom-Json
+              if ($persistedSettings.Language -ne $language -or
+                  $persistedSettings.SaveFolder -ne $saveFolder -or
+                  $persistedSettings.WifiDeviceId -ne $deviceId -or
+                  $persistedSettings.PreferredTransport -ne 'wifi') {
+                throw "WinUI 3 did not persist the language, save folder, Wi-Fi mode, and paired-device identity."
+              }
+              Write-Host "Installed WinUI 3 Swift Share v$version started and persisted settings in '$language'."
             }
             finally {
               $process.Refresh()
@@ -223,6 +333,9 @@ jobs:
           $uninstaller = Get-ChildItem $install -Filter 'unins*.exe' | Select-Object -First 1
           if ($null -ne $uninstaller) {
             Start-Process -FilePath $uninstaller.FullName -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait
+          }
+          if (!(Test-Path $settingsFile)) {
+            throw "Uninstalling Swift Share removed the user's settings, which must remain outside the application folder."
           }
       - name: Upload Windows installer
         uses: actions/upload-artifact@v6

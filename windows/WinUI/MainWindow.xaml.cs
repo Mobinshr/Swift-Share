@@ -64,11 +64,6 @@ public sealed partial class MainWindow : Window
 
         GroupDevicesList.ItemsSource = _wifiDevices;
         VersionText.Text = "v" + UpdateManager.CurrentVersion;
-        ApplyLanguageToUi();
-        StatusText.Text = AppLocalization.T("در حال آماده‌سازی…", "Preparing…");
-        GroupConnectionStatus.Text = AppLocalization.T(
-            "برای انتقال، گوشی باید نقطه اتصال Wi-Fi را فعال کند.",
-            "The phone must host the Wi-Fi hotspot for transfers.");
 
         _wifiDiscoveryTimer = DispatcherQueue.CreateTimer();
         _wifiDiscoveryTimer.Interval = TimeSpan.FromSeconds(20);
@@ -92,6 +87,8 @@ public sealed partial class MainWindow : Window
                 ? 0
                 : _updateBlinkPhase ? 0.42 : 0.06;
         };
+        ApplyLanguageToUi();
+
         _updateTimer.Tick += async (_, _) =>
         {
             if (_preferences.AutoCheckUpdates &&

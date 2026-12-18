@@ -125,7 +125,7 @@ public sealed partial class MainWindow : Window
         var english = AppLocalization.CurrentLanguage == "en";
         RootGrid.FlowDirection = english ? FlowDirection.LeftToRight : FlowDirection.RightToLeft;
         HeaderTagline.Text = english ? "DIRECT • PRIVATE • FAST" : "مستقیم • خصوصی • سریع";
-        SettingsButton.ToolTip = english ? "Settings" : "تنظیمات";
+        ToolTipService.SetToolTip(SettingsButton, english ? "Settings" : "تنظیمات");
         ConnectionTitleText.Text = english ? "Direct connection" : "اتصال مستقیم";
         ConnectionSubtitleText.Text = english
             ? "Connect the phone and PC through the phone's Wi-Fi hotspot."

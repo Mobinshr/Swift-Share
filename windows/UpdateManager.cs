@@ -655,14 +655,15 @@ internal static class UpdateManager
 
             function Show-UpdateError([string]$message) {
                 try {
-                    Add-Type -TypeDefinition @"
+                    $nativeMessageBoxSource = @"
             using System;
             using System.Runtime.InteropServices;
             public static class SwiftShareNativeMessageBox {
                 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
                 public static extern int MessageBox(IntPtr hWnd, string text, string caption, uint type);
             }
-            "@ -ErrorAction Stop
+            "@
+                    Add-Type -TypeDefinition $nativeMessageBoxSource -ErrorAction Stop
                     [SwiftShareNativeMessageBox]::MessageBox(
                         [IntPtr]::Zero,
                         $message + [Environment]::NewLine + [Environment]::NewLine + "گزارش خطا: $log",
@@ -782,14 +783,15 @@ internal static class UpdateManager
 
             function Show-UpdateError([string]$message) {
                 try {
-                    Add-Type -TypeDefinition @"
+                    $nativeMessageBoxSource = @"
             using System;
             using System.Runtime.InteropServices;
             public static class SwiftShareNativeMessageBox {
                 [DllImport("user32.dll", CharSet = CharSet.Unicode)]
                 public static extern int MessageBox(IntPtr hWnd, string text, string caption, uint type);
             }
-            "@ -ErrorAction Stop
+            "@
+                    Add-Type -TypeDefinition $nativeMessageBoxSource -ErrorAction Stop
                     [SwiftShareNativeMessageBox]::MessageBox(
                         [IntPtr]::Zero,
                         $message + [Environment]::NewLine + [Environment]::NewLine + "گزارش خطا: $log",

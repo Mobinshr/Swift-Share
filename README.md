@@ -23,7 +23,7 @@ For tighter network isolation, the Android app starts its TCP/UDP receiver only 
 
 1. Open Swift Share on Android and grant the nearby Wi-Fi permission when requested. The app starts a local-only hotspot and shows its network name and password. On Android 10–12, Location Services may need to be enabled because Android requires it for this hotspot API; Swift Share does not read GPS coordinates. If the phone rejects automatic local-only hotspot startup, the app opens Android's hotspot settings; turn on the hotspot there and return to Swift Share so it can resume group setup.
 2. On Windows, connect the laptop's Wi-Fi to the hotspot name and password shown on the phone. The laptop must use Wi-Fi; Ethernet is not used for Wi-Fi transfers.
-3. Open Swift Share on Windows. Once the laptop is connected to the phone hotspot, the Windows QR invitation appears. Scan it once with the phone to pair.
+3. Open Swift Share on Windows and choose **Create group** to display its QR invitation. On Android, choose **Join group** and scan that QR code once to pair the devices.
 4. After pairing, the apps automatically discover the trusted device over this direct hotspot. Either side can choose files and send them; the receiving side asks for approval.
 5. Keep the laptop connected to the phone's hotspot during transfers. There is no separate Wi-Fi receiving mode and no manual device-search step.
 

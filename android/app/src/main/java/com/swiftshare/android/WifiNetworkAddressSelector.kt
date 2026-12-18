@@ -128,3 +128,16 @@ internal object WifiNetworkAddressSelector {
             !(first == 169 && second == 254)
     }
 }
+
+/**
+ * A LocalOnlyHotspot reservation does not guarantee that the app can resolve
+ * a usable local IPv4 interface or start both receive sockets. Do not wait
+ * forever for that reservation: offer the system hotspot settings as fallback.
+ */
+internal object WifiGroupSetupFallbackPolicy {
+    fun shouldOpenManualHotspotFallback(
+        groupCreationPending: Boolean,
+        fallbackAlreadyAttempted: Boolean,
+        receiveServicesReady: Boolean
+    ): Boolean = groupCreationPending && !fallbackAlreadyAttempted && !receiveServicesReady
+}

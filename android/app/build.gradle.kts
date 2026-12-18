@@ -7,7 +7,7 @@ plugins {
 }
 
 val defaultAppVersion = rootProject.file("../VERSION").readText().trim()
-require(defaultAppVersion.matches(Regex("""\d+\.\d+\.\d+"""))) {
+require(defaultAppVersion.matches(Regex("""(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"""))) {
     "VERSION must contain a semantic version such as 0.2.0"
 }
 val requestedAppVersion = providers.gradleProperty("appVersion").orElse(defaultAppVersion).get()

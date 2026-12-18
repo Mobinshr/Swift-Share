@@ -225,6 +225,9 @@ public sealed partial class MainWindow : Window
         if (result != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text))
             return;
 
+        _showGroupInvitation = false;
+        GroupQrPanel.Visibility = Visibility.Collapsed;
+        GroupActionsPanel.Visibility = Visibility.Collapsed;
         GroupConnectionStatus.Text = AppLocalization.T(
             "در حال اعتبارسنجی دعوت‌نامه و ایجاد اتصال امن…",
             "Validating invitation and establishing a secure connection…");
@@ -331,6 +334,10 @@ public sealed partial class MainWindow : Window
             _wifiDevices.Clear();
             foreach (var peer in trusted)
                 _wifiDevices.Add(peer);
+
+            GroupActionsPanel.Visibility = _wifiDevices.Count == 0 && !_showGroupInvitation
+                ? Visibility.Visible
+                : Visibility.Collapsed;
 
             var selected = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == selectedId)
                 ?? _wifiDevices.FirstOrDefault();

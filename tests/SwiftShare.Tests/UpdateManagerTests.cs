@@ -43,8 +43,8 @@ public sealed class UpdateManagerTests
 
         Assert.Contains("user32.dll", script);
         Assert.Contains("MessageBox(IntPtr hWnd, string text, string caption, uint type)", script);
-        Assert.DoesNotContain("PresentationFramework", script);
-        Assert.DoesNotContain("System.Windows.MessageBox", script);
+        Assert.DoesNotContain("Presentation" + "Framework", script);
+        Assert.DoesNotContain("System" + ".Windows" + ".MessageBox", script);
     }
 
     [Fact]

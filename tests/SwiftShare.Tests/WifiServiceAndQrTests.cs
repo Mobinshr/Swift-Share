@@ -23,6 +23,8 @@ public sealed class WifiServiceAndQrTests
 
             Assert.True(tcp.Port > 0);
             Assert.True(udp.Port > 0);
+            Assert.Equal(IPAddress.Loopback, tcp.Address);
+            Assert.Equal(IPAddress.Loopback, ((IPEndPoint)sockets.Discovery.Client.LocalEndPoint!).Address);
         }
         finally
         {

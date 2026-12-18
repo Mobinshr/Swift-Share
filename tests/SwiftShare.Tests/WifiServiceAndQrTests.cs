@@ -98,6 +98,34 @@ public sealed class WifiServiceAndQrTests
     }
 
     [Fact]
+    public void DiscoveryBroadcastUsesOnlyTheSelectedWifiSubnet()
+    {
+        Assert.Equal(
+            IPAddress.Parse("192.168.49.255"),
+            WifiNetworkAddressSelector.GetSubnetBroadcastAddress(
+                IPAddress.Parse("192.168.49.23"),
+                IPAddress.Parse("255.255.255.0")));
+        Assert.Equal(
+            IPAddress.Parse("10.20.30.31"),
+            WifiNetworkAddressSelector.GetSubnetBroadcastAddress(
+                IPAddress.Parse("10.20.30.29"),
+                IPAddress.Parse("255.255.255.252")));
+    }
+
+    [Fact]
+    public void DiscoveryBroadcastRejectsInvalidOrNonBroadcastSubnetMasks()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            WifiNetworkAddressSelector.GetSubnetBroadcastAddress(
+                IPAddress.Parse("192.168.49.23"),
+                IPAddress.Parse("255.0.255.0")));
+        Assert.Throws<ArgumentException>(() =>
+            WifiNetworkAddressSelector.GetSubnetBroadcastAddress(
+                IPAddress.Parse("192.168.49.23"),
+                IPAddress.Parse("255.255.255.255")));
+    }
+
+    [Fact]
     public void AddressSelectionPrefersTheActivePhoneHotspotWifiRouteNotTheWindowsHostedSubnet()
     {
         var selected = WifiNetworkAddressSelector.SelectPreferredAddress(new[]

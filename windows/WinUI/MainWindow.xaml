@@ -51,7 +51,7 @@
         </Border>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <Grid MaxWidth="1180" HorizontalAlignment="Center" Padding="24">
+            <Grid MaxWidth="1180" HorizontalAlignment="Center" Margin="24">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1.12*" />
                     <ColumnDefinition Width="0.88*" />

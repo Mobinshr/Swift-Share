@@ -59,14 +59,18 @@
         </Border>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <Grid MaxWidth="1180" HorizontalAlignment="Center" Margin="24">
+            <Grid x:Name="MainContentGrid" MaxWidth="1180" HorizontalAlignment="Center" Margin="24" RowSpacing="20">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1.12*" />
                     <ColumnDefinition Width="0.88*" />
                 </Grid.ColumnDefinitions>
                 <Grid.ColumnSpacing>20</Grid.ColumnSpacing>
 
-                <StackPanel Grid.Column="0" Spacing="18">
+                <StackPanel x:Name="ConnectionPanel" Grid.Row="0" Grid.Column="0" Spacing="18">
                     <Border Background="#14253A" BorderBrush="#2B4561" BorderThickness="1"
                             CornerRadius="20" Padding="22">
                         <StackPanel Spacing="14">
@@ -134,7 +138,7 @@
                     </Border>
                 </StackPanel>
 
-                <StackPanel Grid.Column="1" Spacing="18">
+                <StackPanel x:Name="TransferPanel" Grid.Row="0" Grid.Column="1" Spacing="18">
                     <Border x:Name="TransferStatusCard" Background="#14253A"
                             BorderBrush="#2B4561" BorderThickness="1" CornerRadius="20"
                             Padding="22">

@@ -13,6 +13,10 @@ FORBIDDEN_WEB_SHARE = re.compile(
     r"LocalWebShareServer|BrowserShareCard|browserShare|WebShare",
     re.IGNORECASE,
 )
+FORBIDDEN_WPF = re.compile(
+    r"<UseWPF(?:\s|>)|PresentationFramework|System\.Windows(?:\.|;)|System\.Xaml",
+    re.IGNORECASE,
+)
 TEXT_SUFFIXES = {
     ".kt", ".java", ".xml", ".cs", ".xaml", ".csproj", ".md",
     ".kts", ".props", ".targets",
@@ -50,6 +54,10 @@ for scan_root in SCAN_ROOTS:
             if FORBIDDEN_WEB_SHARE.search(line):
                 violations.append(
                     f"{path.relative_to(ROOT)}:{line_number}: {line.strip()}"
+                )
+            if FORBIDDEN_WPF.search(line):
+                violations.append(
+                    f"{path.relative_to(ROOT)}:{line_number}: WPF dependency: {line.strip()}"
                 )
 
 for path in SCAN_FILES:
@@ -100,6 +108,5 @@ if (ROOT / "android" / "app" / "src" / "main" / "java" /
     raise SystemExit("The retired Android browser Web Share server still exists.")
 
 print(
-    "Verified: Android and Windows use direct Wi-Fi only; Bluetooth and browser "
-    "Web Share code are absent; Windows is WinUI 3 with a shared Core project."
+    "Verified: Android and Windows use direct Wi-Fi only; Bluetooth, browser Web Share, and WPF dependencies are absent; Windows is WinUI 3 with a shared Core project."
 )

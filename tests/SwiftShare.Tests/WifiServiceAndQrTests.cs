@@ -3,8 +3,10 @@ using System.Net;
 using System.Net.Sockets;
 using SwiftShare;
 using Xunit;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using ZXing;
 
 namespace SwiftShare.Tests;
@@ -22,6 +24,8 @@ public sealed class WifiServiceAndQrTests
 
             Assert.True(tcp.Port > 0);
             Assert.True(udp.Port > 0);
+            Assert.Equal(IPAddress.Loopback, tcp.Address);
+            Assert.Equal(IPAddress.Loopback, ((IPEndPoint)sockets.Discovery.Client.LocalEndPoint!).Address);
         }
         finally
         {
@@ -70,44 +74,22 @@ public sealed class WifiServiceAndQrTests
         Assert.True(width >= 300);
         Assert.Equal(width, height);
 
-        // Decode the actual PNG produced by the Windows QR renderer with an
-        // independent QR decoder. This catches clipped, malformed, or unreadable QR images.
-        var bitmap = new BitmapImage();
-        using (var stream = new MemoryStream(png))
-        {
-            bitmap.BeginInit();
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.StreamSource = stream;
-            bitmap.EndInit();
-        }
-        var rgb = new FormatConvertedBitmap(bitmap, PixelFormats.Rgb24, null, 0);
-        var pixels = new byte[rgb.PixelWidth * rgb.PixelHeight * 3];
-        rgb.CopyPixels(pixels, rgb.PixelWidth * 3, 0);
-        var decoder = new BarcodeReaderGeneric();
-        var decoded = decoder.Decode(
-            pixels,
-            rgb.PixelWidth,
-            rgb.PixelHeight,
-            RGBLuminanceSource.BitmapFormat.RGB24);
-        Assert.NotNull(decoded);
-        Assert.Equal(payload, decoded!.Text);
+        // Decode the actual PNG with Windows' built-in GDI+ imaging APIs and an
+        // independent ZXing decoder; the test no longer depends on WPF.
+        using var pngStream = new MemoryStream(png);
+        using var bitmap = new Bitmap(pngStream);
+        Assert.Equal(payload, DecodeQrBitmap(bitmap));
 
         // Verify that the complete QR remains decodable at the WinUI 3 screen's
-        // actual 208x208 display size, not only in the full-resolution PNG.
-        var displayScale = 208d / bitmap.PixelWidth;
-        var displayBitmap = new TransformedBitmap(
-            bitmap,
-            new ScaleTransform(displayScale, displayScale));
-        var displayRgb = new FormatConvertedBitmap(displayBitmap, PixelFormats.Rgb24, null, 0);
-        var displayPixels = new byte[displayRgb.PixelWidth * displayRgb.PixelHeight * 3];
-        displayRgb.CopyPixels(displayPixels, displayRgb.PixelWidth * 3, 0);
-        var displayDecoded = new BarcodeReaderGeneric().Decode(
-            displayPixels,
-            displayRgb.PixelWidth,
-            displayRgb.PixelHeight,
-            RGBLuminanceSource.BitmapFormat.RGB24);
-        Assert.NotNull(displayDecoded);
-        Assert.Equal(payload, displayDecoded!.Text);
+        // 208x208 display size, not only in the full-resolution PNG.
+        using var displayBitmap = new Bitmap(208, 208, PixelFormat.Format24bppRgb);
+        using (var graphics = Graphics.FromImage(displayBitmap))
+        {
+            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            graphics.DrawImage(bitmap, new Rectangle(0, 0, 208, 208));
+        }
+        Assert.Equal(payload, DecodeQrBitmap(displayBitmap));
 
         Assert.True(WifiTransport.TryParseConnectionInvitation(payload, out var parsed));
         Assert.NotNull(parsed);
@@ -156,4 +138,39 @@ public sealed class WifiServiceAndQrTests
                     IPAddress.Parse("169.254.10.2"), true, true, "link-local-wifi")
             }));
     }
+    private static string? DecodeQrBitmap(Bitmap bitmap)
+    {
+        var rectangle = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
+        var data = bitmap.LockBits(rectangle, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        try
+        {
+            var stride = Math.Abs(data.Stride);
+            var row = new byte[stride];
+            var rgb = new byte[bitmap.Width * bitmap.Height * 3];
+            for (var y = 0; y < bitmap.Height; y++)
+            {
+                Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), row, 0, stride);
+                for (var x = 0; x < bitmap.Width; x++)
+                {
+                    var source = x * 3;
+                    var destination = (y * bitmap.Width + x) * 3;
+                    // Format24bppRgb is stored as BGR by GDI+; ZXing receives RGB24.
+                    rgb[destination] = row[source + 2];
+                    rgb[destination + 1] = row[source + 1];
+                    rgb[destination + 2] = row[source];
+                }
+            }
+
+            return new BarcodeReaderGeneric().Decode(
+                rgb,
+                bitmap.Width,
+                bitmap.Height,
+                RGBLuminanceSource.BitmapFormat.RGB24)?.Text;
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
+        }
+    }
+
 }

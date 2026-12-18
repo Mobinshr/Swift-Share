@@ -17,6 +17,7 @@ File transfers require QR pairing first. A remembered peer authenticates using t
 ## Security properties and limitations
 
 - Malformed or unsupported handshakes are rejected. The apps do not fall back to plaintext file transfer.
+- Android binds its receive and discovery sockets to the selected local hotspot IPv4 address. Windows requires one unambiguous active Wi-Fi gateway route and binds both sockets to that interface's local IPv4 address; network changes trigger a service rebind. This reduces exposure on unrelated Ethernet, VPN, and secondary network interfaces.
 - Fresh ephemeral ECDH material creates new session keys for each connection; the stored pairing secret authenticates the remembered peer relationship.
 - QR invitations contain pairing material. Treat them like credentials: only scan an invitation from the intended device and do not share screenshots or exports containing invitation payloads.
 - The implementation uses standard platform cryptographic primitives (P-256 ECDH, HKDF-SHA-256 and AES-256-GCM) but is a custom application protocol, not TLS. It has not undergone an independent security audit.

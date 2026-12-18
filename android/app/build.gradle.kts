@@ -7,7 +7,7 @@ plugins {
 }
 
 val defaultAppVersion = rootProject.file("../VERSION").readText().trim()
-require(defaultAppVersion.matches(Regex("""\d+\.\d+\.\d+"""))) {
+require(defaultAppVersion.matches(Regex("""(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"""))) {
     "VERSION must contain a semantic version such as 0.2.0"
 }
 val requestedAppVersion = providers.gradleProperty("appVersion").orElse(defaultAppVersion).get()
@@ -15,10 +15,20 @@ require(requestedAppVersion == defaultAppVersion) {
     "Android appVersion ($requestedAppVersion) must match the root VERSION file ($defaultAppVersion)."
 }
 val appVersion = defaultAppVersion
-val versionParts = appVersion.split(".").map { it.toIntOrNull() ?: 0 }
-val appVersionCode = (versionParts.getOrElse(0) { 0 } * 1_000_000) +
-    (versionParts.getOrElse(1) { 0 } * 10_000) +
-    (versionParts.getOrElse(2) { 0 } * 100) + 1
+val versionParts = appVersion.split(".").map { it.toInt() }
+require(versionParts.size == 3) { "VERSION must contain exactly three numeric components." }
+val majorVersion = versionParts[0]
+val minorVersion = versionParts[1]
+val patchVersion = versionParts[2]
+require(majorVersion in 0..20 && minorVersion in 0..999 && patchVersion in 0..99_999) {
+    "VERSION exceeds the supported Android version-code component ranges."
+}
+val appVersionCodeLong = majorVersion.toLong() * 100_000_000L +
+    minorVersion.toLong() * 100_000L + patchVersion.toLong()
+require(appVersionCodeLong in 1L..2_100_000_000L) {
+    "VERSION produces an Android versionCode outside the supported range."
+}
+val appVersionCode = appVersionCodeLong.toInt()
 
 android {
     namespace = "com.swiftshare.android"

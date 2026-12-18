@@ -1,0 +1,403 @@
+using Microsoft.UI;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
+using QRCoder;
+using SwiftShare;
+using System.Collections.ObjectModel;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using Windows.Graphics;
+
+namespace SwiftShare.WinUI;
+
+public sealed partial class MainWindow
+{
+    private async void CreateGroup_Click(object sender, RoutedEventArgs e)
+    {
+        _showGroupInvitation = true;
+        GroupActionsPanel.Visibility = Visibility.Collapsed;
+        GroupConnectionStatus.Text = AppLocalization.T("در حال ساخت گروه…", "Creating group…");
+
+        if (!await EnsureWifiServicesStartedAsync())
+        {
+            GroupConnectionStatus.Text = WifiStatusText.Text;
+            GroupActionsPanel.Visibility = Visibility.Visible;
+            return;
+        }
+
+        try
+        {
+            await ShowWifiConnectionQrAsync();
+            GroupQrPanel.Visibility = Visibility.Visible;
+            GroupConnectionStatus.Text = AppLocalization.T(
+                "کد آماده است؛ آن را با برنامه Swift Share روی گوشی اسکن کن.",
+                "Invitation ready. Scan it in Swift Share on the phone.");
+        }
+        catch (Exception error)
+        {
+            AppDiagnostics.Error("Group", "Could not create the group invitation.", error);
+            GroupConnectionStatus.Text = AppLocalization.T("ساخت کد دعوت ناموفق بود: ", "Could not create invitation: ") + error.Message;
+            GroupActionsPanel.Visibility = Visibility.Visible;
+        }
+    }
+
+    private async void JoinGroup_Click(object sender, RoutedEventArgs e)
+    {
+        var input = new TextBox
+        {
+            AcceptsReturn = true,
+            TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+            PlaceholderText = AppLocalization.T("کد دعوت را اینجا وارد کن", "Paste the invitation here"),
+            MinHeight = 100
+        };
+        var dialog = new ContentDialog
+        {
+            Title = AppLocalization.T("پیوستن به گروه", "Join group"),
+            Content = input,
+            PrimaryButtonText = AppLocalization.T("اتصال", "Join"),
+            CloseButtonText = AppLocalization.T("انصراف", "Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = RootGrid.XamlRoot
+        };
+
+        var result = await dialog.ShowAsync();
+        if (result != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text))
+            return;
+
+        _showGroupInvitation = false;
+        GroupQrPanel.Visibility = Visibility.Collapsed;
+        GroupActionsPanel.Visibility = Visibility.Collapsed;
+        GroupConnectionStatus.Text = AppLocalization.T(
+            "در حال اعتبارسنجی دعوت‌نامه و ایجاد اتصال امن…",
+            "Validating invitation and establishing a secure connection…");
+        try
+        {
+            if (!await EnsureWifiServicesStartedAsync())
+                throw new InvalidOperationException(AppLocalization.T(
+                    "سرویس‌های Wi-Fi راه‌اندازی نشدند. اتصال هات‌اسپات گوشی را بررسی کن.",
+                    "Wi-Fi services could not start. Check the phone hotspot connection."));
+            await JoinWifiInvitationAsync(input.Text.Trim());
+        }
+        catch (Exception error)
+        {
+            AppDiagnostics.Error("Group", "Could not join the group.", error);
+            GroupConnectionStatus.Text = AppLocalization.T("پیوستن ناموفق بود: ", "Could not join: ") + error.Message;
+            await ShowMessageAsync(error.Message, AppLocalization.T("خطای اتصال", "Connection error"));
+        }
+    }
+
+    private async Task JoinWifiInvitationAsync(string payload)
+    {
+        if (!WifiTransport.TryParseConnectionInvitation(payload, out var target) ||
+            target is null || target.PairingSecret is null)
+            throw new InvalidDataException(AppLocalization.T(
+                "کد دعوت معتبر نیست یا کلید امن آن ناقص است.",
+                "The invitation is invalid or its security key is incomplete."));
+
+        if (_preferences.WifiDeviceId.Length != 32)
+            _preferences.WifiDeviceId = Guid.NewGuid().ToString("N");
+        _preferences.Save();
+
+        using var client = new TcpClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await client.ConnectAsync(target.Address, target.Port, timeout.Token);
+        client.ReceiveTimeout = 20_000;
+        client.SendTimeout = 20_000;
+        using var networkStream = client.GetStream();
+        WifiTransport.WritePeerIdentity(
+            networkStream, _preferences.WifiDeviceId, Environment.MachineName, pairingRequest: true);
+        using (var secureSession = await Task.Run(() => SecureWifiSession.Establish(
+            networkStream, initiator: true, pairingSecret: target.PairingSecret)))
+        {
+            secureSession.Stream.WriteByte(WifiTransport.PairCommand);
+            secureSession.Stream.Flush();
+            if (secureSession.Stream.ReadByte() != WifiTransport.PairAcceptedCommand)
+                throw new CryptographicException(AppLocalization.T("دستگاه میزبان جفت‌سازی را تأیید نکرد.", "The host did not accept pairing."));
+        }
+
+        WifiPairingStore.SavePeer(
+            target.DeviceId, target.Name, target.AddressText, target.PairingSecret);
+        var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == target.DeviceId);
+        if (existing is not null) _wifiDevices.Remove(existing);
+        _wifiDevices.Add(target);
+        GroupDevicesList.SelectedItem = target;
+        GroupConnectionStatus.Text = AppLocalization.T("به دستگاه «", "Paired with ") +
+            target.Name + AppLocalization.T("» متصل شدی.", ".");
+        WifiStatusText.Text = GroupConnectionStatus.Text;
+        AppDiagnostics.Info("Group", "Secure group pairing completed with " + target.DeviceId);
+        UpdateDeviceUi();
+    }
+
+    private void CopyInvitation_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_currentInvitation))
+            return;
+        var package = new DataPackage();
+        package.SetText(_currentInvitation);
+        Clipboard.SetContent(package);
+        GroupConnectionStatus.Text = AppLocalization.T("کد دعوت کپی شد.", "Invitation copied.");
+    }
+
+    private async void RefreshDevices_Click(object sender, RoutedEventArgs e) =>
+        await DiscoverPairedWifiPeersAsync();
+
+    private void GroupDevicesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateDeviceUi();
+    }
+
+    private void UpdateDeviceUi()
+    {
+        DeviceCountText.Text = _wifiDevices.Count.ToString(
+            System.Globalization.CultureInfo.InvariantCulture) +
+            AppLocalization.T(" دستگاه", " device(s)");
+        EmptyWifiDevicesText.Visibility = _wifiDevices.Count == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private async Task DiscoverPairedWifiPeersAsync(bool updateStatus = true)
+    {
+        if (_isDiscovering) return;
+        _isDiscovering = true;
+        try
+        {
+            AppDiagnostics.Verbose("Wi-Fi", "Starting paired-device discovery.");
+            var found = await WifiTransport.DiscoverAsync(
+                TimeSpan.FromSeconds(3), _wifiCancellation?.Token ?? CancellationToken.None);
+            var trusted = found
+                .Where(peer => WifiPairingStore.GetSecret(peer.DeviceId) is not null)
+                .ToArray();
+
+            var selectedId = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId;
+            _wifiDevices.Clear();
+            foreach (var peer in trusted)
+                _wifiDevices.Add(peer);
+
+            GroupActionsPanel.Visibility = _wifiDevices.Count == 0 && !_showGroupInvitation
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+            var selected = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == selectedId)
+                ?? _wifiDevices.FirstOrDefault();
+            GroupDevicesList.SelectedItem = selected;
+            UpdateDeviceUi();
+
+            if (trusted.Length > 0)
+            {
+                GroupConnectionStatus.Text = trusted.Length + AppLocalization.T(
+                    " دستگاه جفت‌شده آماده انتقال است.",
+                    " paired device(s) ready for transfer.");
+                if (_pendingWifiFiles.Length > 0 && _sendCancellation is null)
+                    _ = SendWifiAsync();
+            }
+            else if (updateStatus)
+            {
+                WifiStatusText.Text = AppLocalization.T(
+                    "لپ‌تاپ را به هات‌اسپات گوشی وصل کن و QR را یک‌بار اسکن کن.",
+                    "Connect this PC to the phone hotspot and scan the QR code once.");
+            }
+
+            AppDiagnostics.Info("Wi-Fi", $"Discovery completed. Visible={found.Count}; Paired={trusted.Length}");
+        }
+        catch (OperationCanceledException) when (_wifiCancellation?.IsCancellationRequested == true)
+        {
+        }
+        catch (Exception error)
+        {
+            AppDiagnostics.Warning("Wi-Fi", "Paired-device discovery failed: " + error.Message);
+            if (updateStatus)
+                WifiStatusText.Text = AppLocalization.T("جست‌وجوی دستگاه ناموفق بود: ", "Device discovery failed: ") + error.Message;
+        }
+        finally
+        {
+            _isDiscovering = false;
+        }
+    }
+
+    private async Task<bool> EnsureWifiServicesStartedAsync()
+    {
+        if (AreWifiServicesReady) return true;
+        if (_startingWifiServices) return false;
+
+        _startingWifiServices = true;
+        StopWifiReceiving();
+        try
+        {
+            AppDiagnostics.Info("Wi-Fi", "Starting direct Wi-Fi services on the active phone-hotspot route.");
+            if (_preferences.WifiDeviceId.Length != 32)
+                _preferences.WifiDeviceId = Guid.NewGuid().ToString("N");
+            _preferences.Save();
+
+            // Never expose the transfer listeners on Ethernet, VPN, loopback, or
+            // every available adapter. The selector requires one unambiguous
+            // active wireless route with a gateway (the phone hotspot).
+            var bindAddress = GetPreferredLocalIpv4Address();
+            var sockets = WifiServiceSockets.Start(
+                WifiTransport.TcpPort,
+                WifiTransport.DiscoveryPort,
+                bindAddress);
+            _wifiListener = sockets.Listener;
+            _wifiDiscoveryServer = sockets.Discovery;
+            _wifiCancellation = new CancellationTokenSource();
+            _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
+
+            AppDiagnostics.Info("Wi-Fi", $"Bound TCP/UDP transfer services to hotspot Wi-Fi address {bindAddress}.");
+            var token = _wifiCancellation.Token;
+            _ = WifiTransport.RespondToDiscoveryAsync(
+                _wifiDiscoveryServer, Environment.MachineName, _preferences.WifiDeviceId, token);
+            _ = ReceiveWifiLoopAsync(_wifiListener, token);
+
+            StatusText.Text = AppLocalization.T("در انتظار دستگاه جفت‌شده…", "Waiting for a paired device…");
+            TransferProgress.Value = 0;
+            try
+            {
+                await ShowWifiConnectionQrAsync();
+                WifiStatusText.Text = AppLocalization.T(
+                    "سرویس انتقال فقط روی اتصال Wi-Fi هات‌اسپات فعال است.",
+                    "Transfer services are bound only to the active phone-hotspot Wi-Fi route.");
+            }
+            catch (InvalidOperationException)
+            {
+                GroupQrPanel.Visibility = Visibility.Collapsed;
+                GroupConnectionStatus.Text = AppLocalization.T(
+                    "سرویس آماده است؛ کد دعوت پس از اتصال به هات‌اسپات گوشی نمایش داده می‌شود.",
+                    "Services are ready; the invitation appears after connecting to the phone hotspot.");
+                WifiStatusText.Text = GroupConnectionStatus.Text;
+            }
+            await DiscoverPairedWifiPeersAsync();
+            return AreWifiServicesReady;
+        }
+        catch (Exception error)
+        {
+            AppDiagnostics.Warning("Wi-Fi", "Wi-Fi services remain stopped until a usable phone-hotspot route is available: " + error.Message);
+            StopWifiReceiving();
+            WifiStatusText.Text = AppLocalization.T(
+                "برای شروع انتقال، لپ‌تاپ را به هات‌اسپات گوشی وصل کن. ",
+                "Connect this PC to the phone hotspot to start transfer. ") + error.Message;
+            return false;
+        }
+        finally
+        {
+            _startingWifiServices = false;
+        }
+    }
+
+    private async Task ShowWifiConnectionQrAsync()
+    {
+        var address = GetPreferredLocalIpv4Address();
+        _wifiInvitationSecret ??= RandomNumberGenerator.GetBytes(32);
+        _currentInvitation = WifiTransport.CreateConnectionInvitation(
+            Environment.MachineName, _preferences.WifiDeviceId, address, _wifiInvitationSecret);
+
+        var pngBytes = WifiInvitationQr.CreatePng(_currentInvitation);
+        var bitmap = new BitmapImage();
+        using var stream = new InMemoryRandomAccessStream();
+        using (var writer = new DataWriter(stream))
+        {
+            writer.WriteBytes(pngBytes);
+            await writer.StoreAsync();
+            await writer.FlushAsync();
+            writer.DetachStream();
+        }
+        stream.Seek(0);
+        await bitmap.SetSourceAsync(stream);
+        GroupQrImage.Source = bitmap;
+        GroupQrAddress.Text = AppLocalization.T("نشانی رایانه: ", "Computer address: ") + address;
+        GroupQrPanel.Visibility = _showGroupInvitation
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private static IPAddress GetPreferredLocalIpv4Address()
+    {
+        var candidates = new List<WifiNetworkAddressCandidate>();
+        foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (network.OperationalStatus != OperationalStatus.Up ||
+                network.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+                continue;
+
+            try
+            {
+                var properties = network.GetIPProperties();
+                var gateways = properties.GatewayAddresses
+                    .Select(gateway => gateway.Address)
+                    .Where(address => address.AddressFamily == AddressFamily.InterNetwork &&
+                        !IPAddress.Any.Equals(address) && !IPAddress.IsLoopback(address))
+                    .ToArray();
+
+                foreach (var entry in properties.UnicastAddresses)
+                {
+                    var candidate = entry.Address;
+                    if (candidate.AddressFamily != AddressFamily.InterNetwork ||
+                        IPAddress.IsLoopback(candidate))
+                        continue;
+
+                    var octets = candidate.GetAddressBytes();
+                    if (octets[0] == 0 || octets[0] == 127 || octets[0] >= 224 ||
+                        (octets[0] == 169 && octets[1] == 254))
+                        continue;
+
+                    var hasGatewayOnSubnet = gateways.Any(gateway =>
+                        WifiNetworkAddressSelector.IsInSameSubnet(candidate, entry.IPv4Mask, gateway));
+
+                    candidates.Add(new WifiNetworkAddressCandidate(
+                        candidate,
+                        hasGatewayOnSubnet,
+                        network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211,
+                        network.Id));
+                }
+            }
+            catch (NetworkInformationException)
+            {
+                // Ignore network interfaces that disappear during enumeration.
+            }
+        }
+        return WifiNetworkAddressSelector.SelectPreferredAddress(candidates);
+    }
+
+    private void OnNetworkAddressChanged(object? sender, EventArgs e)
+    {
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            // A Wi-Fi address change invalidates the old bind endpoint and invitation.
+            if (AreWifiServicesReady)
+                StopWifiReceiving();
+
+            if (!await EnsureWifiServicesStartedAsync())
+            {
+                GroupQrPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            try
+            {
+                await ShowWifiConnectionQrAsync();
+                WifiStatusText.Text = AppLocalization.T(
+                    "اتصال شبکه تغییر کرد؛ سرویس‌ها روی رابط Wi-Fi جدید راه‌اندازی شدند.",
+                    "Network changed. Services were rebound to the active Wi-Fi interface.");
+                await DiscoverPairedWifiPeersAsync(updateStatus: false);
+            }
+            catch (Exception error)
+            {
+                GroupQrPanel.Visibility = Visibility.Collapsed;
+                WifiStatusText.Text = AppLocalization.T(
+                    "برای ساخت کد دعوت، لپ‌تاپ را به هات‌اسپات گوشی وصل کن. ",
+                    "Connect this PC to the phone hotspot to generate an invitation. ") + error.Message;
+            }
+        });
+    }
+
+
+}

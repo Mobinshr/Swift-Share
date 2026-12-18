@@ -2,7 +2,7 @@
 
 ## [4.0.1]
 
-- Bind Android and Windows discovery senders to the selected phone-hotspot Wi-Fi interface and send only to that interface's subnet-directed broadcast; remove global and cross-adapter discovery.
+- Bind Android and Windows discovery senders and outbound pairing/file-transfer sockets to the selected phone-hotspot Wi-Fi interface; send discovery only to that interface's subnet-directed broadcast and remove global/cross-adapter discovery.
 - Replace Android's private-subnet scoring with fail-closed selection of one unambiguous Wi-Fi IPv4 interface, including target-subnet matching and broadcast-address validation.
 - Close Android receive/discovery sockets when the local-only hotspot stops and monitor manual-hotspot address changes so stale listeners are restarted on the current interface.
 - Add regression tests for ambiguous Android interfaces, subnet selection, and Windows directed-broadcast calculation and subnet-mask validation.

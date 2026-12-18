@@ -3,9 +3,10 @@ using System.Net;
 using System.Net.Sockets;
 using SwiftShare;
 using Xunit;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using ZXing;
 
 namespace SwiftShare.Tests;
@@ -75,11 +76,20 @@ public sealed class WifiServiceAndQrTests
 
         // Decode the actual PNG with an independent decoder. This test is cross-platform
         // and intentionally does not depend on WPF or a desktop UI framework.
-        Assert.Equal(payload, DecodeQrPng(png));
+        using var pngStream = new MemoryStream(png);
+        using var bitmap = new Bitmap(pngStream);
+        Assert.Equal(payload, DecodeQrBitmap(bitmap));
 
         // Verify that the complete QR remains decodable at the WinUI 3 screen's
         // 208x208 display size, not only in the full-resolution PNG.
-        Assert.Equal(payload, DecodeQrPng(png, 208));
+        using var displayBitmap = new Bitmap(208, 208, PixelFormat.Format24bppRgb);
+        using (var graphics = Graphics.FromImage(displayBitmap))
+        {
+            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            graphics.PixelOffsetMode = PixelOffsetMode.Half;
+            graphics.DrawImage(bitmap, new Rectangle(0, 0, 208, 208));
+        }
+        Assert.Equal(payload, DecodeQrBitmap(displayBitmap));
 
         Assert.True(WifiTransport.TryParseConnectionInvitation(payload, out var parsed));
         Assert.NotNull(parsed);
@@ -128,41 +138,40 @@ public sealed class WifiServiceAndQrTests
                     IPAddress.Parse("169.254.10.2"), true, true, "link-local-wifi")
             }));
     }
-    private static string? DecodeQrPng(byte[] png, int? displaySize = null)
+    private static string? DecodeQrBitmap(Bitmap bitmap)
     {
-        using var image = Image.Load<Rgb24>(png);
-        if (displaySize is int size)
+        var rectangle = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
+        var data = bitmap.LockBits(rectangle, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+        try
         {
-            image.Mutate(context => context.Resize(
-                new ResizeOptions
-                {
-                    Size = new Size(size, size),
-                    Mode = ResizeMode.Stretch,
-                    Sampler = KnownResamplers.NearestNeighbor
-                }));
-        }
-
-        var pixels = new byte[image.Width * image.Height * 3];
-        var offset = 0;
-        image.ProcessPixelRows(accessor =>
-        {
-            for (var y = 0; y < accessor.Height; y++)
+            var stride = Math.Abs(data.Stride);
+            var row = new byte[stride];
+            var rgb = new byte[bitmap.Width * bitmap.Height * 3];
+            for (var y = 0; y < bitmap.Height; y++)
             {
-                var row = accessor.GetRowSpan(y);
-                for (var x = 0; x < row.Length; x++)
+                var sourceY = data.Stride >= 0 ? y : bitmap.Height - 1 - y;
+                Marshal.Copy(IntPtr.Add(data.Scan0, sourceY * stride), row, 0, stride);
+                for (var x = 0; x < bitmap.Width; x++)
                 {
-                    pixels[offset++] = row[x].R;
-                    pixels[offset++] = row[x].G;
-                    pixels[offset++] = row[x].B;
+                    var source = x * 3;
+                    var destination = (y * bitmap.Width + x) * 3;
+                    // Format24bppRgb is stored as BGR by GDI+; ZXing receives RGB24.
+                    rgb[destination] = row[source + 2];
+                    rgb[destination + 1] = row[source + 1];
+                    rgb[destination + 2] = row[source];
                 }
             }
-        });
 
-        return new BarcodeReaderGeneric().Decode(
-            pixels,
-            image.Width,
-            image.Height,
-            RGBLuminanceSource.BitmapFormat.RGB24)?.Text;
+            return new BarcodeReaderGeneric().Decode(
+                rgb,
+                bitmap.Width,
+                bitmap.Height,
+                RGBLuminanceSource.BitmapFormat.RGB24)?.Text;
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
+        }
     }
 
 }

@@ -52,12 +52,9 @@ public sealed partial class MainWindow : Window
         _preferences.PreferredTransport = "wifi";
         _preferences.Save();
 
-        RootGrid.FlowDirection = _preferences.Language == "fa"
-            ? FlowDirection.RightToLeft
-            : FlowDirection.LeftToRight;
         GroupDevicesList.ItemsSource = _wifiDevices;
         VersionText.Text = "v" + UpdateManager.CurrentVersion;
-        FooterStatusText.Text = AppLocalization.T("انتقال مستقیم Wi-Fi", "Direct Wi-Fi transfer");
+        ApplyLanguageToUi();
         StatusText.Text = AppLocalization.T("در حال آماده‌سازی…", "Preparing…");
         GroupConnectionStatus.Text = AppLocalization.T(
             "برای انتقال، گوشی باید نقطه اتصال Wi-Fi را فعال کند.",
@@ -110,6 +107,52 @@ public sealed partial class MainWindow : Window
             CancelActiveSend();
             StopWifiReceiving();
         };
+    }
+
+    private void ApplyLanguageToUi()
+    {
+        var english = AppLocalization.CurrentLanguage == "en";
+        RootGrid.FlowDirection = english ? FlowDirection.LeftToRight : FlowDirection.RightToLeft;
+        HeaderTagline.Text = english ? "DIRECT • PRIVATE • FAST" : "مستقیم • خصوصی • سریع";
+        SettingsButton.ToolTip = english ? "Settings" : "تنظیمات";
+        ConnectionTitleText.Text = english ? "Direct connection" : "اتصال مستقیم";
+        ConnectionSubtitleText.Text = english
+            ? "Connect the phone and PC through the phone's Wi-Fi hotspot."
+            : "گوشی و رایانه را از طریق هات‌اسپات گوشی به هم وصل کن.";
+        CreateGroupButton.Content = english ? "Create group" : "ایجاد گروه";
+        JoinGroupButton.Content = english ? "Join group" : "پیوستن به گروه";
+        DevicesTitleText.Text = english ? "Paired devices" : "دستگاه‌های جفت‌شده";
+        EmptyWifiDevicesText.Text = english
+            ? "After pairing, the destination device appears here."
+            : "پس از جفت‌سازی، دستگاه مقصد اینجا نمایش داده می‌شود.";
+        RefreshDevicesButton.Content = english ? "Search again" : "جست‌وجوی دوباره";
+        TransferTitleText.Text = english ? "File transfer" : "انتقال فایل";
+        TransferSubtitleText.Text = english
+            ? "Direct, encrypted transfers between paired devices."
+            : "ارسال مستقیم و رمزنگاری‌شده بین دستگاه‌های جفت‌شده.";
+        SendButton.Content = english ? "Choose files and send" : "انتخاب فایل و ارسال";
+        CancelTransferButton.Content = english ? "Cancel transfer" : "لغو ارسال";
+        SecurityTitleText.Text = english ? "Security and privacy" : "امنیت و حریم خصوصی";
+        SecurityDetailsText.Text = english
+            ? "The connection uses ephemeral P-256 key exchange, HKDF-SHA-256 key derivation, and AES-256-GCM encryption."
+            : "ارتباط با تبادل کلید موقت P-256، مشتق‌سازی HKDF-SHA-256 و رمزنگاری AES-256-GCM محافظت می‌شود.";
+        IntegrityDetailsText.Text = english
+            ? "Files are committed on the receiver only after full SHA-256 verification."
+            : "فایل فقط پس از بررسی کامل SHA-256 در مقصد ثبت می‌شود.";
+        InvitationCopyButton.Content = english ? "Copy invitation" : "کپی کد دعوت";
+        FooterStatusText.Text = english ? "Direct Wi-Fi transfer" : "انتقال مستقیم Wi-Fi";
+        if (!string.IsNullOrWhiteSpace(_currentInvitation))
+        {
+            GroupQrInstructions.Text = english
+                ? "Scan this code in Swift Share on the phone hosting the hotspot."
+                : "این کد را با برنامه Swift Share روی گوشی میزبان هات‌اسپات اسکن کن.";
+        }
+        else
+        {
+            GroupQrInstructions.Text = english
+                ? "Connect this PC to the phone hotspot, then scan the invitation in Swift Share."
+                : "لپ‌تاپ را به هات‌اسپات گوشی وصل کن و کد دعوت را با Swift Share اسکن کن.";
+        }
     }
 
     private async void CreateGroup_Click(object sender, RoutedEventArgs e)
@@ -225,7 +268,7 @@ public sealed partial class MainWindow : Window
         UpdateDeviceUi();
     }
 
-    private async void CopyInvitation_Click(object sender, RoutedEventArgs e)
+    private void CopyInvitation_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_currentInvitation))
             return;
@@ -852,9 +895,7 @@ public sealed partial class MainWindow : Window
         _preferences.Save();
         AppDiagnostics.Configure(_preferences.DiagnosticsEnabled, _preferences.DiagnosticsLevel);
         AppLocalization.Apply(_preferences.Language);
-        RootGrid.FlowDirection = _preferences.Language == "fa"
-            ? FlowDirection.RightToLeft
-            : FlowDirection.LeftToRight;
+        ApplyLanguageToUi();
         StatusText.Text = AppLocalization.T("تنظیمات ذخیره شد.", "Settings saved.");
     }
 

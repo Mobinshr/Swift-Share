@@ -116,4 +116,29 @@ class WifiTransportTest {
         val invalidId = "SWIFT-SHARE-DEVICE/2|43821|bad-id|UEM".toByteArray()
         assertNull(WifiTransport.parseResponse(invalidId, invalidId.size, "192.168.1.5"))
     }
+    @Test
+    fun hotspotAddressSelectorMatchesOnlyTheRequestedLocalSubnet() {
+        assertTrue(
+            WifiNetworkAddressSelector.isSameIpv4Subnet(
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 1),
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 23),
+                24
+            )
+        )
+        assertFalse(
+            WifiNetworkAddressSelector.isSameIpv4Subnet(
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 1),
+                byteArrayOf(192.toByte(), 168.toByte(), 50, 23),
+                24
+            )
+        )
+        assertFalse(
+            WifiNetworkAddressSelector.isSameIpv4Subnet(
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 1),
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 23),
+                0
+            )
+        )
+    }
+
 }

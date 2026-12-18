@@ -31,9 +31,21 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10"
                             VerticalAlignment="Center">
                     <Button x:Name="UpdateIndicatorButton" Click="UpdateIndicator_Click"
-                            Background="#1B3047" BorderBrush="#35516E" BorderThickness="1"
-                            Padding="14,8" CornerRadius="12" Foreground="#DDEBFB"
-                            Content="به‌روزرسانی" />
+                            Width="40" Height="40" Padding="0"
+                            Background="Transparent" BorderBrush="Transparent"
+                            BorderThickness="0" ToolTipService.ToolTip="بررسی به‌روزرسانی">
+                        <Grid Width="28" Height="28">
+                            <Ellipse x:Name="UpdateIndicatorHalo" Width="22" Height="22"
+                                     Fill="#55DCA7" Opacity="0" />
+                            <Ellipse x:Name="UpdateIndicatorDot" Width="9" Height="9"
+                                     Fill="#55DCA7" Opacity="0" />
+                            <TextBlock x:Name="UpdateIndicatorGlyph" Text="↻"
+                                       FontSize="19" FontWeight="SemiBold"
+                                       Foreground="#A9BED4"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                    </Button>
                     <Button x:Name="SettingsButton" Click="Settings_Click"
                             Background="#1B3047" BorderBrush="#35516E" BorderThickness="1"
                             Padding="12,9" CornerRadius="12" ToolTipService.ToolTip="تنظیمات">

@@ -439,10 +439,8 @@ class MainActivity : ComponentActivity() {
         if (appServicesStarted) return
         appServicesStarted = true
         DiagnosticLogger.info("App", "Starting device services. Transport=Wi-Fi; API=${Build.VERSION.SDK_INT}")
-        startWifiReceiving()
-        // Do not request LocalOnlyHotspot at startup: it conflicts with an already-active
-        // Android tethering hotspot and is unnecessary when this phone is joining a PC host.
-        // Hosting starts only after the user explicitly chooses Create group.
+        // Network listeners are started only after a usable phone-hotspot
+        // address is known, rather than binding to every device interface at startup.
         wifiHotspotStatus = "برای میزبانی گروه، گزینه «ایجاد گروه» را بزن."
         discoverWifiPeers()
     }
@@ -491,17 +489,19 @@ class MainActivity : ComponentActivity() {
         }
 
         wifiLocationRequired = false
-        startWifiReceiving()
         startWifiHotspot()
 
         groupSetupJob?.cancel()
         groupSetupJob = lifecycleScope.launch {
             repeat(60) {
                 if (!groupCreationPending) return@launch
-                val host = withContext(Dispatchers.IO) { findLocalWifiIpv4Address() }
-                if (wifiHotspotReservation != null && wifiServerSocket != null && !host.isNullOrBlank()) {
-                    completeWifiGroupSetup(host, manualHotspot = false)
-                    return@launch
+                val host = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address() }
+                if (wifiHotspotReservation != null && !host.isNullOrBlank()) {
+                    if (wifiReceiveJob?.isActive != true) startWifiReceiving(host)
+                    if (wifiServerSocket != null && wifiDiscoverySocket != null) {
+                        completeWifiGroupSetup(host, manualHotspot = false)
+                        return@launch
+                    }
                 }
                 delay(500L)
             }
@@ -552,66 +552,6 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun findLocalWifiIpv4Address(targetHost: String? = null): String? {
-        return try {
-            val target = targetHost?.let {
-                java.net.InetAddress.getByName(it) as? java.net.Inet4Address
-            }
-            val interfaces = java.net.NetworkInterface.getNetworkInterfaces() ?: return null
-            val addresses = mutableListOf<Triple<Int, String, Boolean>>()
-            while (interfaces.hasMoreElements()) {
-                val network = interfaces.nextElement()
-                if (!network.isUp || network.isLoopback || network.isVirtual) continue
-                val preferredInterface = network.name.contains("wlan", ignoreCase = true) ||
-                    network.name.contains("ap", ignoreCase = true) ||
-                    network.name.contains("softap", ignoreCase = true) ||
-                    network.name.contains("tether", ignoreCase = true)
-                for (interfaceAddress in network.interfaceAddresses) {
-                    val address = interfaceAddress.address as? java.net.Inet4Address ?: continue
-                    if (address.isLoopbackAddress || address.isLinkLocalAddress ||
-                        address.isMulticastAddress) continue
-                    val host = address.hostAddress ?: continue
-                    val prefix = interfaceAddress.networkPrefixLength.toInt()
-                    val matchesTargetSubnet = target != null &&
-                        isSameIpv4Subnet(address.address, target.address, prefix)
-                    val score = when {
-                        matchesTargetSubnet -> 200
-                        host == "192.168.49.1" -> 100
-                        host.startsWith("192.168.") && preferredInterface -> 90
-                        host.startsWith("192.168.") -> 80
-                        preferredInterface -> 50
-                        else -> 10
-                    }
-                    addresses += Triple(score, host, matchesTargetSubnet)
-                }
-            }
-            // When joining a QR invitation, never bind to an unrelated interface
-            // (for example cellular or a second Wi-Fi network). Let Android choose
-            // the route if no local interface shares the target's subnet.
-            if (target != null) {
-                addresses.filter { it.third }.maxByOrNull { it.first }?.second
-            } else {
-                addresses.maxByOrNull { it.first }?.second
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun isSameIpv4Subnet(local: ByteArray, remote: ByteArray, prefixLength: Int): Boolean {
-        if (local.size != 4 || remote.size != 4 || prefixLength !in 1..32) return false
-        var remaining = prefixLength
-        for (index in 0 until 4) {
-            val bits = remaining.coerceIn(0, 8)
-            val mask = if (bits == 0) 0 else (0xff shl (8 - bits)) and 0xff
-            if ((local[index].toInt() and 0xff and mask) !=
-                (remote[index].toInt() and 0xff and mask)
-            ) return false
-            remaining -= 8
-        }
-        return true
-    }
-
     private fun copyGroupInvitation() {
         if (groupInvitation.isBlank()) return
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
@@ -624,17 +564,31 @@ class MainActivity : ComponentActivity() {
         groupCreationPending = false
         groupSetupJob?.cancel()
 
-        // In the phone-hosts-hotspot workflow, the phone is already the access
-        // point and Windows is its client. Do not open Wi-Fi settings or release
-        // a LocalOnlyHotspot reservation: doing either can shut down the network
-        // that carries the Windows QR connection.
-        wifiStatus = "هات‌اسپات گوشی را روشن نگه دار؛ نیازی به روشن‌کردن Wi-Fi نیست. QR ویندوز را اسکن کن."
+        // Joining is valid only while the phone already owns or is connected to
+        // the intended local hotspot. Bind receiving to that IPv4 address before
+        // opening the QR scanner; never expose the listener on all interfaces.
+        wifiStatus = "هات‌اسپات گوشی را روشن نگه دار؛ در حال آماده‌سازی دریافت امن…"
         wifiHotspotStatus = "نقطه اتصال فعلی حفظ می‌شود."
-        DiagnosticLogger.info(
-            "Group",
-            "QR join requested. Preserving the current hotspot; opening the scanner without launching Wi-Fi settings."
-        )
-        requestWifiQrScan()
+        DiagnosticLogger.info("Group", "QR join requested; selecting the active local Wi-Fi address.")
+
+        groupSetupJob = lifecycleScope.launch {
+            repeat(30) {
+                val host = withContext(Dispatchers.IO) {
+                    WifiNetworkAddressSelector.findLocalWifiIpv4Address()
+                }
+                if (!host.isNullOrBlank()) {
+                    if (wifiReceiveJob?.isActive != true) startWifiReceiving(host)
+                    if (wifiServerSocket != null && wifiDiscoverySocket != null) {
+                        wifiStatus = "دریافت امن آماده است؛ QR ویندوز را اسکن کن."
+                        requestWifiQrScan()
+                        return@launch
+                    }
+                }
+                delay(500L)
+            }
+            wifiStatus = "هات‌اسپات گوشی را روشن کن و دوباره «پیوستن به گروه» را بزن."
+            DiagnosticLogger.warning("Group", "QR join stopped because no usable hotspot interface became ready.")
+        }
     }
 
     private fun requestWifiQrScan() {
@@ -665,7 +619,7 @@ class MainActivity : ComponentActivity() {
                 val localId = WifiPairingStore.localDeviceId(this@MainActivity)
                 val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                 withContext(Dispatchers.IO) {
-                    val localWifiAddress = findLocalWifiIpv4Address(peer.host)
+                    val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(peer.host)
                     DiagnosticLogger.info(
                         "Group",
                         "QR invitation received. Target=${peer.host}:${peer.port}; LocalWiFiAddress=${localWifiAddress ?: "unavailable"}; HotspotReservationActive=${wifiHotspotReservation != null}."
@@ -765,15 +719,17 @@ class MainActivity : ComponentActivity() {
 
     private fun resumeManualHotspotGroupSetup() {
         if (!groupCreationPending || !showGroupInvitationDialog || groupInviteSecret == null) return
-        startWifiReceiving()
         wifiHotspotStatus = "در حال شناسایی شبکهٔ هات‌اسپات دستی…"
         groupSetupJob?.cancel()
         groupSetupJob = lifecycleScope.launch {
             repeat(60) {
-                val host = withContext(Dispatchers.IO) { findLocalWifiIpv4Address() }
-                if (wifiServerSocket != null && !host.isNullOrBlank()) {
-                    completeWifiGroupSetup(host, manualHotspot = true)
-                    return@launch
+                val host = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address() }
+                if (!host.isNullOrBlank()) {
+                    if (wifiReceiveJob?.isActive != true) startWifiReceiving(host)
+                    if (wifiServerSocket != null && wifiDiscoverySocket != null) {
+                        completeWifiGroupSetup(host, manualHotspot = true)
+                        return@launch
+                    }
                 }
                 delay(500L)
             }
@@ -1109,7 +1065,7 @@ class MainActivity : ComponentActivity() {
         status = message
     }
 
-    private fun startWifiReceiving() {
+    private fun startWifiReceiving(bindAddress: String) {
         if (wifiReceiveJob?.isActive == true) return
         DiagnosticLogger.info("Wi-Fi", "Starting Wi-Fi receive and discovery services.")
         try {
@@ -1133,13 +1089,13 @@ class MainActivity : ComponentActivity() {
                 tcp = withContext(Dispatchers.IO) {
                     ServerSocket().apply {
                         reuseAddress = true
-                        bind(InetSocketAddress(WifiTransport.TCP_PORT))
+                        bind(InetSocketAddress(java.net.InetAddress.getByName(bindAddress), WifiTransport.TCP_PORT))
                     }
                 }
                 udp = withContext(Dispatchers.IO) {
                     DatagramSocket(null).apply {
                         reuseAddress = true
-                        bind(InetSocketAddress(WifiTransport.DISCOVERY_PORT))
+                        bind(InetSocketAddress(java.net.InetAddress.getByName(bindAddress), WifiTransport.DISCOVERY_PORT))
                     }
                 }
                 wifiServerSocket = tcp
@@ -1220,7 +1176,7 @@ class MainActivity : ComponentActivity() {
                             if (inviteSecret != null) {
                                 val nextSecret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
                                 groupInviteSecret = nextSecret
-                                val localHost = withContext(Dispatchers.IO) { findLocalWifiIpv4Address() }
+                                val localHost = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address() }
                                 if (!localHost.isNullOrBlank()) {
                                     val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                                     groupInvitation = WifiTransport.createConnectionInvitation(

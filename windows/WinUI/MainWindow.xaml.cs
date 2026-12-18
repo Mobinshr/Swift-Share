@@ -42,6 +42,7 @@ public sealed partial class MainWindow : Window
     private bool _updateBusy;
     private bool _isDiscovering;
     private bool _startingWifiServices;
+    private bool _wifiConnectionRequested;
     private bool _isStarted;
     private bool _updateAvailable;
     private AppUpdate? _availableUpdate;
@@ -76,10 +77,11 @@ public sealed partial class MainWindow : Window
         _wifiDiscoveryTimer.Tick += async (_, _) =>
         {
             if (_isDiscovering || _sendCancellation is not null) return;
-            if (AreWifiServicesReady)
+            if (WifiServiceActivationPolicy.ShouldDiscoverPeers(
+                    _wifiConnectionRequested, AreWifiServicesReady))
+            {
                 await DiscoverPairedWifiPeersAsync(updateStatus: false);
-            else
-                await EnsureWifiServicesStartedAsync();
+            }
         };
 
         _updateTimer = DispatcherQueue.CreateTimer();
@@ -115,7 +117,6 @@ public sealed partial class MainWindow : Window
             AppDiagnostics.Info("Startup", $"WinUI 3 main window ready. Version={UpdateManager.CurrentVersion}");
             _wifiDiscoveryTimer.Start();
             _updateTimer.Start();
-            await EnsureWifiServicesStartedAsync();
             if (_preferences.AutoCheckUpdates &&
                 (_preferences.UpdateAvailable ||
                  DateTime.UtcNow - _preferences.LastUpdateCheckUtc >= TimeSpan.FromHours(6)))
@@ -130,6 +131,7 @@ public sealed partial class MainWindow : Window
             _wifiDiscoveryTimer.Stop();
             _updateTimer.Stop();
             _updateBlinkTimer.Stop();
+            _wifiConnectionRequested = false;
             CancelActiveSend();
             StopWifiReceiving();
         };

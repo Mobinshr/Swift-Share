@@ -173,8 +173,11 @@ public sealed partial class MainWindow
         try
         {
             AppDiagnostics.Verbose("Wi-Fi", "Starting paired-device discovery.");
+            var bindAddress = GetPreferredLocalIpv4Address();
             var found = await WifiTransport.DiscoverAsync(
-                TimeSpan.FromSeconds(3), _wifiCancellation?.Token ?? CancellationToken.None);
+                bindAddress,
+                TimeSpan.FromSeconds(3),
+                _wifiCancellation?.Token ?? CancellationToken.None);
             var trusted = found
                 .Where(peer => WifiPairingStore.GetSecret(peer.DeviceId) is not null)
                 .ToArray();

@@ -113,7 +113,63 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
-          if ($version -notmatch '^\d+\.\d+\.\d+      - name: Build standard Windows installer
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "VERSION must contain a semantic version such as 0.2.0." }
+          dotnet publish windows/WinUI/SwiftShare.WinUI.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:WindowsAppSDKSelfContained=true -p:Version=$version -o artifacts/windows
+          if (!(Test-Path artifacts/windows/SwiftShare.exe)) { throw "The WinUI 3 SwiftShare.exe was not produced." }
+          $publishedFiles = @(Get-ChildItem artifacts/windows -Recurse -File)
+          if ($publishedFiles.Count -lt 10) { throw "The self-contained WinUI 3 publish output is incomplete ($($publishedFiles.Count) files)." }
+          Write-Host "Published $($publishedFiles.Count) self-contained WinUI 3 files."
+      - name: Smoke test the published WinUI 3 application in Persian and English
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          $exe = (Resolve-Path 'artifacts/windows/SwiftShare.exe').Path
+          $settingsDirectory = Join-Path $env:APPDATA 'Swift Share'
+          $diagnosticDirectory = Join-Path $env:LOCALAPPDATA 'Swift Share'
+          New-Item -ItemType Directory -Path $settingsDirectory -Force | Out-Null
+          New-Item -ItemType Directory -Path $diagnosticDirectory -Force | Out-Null
+          $settingsFile = Join-Path $settingsDirectory 'settings.json'
+          $diagnosticFile = Join-Path $diagnosticDirectory 'startup.log'
+
+          foreach ($language in @('fa', 'en')) {
+            if (Test-Path $diagnosticFile) { Remove-Item $diagnosticFile -Force }
+            @{
+              Language = $language
+              AutoCheckUpdates = $false
+              DiagnosticsEnabled = $true
+              DiagnosticsLevel = 'INFO'
+            } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
+
+            Write-Host "Launching published WinUI 3 Swift Share with language '$language'."
+            $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+            try {
+              Start-Sleep -Seconds 10
+              $process.Refresh()
+              $diagnostics = if (Test-Path $diagnosticFile) {
+                Get-Content $diagnosticFile -Raw
+              } else {
+                '<No startup diagnostic file was created.>'
+              }
+
+              if ($process.HasExited) {
+                throw ("WinUI 3 SwiftShare.exe exited for language '$language' with code $($process.ExitCode)." + [Environment]::NewLine + $diagnostics)
+              }
+              if ($diagnostics -notmatch 'Startup completed' -or
+                  $diagnostics -notmatch 'UI=WinUI 3' -or
+                  $diagnostics -notmatch ('Version=' + [regex]::Escape($version))) {
+                throw ("WinUI 3 did not complete startup as v$version in language '$language'." + [Environment]::NewLine + $diagnostics)
+              }
+              Write-Host "Published WinUI 3 Swift Share v$version started successfully in '$language'."
+            }
+            finally {
+              $process.Refresh()
+              if (!$process.HasExited) {
+                Stop-Process -Id $process.Id -Force
+                Wait-Process -Id $process.Id -Timeout 10 -ErrorAction SilentlyContinue
+              }
+            }
+          }
+      - name: Build standard Windows installer
         shell: pwsh
         run: |
           $version = (Get-Content VERSION -Raw).Trim()

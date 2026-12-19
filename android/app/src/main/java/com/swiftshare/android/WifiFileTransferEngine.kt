@@ -9,6 +9,7 @@ import android.os.StatFs
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -26,6 +27,22 @@ internal data class PreparedTransferFile(
     val name: String,
     val size: Long,
     val sha256: ByteArray
+)
+
+internal data class ReceivedTransferFile(
+    val uri: Uri,
+    val fileName: String,
+    val fileSize: Long,
+    val mimeType: String
+)
+
+internal data class ReceivedShareItem(
+    val name: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val uri: Uri,
+    val senderName: String,
+    val receivedAt: String
 )
 
 /** Owns Android content-provider reads and transactional Downloads writes. */
@@ -65,9 +82,12 @@ internal class WifiFileTransferEngine(
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun receive(inputStream: InputStream, outputStream: OutputStream): String {
+    suspend fun receive(inputStream: InputStream, outputStream: OutputStream): ReceivedTransferFile {
         val input = DataInputStream(BufferedInputStream(inputStream, WifiSecureSession.IO_BUFFER_SIZE_BYTES))
         val header = TransferProtocol.readHeader(input)
+        val extension = header.fileName.substringAfterLast('.', "").lowercase()
+        val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            ?: "application/octet-stream"
         val minimumFreeSpace = 16L * 1024L * 1024L
         val availableBytes = StatFs(Environment.getExternalStorageDirectory().absolutePath).availableBytes
         require(availableBytes >= header.fileSize + minimumFreeSpace) {
@@ -76,7 +96,7 @@ internal class WifiFileTransferEngine(
 
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, header.fileName)
-            put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.Downloads.MIME_TYPE, mimeType)
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Swift Share")
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
@@ -118,7 +138,7 @@ internal class WifiFileTransferEngine(
             acknowledgement.writeByte(TransferProtocol.ACK_OK)
             acknowledgement.flush()
             withContext(Dispatchers.Main) { onProgress(1f) }
-            return header.fileName
+            return ReceivedTransferFile(destination, header.fileName, header.fileSize, mimeType)
         } catch (error: Exception) {
             resolver.delete(destination, null, null)
             throw error

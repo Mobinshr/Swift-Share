@@ -220,6 +220,7 @@ class MainActivity : ComponentActivity() {
     private var wifiReceiving by mutableStateOf(false)
     private var showQrScanner by mutableStateOf(false)
     private val pendingWifiUris = PendingTransferQueue<Uri>()
+    private val receivedShareItems = mutableStateListOf<ReceivedShareItem>()
     private val fileTransferEngine by lazy(LazyThreadSafetyMode.NONE) {
         WifiFileTransferEngine(applicationContext) { value -> progress = value }
     }
@@ -364,6 +365,8 @@ class MainActivity : ComponentActivity() {
                             onCopyGroupInvitation = { copyGroupInvitation() },
                             onAcceptIncoming = { answerIncoming(true) },
                             onRejectIncoming = { answerIncoming(false) },
+                            receivedItems = receivedShareItems,
+                            onOpenReceivedItem = { openReceivedItem(it) },
                         )
                     }
                     if (showUpdateDialog && availableUpdate != null) {
@@ -1308,10 +1311,26 @@ class MainActivity : ComponentActivity() {
                         }
                         DiagnosticLogger.info("Wi-Fi", "Incoming transfer approved; starting encrypted receive.")
                         wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
-                        val receivedFileName = withContext(Dispatchers.IO) {
+                        val receivedFile = withContext(Dispatchers.IO) {
                             fileTransferEngine.receive(session.input, session.output)
                         }
-                        history = "دریافت فایل: " + receivedFileName
+                        receivedShareItems.add(
+                            0,
+                            ReceivedShareItem(
+                                name = receivedFile.fileName,
+                                mimeType = receivedFile.mimeType,
+                                sizeBytes = receivedFile.fileSize,
+                                uri = receivedFile.uri,
+                                senderName = identity.name,
+                                receivedAt = java.text.SimpleDateFormat(
+                                    "HH:mm", java.util.Locale.getDefault()
+                                ).format(java.util.Date())
+                            )
+                        )
+                        while (receivedShareItems.size > 40) {
+                            receivedShareItems.removeAt(receivedShareItems.lastIndex)
+                        }
+                        history = "دریافت فایل: " + receivedFile.fileName
                         DiagnosticLogger.info("Wi-Fi", "Incoming encrypted file received and verified.")
                         wifiStatus = "فایل در Downloads/Swift Share ذخیره و صحت آن تأیید شد."
                     } catch (cancelled: CancellationException) {
@@ -1446,6 +1465,18 @@ class MainActivity : ComponentActivity() {
 
     private fun answerIncoming(accept: Boolean) {
         incomingApproval?.complete(accept)
+    }
+
+    private fun openReceivedItem(item: ReceivedShareItem) {
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(item.uri, item.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(Intent.createChooser(viewIntent, "باز کردن فایل"))
+        } catch (error: Exception) {
+            wifiStatus = "برنامه‌ای برای بازکردن این نوع فایل پیدا نشد: ${error.message ?: "خطا"}"
+        }
     }
 
 

@@ -172,6 +172,17 @@ public sealed partial class MainWindow : Window
         ConnectionSubtitleText.Text = english
             ? "Connect the phone and PC through the phone's Wi-Fi hotspot."
             : "گوشی و رایانه را از طریق هات‌اسپات گوشی به هم وصل کن.";
+        ConnectionHintText.Text = english
+            ? "The phone must host the Wi-Fi hotspot for transfers."
+            : "برای اتصال، ابتدا گوشی باید هات‌اسپات را میزبانی کند.";
+        DevicesSubtitleText.Text = english
+            ? "Trusted devices for sending and receiving"
+            : "دستگاه‌های مورداعتماد برای ارسال و دریافت";
+        TransferStateLabelText.Text = english ? "Transfer status" : "وضعیت انتقال";
+        EncryptedBadgeText.Text = english ? "Encrypted" : "رمزنگاری‌شده";
+        SecuritySubtitleText.Text = english
+            ? "Layers protecting your transfers"
+            : "لایه‌های محافظت از انتقال";
         CreateGroupButton.Content = english ? "Create group" : "ایجاد گروه";
         JoinGroupButton.Content = english ? "Join group" : "پیوستن به گروه";
         DevicesTitleText.Text = english ? "Paired devices" : "دستگاه‌های جفت‌شده";

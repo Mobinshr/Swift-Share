@@ -109,7 +109,8 @@
                                 <StackPanel Spacing="5">
                                     <TextBlock x:Name="GroupConnectionStatus" Text="در حال آماده‌سازی سرویس انتقال…"
                                                TextWrapping="Wrap" Foreground="#86DCC3" FontWeight="SemiBold" />
-                                    <TextBlock Text="برای اتصال، ابتدا گوشی باید هات‌اسپات را میزبانی کند."
+                                    <TextBlock x:Name="ConnectionHintText"
+                                               Text="برای اتصال، ابتدا گوشی باید هات‌اسپات را میزبانی کند."
                                                Foreground="#8FA5BE" FontSize="11" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
@@ -151,7 +152,7 @@
                                 <StackPanel Spacing="2">
                                     <TextBlock x:Name="DevicesTitleText" Text="دستگاه‌های جفت‌شده"
                                                FontSize="18" FontWeight="Bold" Foreground="#F3F7FC" />
-                                    <TextBlock Text="دستگاه‌های مورداعتماد برای ارسال و دریافت"
+                                    <TextBlock x:Name="DevicesSubtitleText" Text="دستگاه‌های مورداعتماد برای ارسال و دریافت"
                                                Foreground="#91A7C0" FontSize="11" />
                                 </StackPanel>
                                 <Border Grid.Column="1" Padding="10,6" CornerRadius="10"
@@ -203,9 +204,11 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="وضعیت انتقال" Foreground="#91A7C0" FontSize="11" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="TransferStateLabelText" Text="وضعیت انتقال"
+                                                   Foreground="#91A7C0" FontSize="11" FontWeight="SemiBold" />
                                         <Border Grid.Column="1" Padding="8,4" CornerRadius="8" Background="#173D3B">
-                                            <TextBlock Text="رمزنگاری‌شده" Foreground="#83E3C5" FontSize="10" FontWeight="SemiBold" />
+                                            <TextBlock x:Name="EncryptedBadgeText" Text="رمزنگاری‌شده"
+                                                       Foreground="#83E3C5" FontSize="10" FontWeight="SemiBold" />
                                         </Border>
                                     </Grid>
                                     <TextBlock x:Name="StatusText" Text="در انتظار اتصال دستگاه مقصد…"
@@ -240,7 +243,8 @@
                                 <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                     <TextBlock x:Name="SecurityTitleText" Text="امنیت و حریم خصوصی"
                                                FontSize="17" FontWeight="Bold" Foreground="#F3F7FC" />
-                                    <TextBlock Text="لایه‌های محافظت از انتقال" FontSize="11" Foreground="#91A7C0" />
+                                    <TextBlock x:Name="SecuritySubtitleText" Text="لایه‌های محافظت از انتقال"
+                                               FontSize="11" Foreground="#91A7C0" />
                                 </StackPanel>
                             </Grid>
                             <TextBlock x:Name="SecurityDetailsText"

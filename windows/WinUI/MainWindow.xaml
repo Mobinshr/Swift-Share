@@ -56,7 +56,7 @@
                             <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                             <Ellipse Fill="#88D8FF" Width="6" Height="6" />
-                            <Ellipse Grid.Column="1" Fill="#88D8FF" Width="6" Height="6" />
+                            <Ellipse Grid.Column="1" Fill="#74E5C2" Width="6" Height="6" />
                             <Ellipse Grid.Row="1" Fill="#74E5C2" Width="6" Height="6" />
                             <Ellipse Grid.Row="1" Grid.Column="1" Fill="#88D8FF" Width="6" Height="6" />
                         </Grid>

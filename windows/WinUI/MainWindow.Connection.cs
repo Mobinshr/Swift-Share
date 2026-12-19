@@ -182,6 +182,9 @@ public sealed partial class MainWindow
         EmptyWifiDevicesText.Visibility = _wifiDevices.Count == 0
             ? Visibility.Visible
             : Visibility.Collapsed;
+        ConversationPanel.Visibility = _wifiDevices.Count == 0
+            ? Visibility.Collapsed
+            : Visibility.Visible;
     }
 
     private async Task DiscoverPairedWifiPeersAsync(bool updateStatus = true)

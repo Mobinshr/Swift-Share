@@ -688,8 +688,8 @@ private fun ActionButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(52.dp).animateContentSize(animationSpec = tween(170)),
-        shape = RoundedCornerShape(15.dp),
+        modifier = modifier.height(50.dp).animateContentSize(animationSpec = tween(170)),
+        shape = RoundedCornerShape(14.dp),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = accent,
@@ -1067,7 +1067,7 @@ private fun DiagnosticsPanel() {
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(label, color = SharePalette.Text, fontSize = 10.sp,
+                            Text(label, color = SharePalette.Text, fontSize = 11.sp,
                                 fontWeight = if (selectedLevel == level) FontWeight.Bold else FontWeight.Medium)
                         }
                     }
@@ -1083,8 +1083,8 @@ private fun DiagnosticsPanel() {
                 .background(SharePalette.Background, RoundedCornerShape(10.dp))
                 .padding(10.dp),
             color = SharePalette.Muted,
-            fontSize = 10.sp,
-            lineHeight = 14.sp
+            fontSize = 11.sp,
+            lineHeight = 15.sp
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             TextButton(onClick = {

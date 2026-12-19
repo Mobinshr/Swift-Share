@@ -48,8 +48,9 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    client.ReceiveTimeout = 120_000;
-                    client.SendTimeout = 120_000;
+                    // Unauthenticated identity and key-exchange reads must not stall the single receive loop.
+                    client.ReceiveTimeout = 10_000;
+                    client.SendTimeout = 10_000;
                     using var networkStream = client.GetStream();
                     var identity = WifiTransport.ReadPeerIdentity(networkStream);
                     var storedSecret = WifiPairingStore.GetSecret(identity.DeviceId);
@@ -106,6 +107,8 @@ public sealed partial class MainWindow
                         continue;
                     }
 
+                    client.ReceiveTimeout = 120_000;
+                    client.SendTimeout = 120_000;
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         WifiStatusText.Text = AppLocalization.T(
@@ -225,6 +228,8 @@ public sealed partial class MainWindow
         }
 
         if (_sendCancellation is not null) return;
+        // Keep only files that have not yet been acknowledged so retry never resends completed items.
+        _pendingWifiFiles = files;
         _sendCancellation = new CancellationTokenSource();
         var token = _sendCancellation.Token;
         CancelTransferButton.Visibility = Visibility.Visible;
@@ -272,6 +277,7 @@ public sealed partial class MainWindow
                     await Task.Run(
                         () => TransferProtocol.SendFileAsync(
                             secureSession.Stream, filePath, progress, token), token);
+                    _pendingWifiFiles = files.Skip(index + 1).ToArray();
                 }
                 finally
                 {

@@ -208,7 +208,23 @@
                                     </Grid>
                                     <TextBlock x:Name="StatusText" Text="در انتظار اتصال دستگاه مقصد…"
                                                Foreground="#E5EEF9" TextWrapping="Wrap" FontWeight="SemiBold" />
-                                    <ProgressBar x:Name="TransferProgress" Minimum="0" Maximum="100" Value="0" Height="7" />
+                                    <StackPanel x:Name="TransferProgressPanel" Visibility="Collapsed" Spacing="6">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="TransferFileNameText" Text="فایل انتخاب‌شده"
+                                                       Foreground="#C8D8E9" FontSize="11"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock x:Name="TransferPercentText" Grid.Column="1" Text="0%"
+                                                       Foreground="#E5EEF9" FontSize="11" FontWeight="SemiBold" />
+                                        </Grid>
+                                        <ProgressBar x:Name="TransferProgress" Minimum="0" Maximum="100"
+                                                     Value="0" Height="9" />
+                                        <TextBlock x:Name="TransferBytesText" Text=""
+                                                   Foreground="#91A7C0" FontSize="10" />
+                                    </StackPanel>
                                     <TextBlock x:Name="WifiStatusText"
                                                Text="هات‌اسپات گوشی را روشن کن و لپ‌تاپ را به آن وصل کن."
                                                Foreground="#8FA5BE" TextWrapping="Wrap" FontSize="12" />

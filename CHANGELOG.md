@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.1.2]
+
+- Show the Android receiver's actual bound hotspot IPv4 address and TCP port in the Wi-Fi status, and display network-interface diagnostics when no usable Wi-Fi/hotspot address is found or listener binding fails.
+- Recognize the additional `p2p` interface-name prefix when selecting Android Wi-Fi interfaces, while keeping the existing conservative interface checks.
+- When Windows accepts an incoming transfer command from an already-paired Android device, save the sender's actual IPv4 address and refresh paired-device discovery so the device list can recover from a stale or empty state.
+- Keep the existing v4.1.1 Wi-Fi recovery behavior, two-way transfer flow, Android 10+ support, and plaintext-transport security limitations unchanged.
+
 ## [4.1.1]
 
 - Debounce Windows Wi-Fi route-change notifications for 2.5 seconds, keep the current session when its exact route returns, and attempt a controlled rebind when the hotspot assigns a new address. A later network event retries recovery if the route was temporarily unavailable.

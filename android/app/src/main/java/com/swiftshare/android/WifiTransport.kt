@@ -155,55 +155,50 @@ internal object WifiTransport {
         context: Context?,
         timeoutMillis: Int = 1_500
     ): Boolean = withContext(Dispatchers.IO) {
+        var socket: Socket? = null
         try {
             if (!isValidDeviceId(peer.deviceId) || peer.pairingSecret?.size != 32 ||
-            peer.port != TCP_PORT || !isUsableIpv4Address(peer.host))
-            return@withContext false
+                peer.port != TCP_PORT || !isUsableIpv4Address(peer.host))
+                return@withContext false
 
-        val localAddress = InetAddress.getByName(bindAddress) as? Inet4Address
-            ?: return@withContext false
-        val peerAddress = InetAddress.getByName(peer.host) as? Inet4Address
-            ?: return@withContext false
-        val network = NetworkInterface.getByInetAddress(localAddress)
-            ?: return@withContext false
-        val platformWifiNames = WifiNetworkAddressSelector.platformWifiInterfaceNames(context)
-        if (!network.isUp || network.isLoopback || network.isVirtual ||
-            !WifiNetworkAddressSelector.isWifiInterface(network.name, platformWifiNames))
-            return@withContext false
+            val localAddress = InetAddress.getByName(bindAddress) as? Inet4Address
+                ?: return@withContext false
+            val peerAddress = InetAddress.getByName(peer.host) as? Inet4Address
+                ?: return@withContext false
+            val network = NetworkInterface.getByInetAddress(localAddress)
+                ?: return@withContext false
+            val platformWifiNames = WifiNetworkAddressSelector.platformWifiInterfaceNames(context)
+            if (!network.isUp || network.isLoopback || network.isVirtual ||
+                !WifiNetworkAddressSelector.isWifiInterface(network.name, platformWifiNames))
+                return@withContext false
 
-        val interfaceAddress = network.interfaceAddresses.singleOrNull {
-            it.address == localAddress
-        } ?: return@withContext false
-        val prefixLength = interfaceAddress.networkPrefixLength.toInt()
-        if (!WifiNetworkAddressSelector.isSameIpv4Subnet(
-                localAddress.address, peerAddress.address, prefixLength))
-            return@withContext false
+            val interfaceAddress = network.interfaceAddresses.singleOrNull {
+                it.address == localAddress
+            } ?: return@withContext false
+            val prefixLength = interfaceAddress.networkPrefixLength.toInt()
+            if (!WifiNetworkAddressSelector.isSameIpv4Subnet(
+                    localAddress.address, peerAddress.address, prefixLength))
+                return@withContext false
 
-        val socket = Socket()
-        try {
-            socket.keepAlive = true
-            socket.tcpNoDelay = true
-            socket.bind(InetSocketAddress(localAddress, 0))
-            socket.connect(InetSocketAddress(peerAddress, peer.port), timeoutMillis)
-            socket.soTimeout = timeoutMillis
-            val session = WifiPlainSession.open(socket)
-            session.use {
-                writePeerIdentity(it.output, localDeviceId, localDeviceName)
-                it.output.write(COMMAND_PING)
-                it.output.flush()
-                readPingResponse(it.input, peer.deviceId)
+            socket = Socket().apply {
+                keepAlive = true
+                tcpNoDelay = true
+                bind(InetSocketAddress(localAddress, 0))
+                connect(InetSocketAddress(peerAddress, peer.port), timeoutMillis)
+                soTimeout = timeoutMillis
+            }
+            WifiPlainSession.open(requireNotNull(socket)).use { session ->
+                writePeerIdentity(session.output, localDeviceId, localDeviceName)
+                session.output.write(COMMAND_PING)
+                session.output.flush()
+                readPingResponse(session.input, peer.deviceId)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             false
-            } finally {
-                try { socket.close() } catch (_: Exception) { }
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            false
+        } finally {
+            try { socket?.close() } catch (_: Exception) { }
         }
     }
 

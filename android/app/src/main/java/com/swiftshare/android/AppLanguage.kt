@@ -111,8 +111,6 @@ internal object AppLanguage {
         "بدون کابل، مودم یا اینترنت؛ گوشی میزبان اتصال است." to "No cable, router, or internet; your phone hosts the connection.",
         "آماده برای ایجاد اتصال" to "Ready to connect",
         "هات‌اسپات" to "Hotspot",
-        "اسکن QR" to "Scan QR",
-        "ارسال فایل" to "Send files",
         "گروه متصل است" to "Group connected",
         "دستگاه‌های مورداعتماد آمادهٔ انتقال هستند" to "Trusted devices are ready to transfer",
         "آنلاین" to "Online",

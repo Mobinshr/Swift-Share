@@ -192,8 +192,8 @@ public sealed partial class MainWindow : Window
         TransferStateLabelText.Text = english ? "Transfer status" : "وضعیت انتقال";
         EncryptedBadgeText.Text = english ? "Unencrypted" : "بدون رمزنگاری";
         SecuritySubtitleText.Text = english
-            ? "Layers protecting your transfers"
-            : "لایه‌های محافظت از انتقال";
+            ? "Current transport protection"
+            : "وضعیت رمزنگاری مسیر انتقال";
         CreateGroupButton.Content = english ? "Create group" : "ایجاد گروه";
         JoinGroupButton.Content = english ? "Join group" : "پیوستن به گروه";
         DevicesTitleText.Text = english ? "Paired devices" : "دستگاه‌های جفت‌شده";
@@ -203,8 +203,8 @@ public sealed partial class MainWindow : Window
         RefreshDevicesButton.Content = english ? "Search again" : "جست‌وجوی دوباره";
         TransferTitleText.Text = english ? "File transfer" : "انتقال فایل";
         TransferSubtitleText.Text = english
-            ? "Direct, encrypted transfers between paired devices."
-            : "ارسال مستقیم و رمزنگاری‌شده بین دستگاه‌های جفت‌شده.";
+            ? "Direct TCP transfers without network encryption."
+            : "ارسال مستقیم TCP بین دستگاه‌های جفت‌شده، بدون رمزنگاری شبکه.";
         SendButton.Content = english ? "Choose files and send" : "انتخاب فایل و ارسال";
         CancelTransferButton.Content = english ? "Cancel transfer" : "لغو ارسال";
         ConversationTitleText.Text = english ? "Share conversation" : "مکالمهٔ اشتراک‌گذاری";
@@ -218,8 +218,8 @@ public sealed partial class MainWindow : Window
         IncomingShareCountText.Text = english ? $"{_incomingShares.Count} files" : $"{_incomingShares.Count} فایل";
         SecurityTitleText.Text = english ? "Connection warning" : "هشدار امنیت اتصال";
         SecurityDetailsText.Text = english
-            ? "The connection uses ephemeral P-256 key exchange, HKDF-SHA-256 key derivation, and AES-256-GCM encryption."
-            : "ارتباط با تبادل کلید موقت P-256، مشتق‌سازی HKDF-SHA-256 و رمزنگاری AES-256-GCM محافظت می‌شود.";
+            ? "Wi-Fi filenames and file contents are sent in plaintext. Other devices on the hotspot may inspect or alter the traffic. Use only a private hotspot and do not send sensitive files."
+            : "نام و محتوای فایل‌ها روی Wi-Fi بدون رمزنگاری ارسال می‌شود. دستگاه‌های دیگر روی هات‌اسپات ممکن است ترافیک را ببینند یا تغییر دهند. فقط از هات‌اسپات خصوصی استفاده کن و فایل حساس نفرست.";
         IntegrityDetailsText.Text = english
             ? "Files are committed on the receiver only after full SHA-256 verification."
             : "فایل فقط پس از بررسی کامل SHA-256 در مقصد ثبت می‌شود.";

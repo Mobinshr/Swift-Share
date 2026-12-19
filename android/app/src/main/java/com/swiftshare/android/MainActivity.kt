@@ -1084,7 +1084,7 @@ class MainActivity : ComponentActivity() {
                 secureSession = session
                 session.output.write(WifiTransport.COMMAND_TRANSFER)
                 session.output.flush()
-                val output = DataOutputStream(BufferedOutputStream(session.output))
+                val output = DataOutputStream(BufferedOutputStream(session.output, WifiSecureSession.IO_BUFFER_SIZE_BYTES))
                 TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
                 val digest = MessageDigest.getInstance("SHA-256")
                 contentResolver.openInputStream(preparedFile.uri).use { input ->
@@ -1112,7 +1112,7 @@ class MainActivity : ComponentActivity() {
                     "فایل موقت هنگام ارسال تغییر کرده است."
                 }
                 output.flush()
-                val acknowledgement = DataInputStream(BufferedInputStream(session.input)).readUnsignedByte()
+                val acknowledgement = DataInputStream(BufferedInputStream(session.input, WifiSecureSession.IO_BUFFER_SIZE_BYTES)).readUnsignedByte()
                 check(acknowledgement == TransferProtocol.ACK_OK) {
                     "دستگاه مقصد صحت فایل را تأیید نکرد."
                 }

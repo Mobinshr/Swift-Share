@@ -119,6 +119,36 @@ internal static class AppDiagnostics
         }
     }
 
+    internal static string BuildReportText(int maximumCharacters = 64 * 1024)
+    {
+        var limit = Math.Clamp(maximumCharacters, 4 * 1024, 128 * 1024);
+        lock (Gate)
+        {
+            var header = new StringBuilder()
+                .AppendLine("Swift Share diagnostic report")
+                .AppendLine($"Application: Swift Share {UpdateManager.CurrentVersion}")
+                .AppendLine($"Created UTC: {DateTimeOffset.UtcNow:O}")
+                .AppendLine($"OS: {Environment.OSVersion}")
+                .AppendLine($"Architecture: {(Environment.Is64BitProcess ? "x64" : "x86")}")
+                .AppendLine("Privacy: transfer contents, filenames, pairing secrets and Wi-Fi passwords are not included.")
+                .AppendLine()
+                .AppendLine("===== RECENT LOG ENTRIES =====")
+                .ToString();
+
+            var lines = GetLogFiles()
+                .Where(File.Exists)
+                .SelectMany(File.ReadLines)
+                .TakeLast(500);
+            var body = string.Join(Environment.NewLine, lines);
+            var report = header + body;
+            if (report.Length <= limit) return report;
+
+            const string marker = "[Earlier log entries omitted to keep the report shareable.]\r\n";
+            var remaining = Math.Max(0, limit - header.Length - marker.Length);
+            return header + marker + body[^Math.Min(body.Length, remaining)..];
+        }
+    }
+
     internal static void Export(string destinationPath)
     {
         if (string.IsNullOrWhiteSpace(destinationPath))
@@ -127,26 +157,7 @@ internal static class AppDiagnostics
         var fullPath = Path.GetFullPath(destinationPath);
         var directory = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
-
-        lock (Gate)
-        {
-            using var writer = new StreamWriter(fullPath, false, new UTF8Encoding(false));
-            writer.WriteLine("Swift Share diagnostic report");
-            writer.WriteLine($"Application: Swift Share {UpdateManager.CurrentVersion}");
-            writer.WriteLine($"Created UTC: {DateTimeOffset.UtcNow:O}");
-            writer.WriteLine($"OS: {Environment.OSVersion}");
-            writer.WriteLine($"Architecture: {(Environment.Is64BitProcess ? "x64" : "x86")}");
-            writer.WriteLine("Privacy: transfer contents, filenames, pairing secrets and Wi-Fi passwords are not included.");
-            writer.WriteLine();
-            writer.WriteLine("===== LOG ENTRIES =====");
-            foreach (var path in GetLogFiles().Where(File.Exists))
-            {
-                writer.WriteLine();
-                writer.WriteLine($"----- {Path.GetFileName(path)} -----");
-                foreach (var line in File.ReadLines(path))
-                    writer.WriteLine(line);
-            }
-        }
+        File.WriteAllText(fullPath, BuildReportText(), new UTF8Encoding(false));
     }
 
     private static IEnumerable<string> GetLogFiles()

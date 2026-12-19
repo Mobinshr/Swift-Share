@@ -265,7 +265,7 @@ internal static class WifiTransport
         {
             address = parsed;
         }
-        else if (IPEndPoint.TryParse(text, out var endpoint))
+        else if (IPEndPoint.TryParse(text, out var endpoint) && endpoint is not null)
         {
             address = endpoint.Address;
         }
@@ -359,31 +359,38 @@ internal static class WifiTransport
 
     private static bool IsOnSameLocalWifiSubnet(IPAddress localAddress, IPAddress peerAddress)
     {
-        var masks = new List<IPAddress>();
-        foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
+        try
         {
-            if (network.OperationalStatus != OperationalStatus.Up ||
-                network.NetworkInterfaceType != NetworkInterfaceType.Wireless80211)
-                continue;
-
-            try
+            var masks = new List<IPAddress>();
+            foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
             {
-                foreach (var entry in network.GetIPProperties().UnicastAddresses)
+                if (network.OperationalStatus != OperationalStatus.Up ||
+                    network.NetworkInterfaceType != NetworkInterfaceType.Wireless80211)
+                    continue;
+
+                try
                 {
-                    if (entry.Address.Equals(localAddress) &&
-                        entry.IPv4Mask is { AddressFamily: AddressFamily.InterNetwork } mask)
-                        masks.Add(mask);
+                    foreach (var entry in network.GetIPProperties().UnicastAddresses)
+                    {
+                        if (entry.Address.Equals(localAddress) &&
+                            entry.IPv4Mask is { AddressFamily: AddressFamily.InterNetwork } mask)
+                            masks.Add(mask);
+                    }
+                }
+                catch (NetworkInformationException)
+                {
+                    // Ignore Wi-Fi adapters that disappear during a route change.
                 }
             }
-            catch (NetworkInformationException)
-            {
-                // Ignore Wi-Fi adapters that disappear during a route change.
-            }
-        }
 
-        var uniqueMasks = masks.Distinct().ToArray();
-        return uniqueMasks.Length == 1 &&
-            WifiNetworkAddressSelector.IsInSameSubnet(localAddress, uniqueMasks[0], peerAddress);
+            var uniqueMasks = masks.Distinct().ToArray();
+            return uniqueMasks.Length == 1 &&
+                WifiNetworkAddressSelector.IsInSameSubnet(localAddress, uniqueMasks[0], peerAddress);
+        }
+        catch (NetworkInformationException)
+        {
+            return false;
+        }
     }
 
     private static bool IsUsableIpv4Address(IPAddress address)

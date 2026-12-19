@@ -14,21 +14,20 @@ The following network protections are not active:
 
 Peer identity, command bytes, filenames, file sizes, file contents, and acknowledgements are sent directly over the TCP connection. A device with access to the hotspot may capture the traffic, read transferred files, impersonate a remembered device ID, or modify the stream.
 
-**Do not use this release to send sensitive files.** Use only a private hotspot that you control, with no untrusted devices connected. Public/shared Wi-Fi is not suitable.
+**Do not use this release to send sensitive files or keep pairing tokens on a shared device.** Use only a private hotspot that you control, with no untrusted devices connected. Public/shared Wi-Fi is not suitable.
 
 ## What remains enabled
 
 - The receiver still asks for approval for each incoming file. This is a user-consent step, not cryptographic peer authentication.
 - SHA-256 is still used to detect accidental file corruption and changes between preparation and sending. Since the digest is sent on the same unencrypted connection, it does not defend against an active attacker who can modify both digest and payload.
-- Android protects locally stored pairing records with an Android Keystore-backed AES-GCM record.
-- Windows protects locally stored pairing records with current-user DPAPI.
+- Pairing records and invitation tokens are stored as plain text in Android app preferences and the Windows user profile. Anyone with local access to those settings/files can read them.
 - The app still restricts discovery and transfer sockets to the selected Wi-Fi interface and subnet. Network-interface binding is not encryption or authentication.
 
-Local pairing-store encryption protects data saved on the device; it does not protect traffic in transit.
+Neither the network stream nor the locally stored pairing records are encrypted in v4.1.0.
 
 ## Compatibility
 
-The plaintext transport in v4.1.0 is not wire-compatible with v4.0.9 and earlier. Both devices must run v4.1.0 or newer.
+The plaintext transport in v4.1.0 is not wire-compatible with v4.0.9 and earlier. Both devices must run v4.1.0 or newer. Previous encrypted pairing records are discarded; scan a fresh QR invitation on both devices.
 
 ## Validation still required
 

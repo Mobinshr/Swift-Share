@@ -51,6 +51,7 @@ internal class WifiSecureSession private constructor(
         private const val VERSION = 1
         private const val MAX_PUBLIC_KEY_BYTES = 512
         private const val MAX_RECORD_BYTES = 64 * 1024
+        internal const val IO_BUFFER_SIZE_BYTES = MAX_RECORD_BYTES
         private const val GCM_TAG_BYTES = 16
         private val random = SecureRandom()
         private val INFO = "SwiftShare-WiFi-v1".toByteArray(StandardCharsets.US_ASCII)

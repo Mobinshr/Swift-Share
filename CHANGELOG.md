@@ -3,7 +3,8 @@
 ## [4.0.6]
 
 - Replace the Windows upgrade-test dependency on a hard-coded v4.0.3 installer with the newest published stable release below the build version, validating the prior release's own GitHub SHA-256 digest.
-- Make Windows installer rollback restore the complete previous installation directory, including WinUI resources and runtime dependencies, instead of restoring only the main executable.
+- Make Windows installer rollback restore a staged and verified backup of the complete previous installation directory, including WinUI resources and runtime dependencies, instead of restoring only the main executable.
+- Align Android sender buffering with the 64 KiB authenticated-record size to reduce unnecessary small encrypted-record writes during large file transfers.
 - Extract Android content-provider preparation and transactional Downloads receiving from MainActivity into a dedicated file-transfer engine.
 - Extract the Android unacknowledged-send queue into a focused, unit-tested component and split Settings and shared text composables out of the large home-screen file.
 - Reduce Android QR bitmap composition overhead by using a single bulk pixel update.

@@ -2,7 +2,7 @@
 
 ## [4.0.5]
 
-- Keep only files that have not yet been acknowledged in Android and Windows send queues, preventing completed files from being retransmitted after a later item fails or is cancelled; pause automatic Windows retries after cancellation or failure until the user resumes.
+- Keep only files that have not yet been acknowledged in Android and Windows send queues, preventing completed files from being retransmitted after a later item fails or is cancelled; let users resume the pending Android queue from the Send action and pause automatic Windows retries until the user resumes.
 - Stream Android content-provider files in two passes instead of staging a full duplicate in app cache; verify the second-pass byte count and SHA-256 before reporting success.
 - Bound unauthenticated incoming identity and secure-handshake socket reads, then restore the normal transfer idle timeout only after peer authentication and user approval.
 - Enforce the transfer protocol's 255-byte UTF-8 filename limit on both platforms without splitting Unicode code points.

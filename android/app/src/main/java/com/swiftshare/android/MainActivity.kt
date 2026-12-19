@@ -1017,8 +1017,9 @@ class MainActivity : ComponentActivity() {
             wifiStatus = "فایل‌ها انتخاب شدند؛ لپ‌تاپ را به هات‌اسپات همین گوشی وصل کن و QR ویندوز را اسکن کن."
             return
         }
+        // Set the guard synchronously before launching so rapid taps cannot start two send jobs.
+        sendInProgress = true
         sendJob = lifecycleScope.launch {
-            sendInProgress = true
             var completed = 0
             try {
                 for ((index, uri) in requestedUris.withIndex()) {

@@ -1,6 +1,4 @@
 using System.IO;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 
 namespace SwiftShare;
@@ -9,9 +7,12 @@ internal sealed record WifiTrustedPeer(
     string DeviceId,
     string Name,
     string Host,
-    string ProtectedSecret);
+    string PairingSecretBase64);
 
-/// <summary>Persists per-user Wi-Fi trust records with Windows DPAPI protection.</summary>
+/// <summary>
+/// Stores paired-device records as plain JSON for the v4.1.0 connectivity diagnostic.
+/// Pairing secrets are not encrypted at rest and are not used to authenticate TCP sessions.
+/// </summary>
 internal static class WifiPairingStore
 {
     internal sealed class StoreDocument
@@ -30,10 +31,23 @@ internal static class WifiPairingStore
         {
             if (!File.Exists(FilePath)) return Array.Empty<WifiTrustedPeer>();
             var document = JsonSerializer.Deserialize<StoreDocument>(File.ReadAllText(FilePath));
-            return document is null ? Array.Empty<WifiTrustedPeer>() : document.Peers;
+            if (document is null) return Array.Empty<WifiTrustedPeer>();
+
+            // v4.0.9 stored DPAPI ciphertext. Require a plain 32-byte value so stale
+            // encrypted records are discarded and the user can pair again with a fresh QR.
+            foreach (var peer in document.Peers)
+            {
+                if (!IsValidDeviceId(peer.DeviceId) || !TryDecodeSecret(peer.PairingSecretBase64, out _))
+                {
+                    try { File.Delete(FilePath); } catch { }
+                    return Array.Empty<WifiTrustedPeer>();
+                }
+            }
+            return document.Peers;
         }
         catch
         {
+            try { File.Delete(FilePath); } catch { }
             return Array.Empty<WifiTrustedPeer>();
         }
     }
@@ -42,36 +56,47 @@ internal static class WifiPairingStore
     {
         var peer = GetPeers().FirstOrDefault(item =>
             string.Equals(item.DeviceId, deviceId, StringComparison.Ordinal));
-        if (peer is null) return null;
-        try
-        {
-            return ProtectedData.Unprotect(
-                Convert.FromBase64String(peer.ProtectedSecret),
-                Encoding.UTF8.GetBytes(deviceId),
-                DataProtectionScope.CurrentUser);
-        }
-        catch (CryptographicException) { return null; }
-        catch (FormatException) { return null; }
+        return peer is not null && TryDecodeSecret(peer.PairingSecretBase64, out var secret)
+            ? secret
+            : null;
     }
 
     internal static void SavePeer(string deviceId, string name, string host, byte[] secret)
     {
         ArgumentNullException.ThrowIfNull(secret);
-        if (deviceId.Length != 32 || secret.Length != 32)
+        if (!IsValidDeviceId(deviceId) || secret.Length != 32)
             throw new ArgumentException("A valid device ID and 256-bit pairing secret are required.");
 
-        var protectedSecret = ProtectedData.Protect(
-            secret, Encoding.UTF8.GetBytes(deviceId), DataProtectionScope.CurrentUser);
         var peers = GetPeers().Where(item => item.DeviceId != deviceId).ToList();
         peers.Add(new WifiTrustedPeer(
             deviceId,
             string.IsNullOrWhiteSpace(name) ? "Swift Share" : name[..Math.Min(name.Length, 80)],
             host,
-            Convert.ToBase64String(protectedSecret)));
+            Convert.ToBase64String(secret)));
 
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         var temporary = FilePath + ".tmp";
         File.WriteAllText(temporary, JsonSerializer.Serialize(new StoreDocument { Peers = peers }));
         File.Move(temporary, FilePath, overwrite: true);
     }
+
+    private static bool TryDecodeSecret(string? encoded, out byte[] secret)
+    {
+        secret = Array.Empty<byte>();
+        try
+        {
+            var decoded = Convert.FromBase64String(encoded ?? "");
+            if (decoded.Length != 32) return false;
+            secret = decoded;
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsValidDeviceId(string? value) =>
+        value is { Length: 32 } && value.All(character =>
+            character is >= '0' and <= '9' or >= 'a' and <= 'f');
 }

@@ -9,7 +9,7 @@ This page describes the project and stays version-independent. Release-specific 
 
 - **Android:** Kotlin, Android 10 (API 29) and newer.
 - **Windows:** C# / WinUI 3 with Windows App SDK, x64. Distributed as one self-contained per-user Setup installer; no separate .NET or Windows App SDK installation and no administrator rights are required.
-- **Transport:** Direct Wi-Fi transfer over a local-only hotspot created by the Android phone.
+- **Transport:** Direct TCP file transfer over the Android phone's local Wi-Fi hotspot. The current transport does not encrypt network traffic.
 - **Integrity:** SHA-256 is checked while receiving; a file is finalized only after its digest matches.
 - **Updates:** Both apps use the latest stable GitHub Release metadata, select the exact versioned platform package, and verify its SHA-256 digest before installation.
 - **Android interface:** Refreshed Material 3 dark interface focused on Wi-Fi group pairing, file transfer, and reorganized settings.
@@ -33,19 +33,22 @@ Within the phone-created hotspot, the apps use UDP discovery on port **43820** a
 
 On Windows, allow Swift Share through Windows Defender Firewall on **Private networks** when prompted. VPN routing or firewall rules can still block the direct connection. If pairing or discovery fails, confirm that Windows is connected to the phone's hotspot (not another Wi-Fi network) and that ports 43820/UDP and 43821/TCP are not blocked. If Windows has multiple Wi-Fi networks connected, disconnect the others and leave only the phone hotspot active so the QR invitation uses the correct route.
 
-### Wi-Fi security
+### Wi-Fi transport status
 
-Wi-Fi transfers establish a fresh encrypted session before any filename or file data is sent. The peers exchange ephemeral P-256 ECDH keys, derive directional AES-256-GCM keys with HKDF-SHA-256, and protect the transfer with authenticated encryption records.
+Starting with **v4.1.0**, the encrypted session layer has been removed from both clients for compatibility diagnosis. Wi-Fi peer identity, commands, filenames, file sizes, payload bytes, and acknowledgements travel over ordinary TCP without network encryption or cryptographic peer authentication.
 
-QR pairing establishes a remembered relationship between the two intended devices. The invitation contains pairing material, so scan it only from the Swift Share device you intend to trust and do not share screenshots of it. After pairing, both apps store the 256-bit pairing secret locally (Android protects its pairing store with Android Keystore; Windows uses current-user DPAPI). Subsequent Wi-Fi sessions authenticate the remembered peer using that secret together with fresh ephemeral P-256 ECDH material.
+This means:
 
-A device must complete QR pairing before file transfer. The receiving device still asks for approval for every incoming file. Every Wi-Fi session requires the encrypted handshake; malformed, unsupported, or legacy plaintext peers are rejected without a plaintext fallback.
+- Anyone with access to the same hotspot or able to monitor its traffic may read filenames and file contents.
+- A device on the hotspot may impersonate a remembered device ID or alter traffic. QR pairing and the approval dialog are not cryptographic network authentication.
+- SHA-256 remains as a file-corruption/source-change check, but because its digest travels in the same untrusted connection, it does not protect against a malicious network attacker.
+- Pairing records and their invitation tokens are also stored as plain text in Android app preferences and the Windows user profile. Anyone with local access to those files/settings may read them.
 
-This is a custom application-level protocol, not TLS, and it has not received an independent security audit. Do not treat it as formally audited or as a guarantee against every attack.
+Pairing records are not encrypted at rest either. Existing v4.0.9 encrypted pairing records are discarded; pair both devices again by scanning a fresh QR code. Use only a private hotspot that you control, transfer non-sensitive files, and do not use this version on public/shared Wi-Fi. The plaintext transport is not wire-compatible with v4.0.9 or earlier; both devices must use v4.1.0 or newer.
 
 ## Transfer integrity and reliability
 
-- The shared version-2 file frame includes the filename, file size, SHA-256 digest, and payload. Wi-Fi carries this frame inside the authenticated AES-256-GCM session.
+- The shared version-2 file frame includes the filename, file size, SHA-256 digest, and payload. Wi-Fi carries this frame directly over the unencrypted TCP stream.
 - Sender and receiver validate the complete payload; the receiver only finalizes the file after the digest matches.
 - Partial files are removed after interruption or integrity failure.
 - Filenames are sanitized; sender-provided paths are never used as destination paths.

@@ -8,17 +8,15 @@ Protocol version 2 defines the file frame used by the Wi-Fi transport. Each conn
 
 The Android app selects one unambiguous local Wi-Fi IPv4 interface before starting its receive/discovery services. TCP and UDP listeners bind to that address rather than to all device interfaces. The discovery sender and outbound pairing/file-transfer TCP sockets also bind to the same local address. Discovery sends UDP requests only to the broadcast address calculated from that interface's subnet mask. Windows applies the same rule: its TCP listener, UDP discovery responder/sender, and outbound pairing/file-transfer sockets are restricted to the selected phone-hotspot Wi-Fi interface and its directed subnet broadcast. Neither platform uses global `255.255.255.255` discovery or scans unrelated adapters. Android monitors the selected address while its receiver is active; a changed or temporarily missing hotspot address closes stale sockets and restarts the listeners when a unique Wi-Fi address returns. If multiple candidate Wi-Fi interfaces cannot be distinguished safely, Android stops discovery instead of guessing. The app does not request a second local-only hotspot automatically; it requests a local-only hotspot only after the user explicitly chooses Create group. The Android local-only hotspot API can be unavailable or rejected by some device or OS configurations. During group creation, the Android app requests the required Wi-Fi permission and, on Android 10–12, may require Location Services to be enabled. If automatic hotspot startup fails, the app opens the system hotspot settings as a manual fallback and resumes group setup when the user returns with the hotspot active.
 
-## Wi-Fi session establishment and remembered pairing
+## Wi-Fi session and pairing (v4.1.0+)
 
-Before a file frame is exchanged, both peers establish a mandatory encrypted session. The peers exchange fresh ephemeral P-256 ECDH public keys and random nonces. HKDF-SHA-256 derives separate directional AES-256-GCM keys and nonce prefixes. Application data is carried as ordered authenticated records (up to 64 KiB of plaintext per record), with monotonically increasing counters authenticated as additional data. There is no plaintext fallback.
+The encrypted session layer has been removed. After TCP connects, the client sends the peer-identity line (`SWIFT-SHARE-PEER/1` for transfer or `SWIFT-SHARE-PEER/2` with `PAIR` for pairing). Both sides then exchange command bytes and, for transfers, the file frame directly on the raw TCP stream.
 
-The QR invitation is used to establish a remembered peer relationship. It contains connection information and a 256-bit pairing secret; it must only be scanned by the intended Swift Share device and should be treated as sensitive. The apps store the pairing secret locally: Android protects the pairing store with Android Keystore-backed AES-GCM encryption, while Windows protects it with current-user DPAPI.
+There is no P-256 ECDH exchange, HKDF derivation, HMAC peer proof, AES-GCM record framing, network confidentiality, or cryptographic authentication of the remote device. The QR invitation still carries pairing information and the apps remember paired device IDs locally, but these application-level checks are not a secure network identity proof. A device with access to the hotspot may spoof a remembered device ID or inspect/modify traffic.
 
-File transfers require a remembered QR-paired peer. The handshake authenticates both sides using the stored pairing secret together with fresh ephemeral ECDH session material. The receiving app still asks the user to approve every incoming file.
+Pairing records and their invitation tokens are also stored as plain text in Android app preferences and the Windows user profile. Existing encrypted pairing records from v4.0.9 are not read by this diagnostic version; both devices must be paired again with a fresh QR invitation.
 
-The peer-identity preface uses `SWIFT-SHARE-PEER/1` for normal transfers. An explicit scan or paste of a fresh QR invitation uses `SWIFT-SHARE-PEER/2` with the `PAIR` marker. In this re-pair path, both devices authenticate with the secret carried by the current invitation, even if a saved pairing record exists; after successful pairing, the saved record is replaced and the one-time invitation secret is rotated. Re-pairing with this identity marker requires both apps to support it.
-
-This is a custom application-level protocol, not TLS, and it has not received an independent security audit.
+The receiving app still asks the user to approve every incoming file. This is a consent step, not cryptographic authentication.
 
 ## Frame layout
 
@@ -50,4 +48,4 @@ After the verified file has been committed to storage, the receiver sends one by
 
 ## Compatibility
 
-Protocol v2 is not wire-compatible with v1. Both devices must run Swift Share v3.0.0 or newer for the secure Wi-Fi session.
+Protocol v2 is not wire-compatible with v1. Both devices must run v4.1.0 or newer for the plaintext Wi-Fi session.

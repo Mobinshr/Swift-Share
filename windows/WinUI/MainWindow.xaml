@@ -202,9 +202,9 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock x:Name="TransferStateLabelText" Text="وضعیت انتقال"
                                                    Foreground="#91A7C0" FontSize="12" FontWeight="SemiBold" />
-                                        <Border Grid.Column="1" Padding="8,4" CornerRadius="8" Background="#173D3B">
+                                        <Border Grid.Column="1" Padding="8,4" CornerRadius="8" Background="#4A2D1A">
                                             <TextBlock x:Name="EncryptedBadgeText" Text="رمزنگاری‌شده"
-                                                       Foreground="#83E3C5" FontSize="10" FontWeight="SemiBold" />
+                                                       Foreground="#FFC27A" FontSize="10" FontWeight="SemiBold" />
                                         </Border>
                                     </Grid>
                                     <TextBlock x:Name="StatusText" Text="در انتظار اتصال دستگاه مقصد…"

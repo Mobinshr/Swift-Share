@@ -34,24 +34,6 @@ public sealed class WifiProtocolVectorTests
         Assert.Equal(vectors["peerIdentityName"], parsedIdentity.Name);
     }
 
-    [Fact]
-    public void PairAuthenticationProofMatchesSharedAndroidWindowsVectorsForBothRoles()
-    {
-        var vectors = LoadVectors();
-        var secret = Convert.FromHexString(vectors["pairingSecretHex"]);
-        var transcript = Encoding.ASCII.GetBytes("SwiftShare-PairAuth-v1|")
-            .Concat(Convert.FromHexString(vectors["clientNonceHex"]))
-            .Concat(Convert.FromHexString(vectors["serverNonceHex"]))
-            .Concat(Convert.FromHexString(vectors["clientPublicKeyHex"]))
-            .Concat(Convert.FromHexString(vectors["serverPublicKeyHex"]))
-            .ToArray();
-
-        var clientProof = SecureWifiSession.CreatePairAuthenticationProof(secret, transcript, "client");
-        var serverProof = SecureWifiSession.CreatePairAuthenticationProof(secret, transcript, "server");
-
-        Assert.Equal(vectors["clientProofHex"], Convert.ToHexString(clientProof).ToLowerInvariant());
-        Assert.Equal(vectors["serverProofHex"], Convert.ToHexString(serverProof).ToLowerInvariant());
-    }
 
     private static Dictionary<string, string> LoadVectors()
     {

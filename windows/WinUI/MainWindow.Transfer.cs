@@ -125,7 +125,7 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    // Unauthenticated identity and key-exchange reads must not stall the single receive loop.
+                    // Peer-identity reads must not stall the single receive loop.
                     client.ReceiveTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
                     client.SendTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
                     using var networkStream = client.GetStream();
@@ -142,13 +142,12 @@ public sealed partial class MainWindow
                         : storedSecret ?? _wifiInvitationSecret?.ToArray()
                             ?? throw new CryptographicException("This device is not paired.");
 
-                    using var secureSession = await Task.Run(
-                        () => SecureWifiSession.Establish(
-                            networkStream, initiator: false, pairingSecret: pairingSecret), token);
+                    using var plainSession = await Task.Run(
+                        () => WifiPlainSession.Open(networkStream), token);
                     client.ReceiveTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
                     client.SendTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
-                    AppDiagnostics.Info("Wi-Fi", "Authenticated incoming session; transfer idle timeout is 120 seconds.");
-                    var command = secureSession.Stream.ReadByte();
+                    AppDiagnostics.Info("Wi-Fi", "Plaintext TCP session ready; transfer idle timeout is 120 seconds.");
+                    var command = plainSession.Stream.ReadByte();
 
                     if (command == WifiTransport.PairCommand)
                     {
@@ -157,8 +156,8 @@ public sealed partial class MainWindow
                             identity.Name,
                             client.Client.RemoteEndPoint?.ToString() ?? "",
                             pairingSecret);
-                        secureSession.Stream.WriteByte(WifiTransport.PairAcceptedCommand);
-                        secureSession.Stream.Flush();
+                        plainSession.Stream.WriteByte(WifiTransport.PairAcceptedCommand);
+                        plainSession.Stream.Flush();
 
                         if (identity.PairingRequest || !isPaired)
                         {
@@ -170,7 +169,7 @@ public sealed partial class MainWindow
                         {
                             GroupConnectionStatus.Text = AppLocalization.T("دستگاه «", "Paired with ") +
                                 identity.Name + AppLocalization.T("»؛ انتقال دوطرفه فعال است.", ". Two-way transfer is ready.");
-                            StatusText.Text = AppLocalization.T("جفت‌سازی امن کامل شد.", "Secure pairing completed.");
+                            StatusText.Text = AppLocalization.T("جفت‌سازی کامل شد (بدون رمزنگاری).", "Pairing completed (unencrypted transport).");
                         });
                         _ = DiscoverPairedWifiPeersAsync();
                         continue;
@@ -189,7 +188,7 @@ public sealed partial class MainWindow
                         continue;
                     }
 
-                    AppDiagnostics.Info("Wi-Fi", "Incoming transfer approved; starting encrypted receive.");
+                    AppDiagnostics.Info("Wi-Fi", "Incoming transfer approved; starting plaintext receive.");
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         TransferProgressPanel.Visibility = Visibility.Visible;
@@ -197,15 +196,15 @@ public sealed partial class MainWindow
                         TransferPercentText.Text = "0%";
                         TransferBytesText.Text = AppLocalization.T("در حال آماده‌سازی…", "Preparing…");
                         WifiStatusText.Text = AppLocalization.T(
-                            "در حال دریافت و بررسی فایل رمزنگاری‌شده…",
-                            "Receiving and verifying the encrypted file…");
+                            "در حال دریافت و بررسی فایل بدون رمزنگاری…",
+                            "Receiving and verifying the file (unencrypted transport)…");
                         SetTransferProgress(0);
                     });
 
                     var path = await Task.Run(
                         () => TransferProtocol.ReceiveFileAsync(
-                            secureSession.Stream, progress, token, _preferences.SaveFolder), token);
-                    AppDiagnostics.Info("Wi-Fi", "Incoming encrypted file transfer completed and verified.");
+                            plainSession.Stream, progress, token, _preferences.SaveFolder), token);
+                    AppDiagnostics.Info("Wi-Fi", "Incoming plaintext file transfer completed and verified.");
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         AddIncomingShare(path, identity.Name);
@@ -364,18 +363,17 @@ public sealed partial class MainWindow
                     client.ReceiveTimeout = 120_000;
                     client.SendTimeout = 120_000;
                     using var networkStream = client.GetStream();
-                    var pairingSecret = WifiPairingStore.GetSecret(target.DeviceId)
-                        ?? throw new CryptographicException(AppLocalization.T("این دستگاه دیگر جفت‌شده نیست.", "This device is no longer paired."));
+                    if (WifiPairingStore.GetSecret(target.DeviceId) is null)
+                        throw new InvalidOperationException(AppLocalization.T("این دستگاه دیگر جفت‌شده نیست.", "This device is no longer paired."));
                     WifiTransport.WritePeerIdentity(
                         networkStream, _preferences.WifiDeviceId, Environment.MachineName);
-                    using var secureSession = await Task.Run(
-                        () => SecureWifiSession.Establish(
-                            networkStream, initiator: true, pairingSecret: pairingSecret), token);
-                    secureSession.Stream.WriteByte(WifiTransport.TransferCommand);
-                    secureSession.Stream.Flush();
+                    using var plainSession = await Task.Run(
+                        () => WifiPlainSession.Open(networkStream), token);
+                    plainSession.Stream.WriteByte(WifiTransport.TransferCommand);
+                    plainSession.Stream.Flush();
                     await Task.Run(
                         () => TransferProtocol.SendFileAsync(
-                            secureSession.Stream, filePath, progress, token), token);
+                            plainSession.Stream, filePath, progress, token), token);
                     _pendingWifiFiles = files.Skip(index + 1).ToArray();
                 }
                 finally

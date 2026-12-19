@@ -1,26 +1,20 @@
 package com.swiftshare.android
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
-import java.nio.charset.StandardCharsets
-import java.security.KeyStore
 import java.util.UUID
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
-/** Persists trusted Wi-Fi peers as AES-GCM protected data under an Android Keystore key. */
+/**
+ * Stores paired-device records as plain JSON for the v4.1.0 connectivity diagnostic.
+ * Pairing secrets are not encrypted at rest and are not used to authenticate TCP sessions.
+ */
 internal object WifiPairingStore {
     private const val PREFS = "swift_share_wifi_pairing"
     private const val LOCAL_DEVICE_ID = "local_device_id"
-    private const val ENCRYPTED_PEERS = "encrypted_peers"
-    private const val KEY_ALIAS = "SwiftShare.WifiPairing.v1"
-    private const val IV_BYTES = 12
+    private const val PLAIN_PEERS = "peers_json"
+    private const val LEGACY_ENCRYPTED_PEERS = "encrypted_peers"
 
     fun localDeviceId(context: Context): String {
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -32,23 +26,22 @@ internal object WifiPairingStore {
     }
 
     fun all(context: Context): List<WifiPeer> {
-        val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(ENCRYPTED_PEERS, null) ?: return emptyList()
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Discard the old encrypted store rather than retaining stale ciphertext or
+        // depending on Android Keystore compatibility during this diagnostic release.
+        preferences.edit().remove(LEGACY_ENCRYPTED_PEERS).apply()
+        val json = preferences.getString(PLAIN_PEERS, null) ?: return emptyList()
         return try {
-            val payload = Base64.decode(encoded, Base64.NO_WRAP)
-            if (payload.size <= IV_BYTES) return emptyList()
-            val iv = payload.copyOfRange(0, IV_BYTES)
-            val encrypted = payload.copyOfRange(IV_BYTES, payload.size)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-            val clear = cipher.doFinal(encrypted)
-            val root = JSONObject(String(clear, StandardCharsets.UTF_8))
+            val root = JSONObject(json)
             val list = root.optJSONArray("peers") ?: JSONArray()
             buildList {
                 for (index in 0 until list.length()) {
                     val item = list.optJSONObject(index) ?: continue
-                    val secret = try { Base64.decode(item.getString("secret"), Base64.NO_WRAP) }
-                    catch (_: Exception) { continue }
+                    val secret = try {
+                        Base64.decode(item.getString("secret"), Base64.NO_WRAP)
+                    } catch (_: Exception) {
+                        continue
+                    }
                     val id = item.optString("deviceId")
                     if (!isValidDeviceId(id) || secret.size != 32) continue
                     add(WifiPeer(
@@ -61,6 +54,7 @@ internal object WifiPairingStore {
                 }
             }
         } catch (_: Exception) {
+            preferences.edit().remove(PLAIN_PEERS).apply()
             emptyList()
         }
     }
@@ -82,33 +76,11 @@ internal object WifiPairingStore {
                 .put("port", item.port)
                 .put("secret", Base64.encodeToString(itemSecret, Base64.NO_WRAP)))
         }
-        val clear = JSONObject().put("peers", array).toString().toByteArray(StandardCharsets.UTF_8)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        // Android Keystore keys created with randomizedEncryptionRequired=true
-        // must generate the GCM IV internally. Supplying our own IV causes
-        // InvalidAlgorithmParameterException on devices such as Huawei EMUI 12.
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val iv = cipher.iv
-            ?: throw IllegalStateException("Android Keystore did not provide a GCM IV.")
-        require(iv.size == IV_BYTES) { "Unexpected AES-GCM IV length." }
-        val encrypted = iv + cipher.doFinal(clear)
+        val json = JSONObject().put("peers", array).toString()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(ENCRYPTED_PEERS, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .putString(PLAIN_PEERS, json)
+            .remove(LEGACY_ENCRYPTED_PEERS)
             .apply()
-    }
-
-    private fun key(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setRandomizedEncryptionRequired(true)
-            .build())
-        return generator.generateKey()
     }
 
     private fun isValidDeviceId(value: String): Boolean =

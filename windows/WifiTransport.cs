@@ -351,7 +351,7 @@ internal static class WifiTransport
         {
             return false;
         }
-        catch (IOException)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             return false;
         }

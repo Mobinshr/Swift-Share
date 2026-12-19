@@ -21,6 +21,8 @@ internal static class WifiTransport
     internal const byte PairCommand = 1;
     internal const byte PairAcceptedCommand = 2;
     internal const byte TransferCommand = 3;
+    internal const byte PingCommand = 4;
+    internal const byte PongCommand = 5;
     private const string Request = "SWIFT-SHARE-DISCOVER/2";
     private const string ResponsePrefix = "SWIFT-SHARE-DEVICE/2";
     private const string InvitationPrefix = "SWIFT-SHARE-CONNECT/2";
@@ -250,6 +252,146 @@ internal static class WifiTransport
             if (!IsDiscoveryRequest(request.Buffer, request.Buffer.Length)) continue;
             await server.SendAsync(response, request.RemoteEndPoint, cancellationToken);
         }
+    }
+
+
+    internal static bool TryParseLastKnownIpv4Address(string? value, out IPAddress? address)
+    {
+        address = null;
+        if (string.IsNullOrWhiteSpace(value)) return false;
+
+        var text = value.Trim();
+        if (IPAddress.TryParse(text, out var parsed))
+        {
+            address = parsed;
+        }
+        else if (IPEndPoint.TryParse(text, out var endpoint))
+        {
+            address = endpoint.Address;
+        }
+
+        return address is not null &&
+            address.AddressFamily == AddressFamily.InterNetwork &&
+            IsUsableIpv4Address(address);
+    }
+
+    internal static void WritePingResponse(Stream stream, string deviceId)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ValidateDeviceId(deviceId);
+        stream.WriteByte(PongCommand);
+        stream.Write(Encoding.ASCII.GetBytes(deviceId));
+        stream.Flush();
+    }
+
+    internal static async Task<bool> ReadPingResponseAsync(
+        Stream stream,
+        string expectedDeviceId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ValidateDeviceId(expectedDeviceId);
+
+        var command = new byte[1];
+        if (await stream.ReadAsync(command.AsMemory(), cancellationToken) != 1 ||
+            command[0] != PongCommand)
+            return false;
+
+        var identity = new byte[32];
+        await stream.ReadExactlyAsync(identity.AsMemory(), cancellationToken);
+        return string.Equals(
+            Encoding.ASCII.GetString(identity),
+            expectedDeviceId,
+            StringComparison.Ordinal);
+    }
+
+    internal static async Task<bool> ProbePairedPeerAsync(
+        IPAddress localAddress,
+        string lastKnownAddress,
+        string localDeviceId,
+        string localDeviceName,
+        string expectedPeerDeviceId,
+        CancellationToken cancellationToken,
+        TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(localAddress);
+        if (localAddress.AddressFamily != AddressFamily.InterNetwork ||
+            !TryParseLastKnownIpv4Address(lastKnownAddress, out var peerAddress) ||
+            peerAddress is null ||
+            !IsOnSameLocalWifiSubnet(localAddress, peerAddress))
+            return false;
+
+        ValidateDeviceId(localDeviceId);
+        ValidateDeviceId(expectedPeerDeviceId);
+
+        using var client = new TcpClient(AddressFamily.InterNetwork)
+        {
+            NoDelay = true
+        };
+        client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        client.Client.Bind(new IPEndPoint(localAddress, 0));
+
+        using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        probeTimeout.CancelAfter(timeout ?? TimeSpan.FromMilliseconds(1500));
+
+        try
+        {
+            await client.ConnectAsync(peerAddress, TcpPort, probeTimeout.Token);
+            using var stream = client.GetStream();
+            WritePeerIdentity(stream, localDeviceId, localDeviceName);
+            stream.WriteByte(PingCommand);
+            stream.Flush();
+            return await ReadPingResponseAsync(stream, expectedPeerDeviceId, probeTimeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsOnSameLocalWifiSubnet(IPAddress localAddress, IPAddress peerAddress)
+    {
+        var masks = new List<IPAddress>();
+        foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (network.OperationalStatus != OperationalStatus.Up ||
+                network.NetworkInterfaceType != NetworkInterfaceType.Wireless80211)
+                continue;
+
+            try
+            {
+                foreach (var entry in network.GetIPProperties().UnicastAddresses)
+                {
+                    if (entry.Address.Equals(localAddress) &&
+                        entry.IPv4Mask is { AddressFamily: AddressFamily.InterNetwork } mask)
+                        masks.Add(mask);
+                }
+            }
+            catch (NetworkInformationException)
+            {
+                // Ignore Wi-Fi adapters that disappear during a route change.
+            }
+        }
+
+        var uniqueMasks = masks.Distinct().ToArray();
+        return uniqueMasks.Length == 1 &&
+            WifiNetworkAddressSelector.IsInSameSubnet(localAddress, uniqueMasks[0], peerAddress);
+    }
+
+    private static bool IsUsableIpv4Address(IPAddress address)
+    {
+        if (address.AddressFamily != AddressFamily.InterNetwork) return false;
+        var bytes = address.GetAddressBytes();
+        return bytes[0] != 0 && bytes[0] != 127 && bytes[0] < 224 &&
+            !(bytes[0] == 169 && bytes[1] == 254);
     }
 
     private static string Encode(string value)

@@ -26,6 +26,7 @@ public sealed partial class MainWindow : Window
 {
     private readonly ObservableCollection<WifiPeer> _wifiDevices = new();
     private readonly ObservableCollection<SharedFileMessage> _incomingShares = new();
+    private readonly List<ChatConversationMessage> _chatMessages = new();
     private readonly AppPreferences _preferences;
     private readonly DispatcherQueueTimer _updateTimer;
     private readonly DispatcherQueueTimer _updateBlinkTimer;
@@ -52,6 +53,7 @@ public sealed partial class MainWindow : Window
     private string? _activeWifiInterfaceId;
     private bool _isStarted;
     private bool _updateAvailable;
+    private bool _chatSending;
     private AppUpdate? _availableUpdate;
 
     private bool AreWifiServicesReady =>
@@ -180,6 +182,14 @@ public sealed partial class MainWindow : Window
         RootGrid.FlowDirection = english ? FlowDirection.LeftToRight : FlowDirection.RightToLeft;
         HeaderTagline.Text = english ? "DIRECT • PRIVATE • FAST" : "مستقیم • خصوصی • سریع";
         ToolTipService.SetToolTip(SettingsButton, english ? "Settings" : "تنظیمات");
+        ToolTipService.SetToolTip(ChatOpenButton, english ? "Open conversation" : "گفت‌وگو");
+        ChatPageTitle.Text = english ? "Conversation" : "گفت‌وگو";
+        ChatInputText.PlaceholderText = english ? "Write a message…" : "پیامت را بنویس…";
+        ChatSendButton.Content = english ? "Send" : "ارسال";
+        ChatStatusText.Text = english
+            ? "Messages are exchanged only between paired devices."
+            : "پیام‌ها فقط بین دستگاه‌های جفت‌شده ردوبدل می‌شوند.";
+        ChatAttachButton.Content = "📎";
         ConnectionTitleText.Text = english ? "Direct connection" : "اتصال مستقیم";
         ConnectionSubtitleText.Text = english
             ? "Connect the phone and PC through the phone's Wi-Fi hotspot."

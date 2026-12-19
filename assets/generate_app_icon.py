@@ -1,45 +1,59 @@
 #!/usr/bin/env python3
-"""Decode the shared Swift Share launcher artwork into platform icon files.
-
-The canonical artwork is stored as base64 text so it can be reviewed and committed
-through the repository's text-only file workflow.
-"""
+"""Generate the shared four-dot Swift Share application icon for Windows."""
 from __future__ import annotations
 
-import base64
-import io
 import sys
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "assets" / "swift-share-wifi-icon.png.b64"
 
 
-def load_icon() -> Image.Image:
-    encoded = SOURCE.read_text(encoding="ascii").strip()
-    raw = base64.b64decode(encoded, validate=True)
-    image = Image.open(io.BytesIO(raw)).convert("RGBA")
-    if image.size != (256, 256):
-        raise SystemExit(f"Expected a 256x256 icon, got {image.size}")
+def create_icon() -> Image.Image:
+    image = Image.new("RGBA", (256, 256), (8, 21, 34, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(
+        (5, 5, 251, 251),
+        radius=62,
+        fill=(8, 21, 34, 255),
+        outline=(49, 81, 109, 255),
+        width=3,
+    )
+
+    centers = ((94, 94), (162, 94), (94, 162), (162, 162))
+    colors = (
+        (136, 216, 255, 255),
+        (116, 229, 194, 255),
+        (116, 229, 194, 255),
+        (136, 216, 255, 255),
+    )
+    radius = 18
+    for (center_x, center_y), color in zip(centers, colors):
+        draw.ellipse(
+            (
+                center_x - radius,
+                center_y - radius,
+                center_x + radius,
+                center_y + radius,
+            ),
+            fill=color,
+        )
     return image
 
 
 def main() -> None:
-    if len(sys.argv) != 2 or sys.argv[1] not in {"windows"}:
+    if len(sys.argv) != 2 or sys.argv[1] != "windows":
         raise SystemExit("Usage: python assets/generate_app_icon.py windows")
 
-    icon = load_icon()
-    if sys.argv[1] == "windows":
-        output = ROOT / "windows" / "Assets" / "SwiftShare.ico"
-        output.parent.mkdir(parents=True, exist_ok=True)
-        icon.save(
-            output,
-            format="ICO",
-            sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
-        )
-        print(f"Generated Windows app icon: {output}")
+    output = ROOT / "windows" / "Assets" / "SwiftShare.ico"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    create_icon().save(
+        output,
+        format="ICO",
+        sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+    )
+    print(f"Generated shared four-dot Windows app icon: {output}")
 
 
 if __name__ == "__main__":

@@ -82,6 +82,7 @@ internal class WifiHotspotService : Service() {
     }
 
     private fun acquireWifiLock() {
+        if (wifiLock?.isHeld == true) return
         try {
             val manager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             val lock = manager.createWifiLock(

@@ -497,10 +497,15 @@ public sealed partial class MainWindow
             }
 
             // Events from VPN, Ethernet, or another adapter must not disturb a
-            // still-healthy binding to the phone hotspot.
-            if (!WifiRouteChangePolicy.ShouldStopServicesOnAddressChange(
+            // still-healthy binding. If a previous recovery attempt left the
+            // requested session temporarily without listeners, a new route event
+            // is also a reason to retry the selected Wi-Fi route.
+            var routeNeedsRecovery = AreWifiServicesReady
+                ? WifiRouteChangePolicy.ShouldStopServicesOnAddressChange(
                     AreWifiServicesReady,
-                    IsBoundWifiRouteAvailable()))
+                    IsBoundWifiRouteAvailable())
+                : _wifiConnectionRequested;
+            if (!routeNeedsRecovery)
             {
                 CancelPendingRouteRecovery();
                 return;

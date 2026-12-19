@@ -83,8 +83,8 @@ public sealed partial class MainWindow
         GroupQrPanel.Visibility = Visibility.Collapsed;
         GroupActionsPanel.Visibility = Visibility.Collapsed;
         GroupConnectionStatus.Text = AppLocalization.T(
-            "در حال اعتبارسنجی دعوت‌نامه و ایجاد اتصال امن…",
-            "Validating invitation and establishing a secure connection…");
+            "در حال اعتبارسنجی دعوت‌نامه و ایجاد اتصال…",
+            "Validating invitation and establishing the connection…");
         try
         {
             if (!await EnsureWifiServicesStartedAsync())
@@ -126,8 +126,7 @@ public sealed partial class MainWindow
         using var networkStream = client.GetStream();
         WifiTransport.WritePeerIdentity(
             networkStream, _preferences.WifiDeviceId, Environment.MachineName, pairingRequest: true);
-        using (var secureSession = await Task.Run(() => SecureWifiSession.Establish(
-            networkStream, initiator: true, pairingSecret: target.PairingSecret)))
+        using (var secureSession = await Task.Run(() => WifiPlainSession.Open(networkStream)))
         {
             secureSession.Stream.WriteByte(WifiTransport.PairCommand);
             secureSession.Stream.Flush();
@@ -144,7 +143,7 @@ public sealed partial class MainWindow
         GroupConnectionStatus.Text = AppLocalization.T("به دستگاه «", "Paired with ") +
             target.Name + AppLocalization.T("» متصل شدی.", ".");
         WifiStatusText.Text = GroupConnectionStatus.Text;
-        AppDiagnostics.Info("Group", "Secure group pairing completed with " + target.DeviceId);
+        AppDiagnostics.Info("Group", "Group pairing completed (plaintext transport) with " + target.DeviceId);
         UpdateDeviceUi();
     }
 

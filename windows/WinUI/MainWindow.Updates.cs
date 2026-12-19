@@ -31,9 +31,9 @@ public sealed partial class MainWindow
             Microsoft.UI.ColorHelper.FromArgb(255, 169, 190, 212));
         UpdateIndicatorDot.Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(
             Microsoft.UI.ColorHelper.FromArgb(255,
-                update is null ? (byte)126 : (byte)85,
-                update is null ? (byte)146 : (byte)220,
-                update is null ? (byte)168 : (byte)167));
+                update is null ? (byte)168 : (byte)116,
+                update is null ? (byte)184 : (byte)229,
+                update is null ? (byte)204 : (byte)194));
         UpdateIndicatorDot.Opacity = busy ? 0 : update is null ? 0.78 : 1;
         if (update is null)
         {

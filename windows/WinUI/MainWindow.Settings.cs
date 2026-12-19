@@ -81,6 +81,34 @@ public sealed partial class MainWindow
         };
         export.Click += async (_, _) => await ExportDiagnosticsAsync();
 
+        var reportFeedback = new TextBlock
+        {
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 131, 227, 197)),
+            FontSize = 12,
+            TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap
+        };
+        var copyReport = new Button
+        {
+            Content = AppLocalization.T("کپی گزارش برای ارسال در چت", "Copy report to paste into chat"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            MinHeight = 40,
+            Padding = new Thickness(15, 8, 15, 8),
+            Background = new SolidColorBrush(ColorHelper.FromArgb(255, 27, 48, 71)),
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 231, 241, 251)),
+            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(255, 54, 83, 111)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12)
+        };
+        copyReport.Click += (_, _) =>
+        {
+            var package = new DataPackage();
+            package.SetText(AppDiagnostics.BuildReportText());
+            Clipboard.SetContent(package);
+            reportFeedback.Text = AppLocalization.T(
+                "گزارش کپی شد؛ آن را در پیام یا چت جای‌گذاری کن.",
+                "Report copied. Paste it into your message or chat.");
+        };
+
         var panel = new StackPanel { Spacing = 13, MinWidth = 420, Margin = new Thickness(4, 2, 4, 4) };
         panel.Children.Add(new TextBlock
         {
@@ -110,6 +138,8 @@ public sealed partial class MainWindow
         panel.Children.Add(level);
         panel.Children.Add(new TextBlock { Text = AppLocalization.T("گزارش‌های اخیر", "Recent diagnostics"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 12 });
         panel.Children.Add(logs);
+        panel.Children.Add(copyReport);
+        panel.Children.Add(reportFeedback);
         panel.Children.Add(export);
 
         var dialog = new ContentDialog

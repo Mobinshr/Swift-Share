@@ -21,27 +21,56 @@ internal object WifiNetworkAddressSelector {
                 (InetAddress.getByName(it) as? Inet4Address)?.address
             }
             if (targetHost != null && target == null) return null
-
-            val platformWifiNames = platformWifiInterfaceNames(context)
-            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-            val candidates = mutableListOf<WifiIpv4AddressCandidate>()
-            while (interfaces.hasMoreElements()) {
-                val network = interfaces.nextElement()
-                if (!network.isUp || network.isLoopback || network.isVirtual ||
-                    !isWifiInterface(network.name, platformWifiNames)) continue
-
-                for (entry in network.interfaceAddresses) {
-                    val address = entry.address as? Inet4Address ?: continue
-                    val bytes = address.address
-                    val prefix = entry.networkPrefixLength.toInt()
-                    if (!isUsableIpv4(bytes) || prefix !in 1..30) continue
-                    candidates += WifiIpv4AddressCandidate(network.name, bytes, prefix, isWifi = true)
-                }
-            }
-            selectAddress(candidates, target)
+            selectAddress(collectCandidates(context), target)
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Checks whether the exact address currently used by our listener still
+     * belongs to a Wi-Fi interface. This is intentionally less strict than
+     * choosing a new address: extra Wi-Fi interfaces must not invalidate a
+     * healthy, already-bound hotspot listener.
+     */
+    internal fun isLocalWifiAddressAvailable(address: String, context: Context? = null): Boolean {
+        return try {
+            val target = (InetAddress.getByName(address) as? Inet4Address)?.address ?: return false
+            containsWifiAddress(collectCandidates(context), target)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    internal fun containsWifiAddress(
+        candidates: Iterable<WifiIpv4AddressCandidate>,
+        address: ByteArray
+    ): Boolean {
+        if (address.size != 4) return false
+        return candidates.any { candidate ->
+            candidate.isWifi && candidate.address.contentEquals(address) &&
+                candidate.prefixLength in 1..30 && isUsableIpv4(candidate.address)
+        }
+    }
+
+    private fun collectCandidates(context: Context?): List<WifiIpv4AddressCandidate> {
+        val platformWifiNames = platformWifiInterfaceNames(context)
+        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
+        val candidates = mutableListOf<WifiIpv4AddressCandidate>()
+        while (interfaces.hasMoreElements()) {
+            val network = interfaces.nextElement()
+            if (!network.isUp || network.isLoopback || network.isVirtual ||
+                !isWifiInterface(network.name, platformWifiNames)) continue
+
+            for (entry in network.interfaceAddresses) {
+                val address = entry.address as? Inet4Address ?: continue
+                val bytes = address.address
+                val prefix = entry.networkPrefixLength.toInt()
+                if (!isUsableIpv4(bytes) || prefix !in 1..30) continue
+                candidates += WifiIpv4AddressCandidate(network.name, bytes, prefix, isWifi = true)
+            }
+        }
+        return candidates
     }
 
     /**

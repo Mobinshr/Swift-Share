@@ -107,29 +107,41 @@ internal object DiagnosticLogger {
         }
     }
 
-    fun exportToCache(): File {
+    fun exportReportText(maxCharacters: Int = 48 * 1024): String {
         val context = appContext ?: throw IllegalStateException("Diagnostics are not initialized")
-        val output = File(context.cacheDir, "Swift-Share-diagnostics.txt")
-        synchronized(gate) {
-            output.bufferedWriter(Charsets.UTF_8).use { writer ->
-                writer.appendLine("Swift Share diagnostic report")
-                writer.appendLine("Application: Swift Share ${BuildConfig.VERSION_NAME}")
-                writer.appendLine("Created UTC: ${Instant.now()}")
-                writer.appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-                writer.appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
-                writer.appendLine("Privacy: transfer contents, filenames, Wi-Fi passwords, pairing secrets and device addresses are not intentionally collected.")
-                writer.appendLine()
-                writer.appendLine("===== LOG ENTRIES =====")
-                orderedLogFiles(context).filter { it.isFile }.forEach { file ->
-                    writer.appendLine()
-                    writer.appendLine("----- ${file.name} -----")
-                    file.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                        lines.forEach { writer.appendLine(it) }
-                    }
-                }
+        val limit = maxCharacters.coerceIn(4 * 1024, 96 * 1024)
+        return synchronized(gate) {
+            val header = buildString {
+                appendLine("Swift Share diagnostic report")
+                appendLine("Application: Swift Share ${BuildConfig.VERSION_NAME}")
+                appendLine("Created UTC: ${Instant.now()}")
+                appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                appendLine("Privacy: transfer contents, filenames, Wi-Fi passwords, pairing secrets and device addresses are not intentionally collected.")
+                appendLine()
+                appendLine("===== RECENT LOG ENTRIES =====")
+            }
+            val recentLines = orderedLogFiles(context)
+                .filter { it.isFile }
+                .flatMap { it.readLines(Charsets.UTF_8) }
+                .takeLast(500)
+            val body = recentLines.joinToString("\n", postfix = if (recentLines.isEmpty()) "" else "\n")
+            val fullReport = header + body
+            if (fullReport.length <= limit) {
+                fullReport
+            } else {
+                val marker = "[Earlier log entries omitted to keep the report shareable.]\n"
+                val remaining = (limit - header.length - marker.length).coerceAtLeast(0)
+                header + marker + body.takeLast(remaining)
             }
         }
-        return output
+    }
+
+    fun exportToCache(): File {
+        val context = appContext ?: throw IllegalStateException("Diagnostics are not initialized")
+        return File(context.cacheDir, "Swift-Share-diagnostics.txt").apply {
+            writeText(exportReportText(), Charsets.UTF_8)
+        }
     }
 
     private fun write(

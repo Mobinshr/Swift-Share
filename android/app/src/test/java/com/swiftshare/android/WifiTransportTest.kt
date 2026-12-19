@@ -156,6 +156,40 @@ class WifiTransportTest {
     }
 
     @Test
+    fun existingHotspotAddressRemainsValidWhenAnotherWifiInterfaceAppears() {
+        val candidates = listOf(
+            WifiIpv4AddressCandidate(
+                "wlan0",
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 1),
+                24,
+                isWifi = true
+            ),
+            WifiIpv4AddressCandidate(
+                "ap0",
+                byteArrayOf(192.toByte(), 168.toByte(), 50, 1),
+                24,
+                isWifi = true
+            )
+        )
+
+        // New-address selection remains conservative, but the exact existing
+        // listener address is still recognized as valid on its own interface.
+        assertNull(WifiNetworkAddressSelector.selectAddress(candidates))
+        assertTrue(
+            WifiNetworkAddressSelector.containsWifiAddress(
+                candidates,
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 1)
+            )
+        )
+        assertFalse(
+            WifiNetworkAddressSelector.containsWifiAddress(
+                candidates,
+                byteArrayOf(192.toByte(), 168.toByte(), 51, 1)
+            )
+        )
+    }
+
+    @Test
     fun discoveryBroadcastIsCalculatedForTheSelectedSubnetOnly() {
         assertArrayEquals(
             byteArrayOf(192.toByte(), 168.toByte(), 49, 255.toByte()),

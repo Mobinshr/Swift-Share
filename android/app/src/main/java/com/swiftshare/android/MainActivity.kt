@@ -151,6 +151,7 @@ import kotlin.coroutines.resume
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 
+private const val PRE_AUTH_SOCKET_TIMEOUT_MS = 30_000
 private const val TRANSFER_IDLE_TIMEOUT_MS = 120_000L
 
 
@@ -1061,7 +1062,7 @@ class MainActivity : ComponentActivity() {
         var secureSession: WifiSecureSession? = null
         try {
             val preparedFile = withContext(Dispatchers.IO) { fileTransferEngine.prepare(uri) }
-            wifiStatus = "در حال اتصال به ${target.host} برای فایل ${queueIndex} از ${queueSize}…"
+            wifiStatus = "در حال ارسال فایل «${preparedFile.name}» به ${target.name}…"
             val connected = Socket()
             socket = connected
             activeWifiSendSocket = connected
@@ -1217,7 +1218,7 @@ class MainActivity : ComponentActivity() {
                 while (isActive) {
                     val client = withContext(Dispatchers.IO) { server.accept() }
                     // Bound pre-authentication reads so an unauthenticated peer cannot hold the accept loop for minutes.
-                    client.soTimeout = 10_000
+                    client.soTimeout = PRE_AUTH_SOCKET_TIMEOUT_MS
                     activeWifiSocket = client
                     var secureSession: WifiSecureSession? = null
                     try {
@@ -1249,6 +1250,10 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         secureSession = session
+                        // Once the peer has authenticated, allow the full transfer idle window
+                        // before reading its command or waiting for the user's approval.
+                        client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
+                        DiagnosticLogger.info("Wi-Fi", "Authenticated incoming session; transfer idle timeout is 120 seconds.")
                         val command = session.input.read()
                         if (command == WifiTransport.COMMAND_PAIR) {
                             if (trustedPeer == null && groupInviteSecret == null) {
@@ -1286,8 +1291,9 @@ class MainActivity : ComponentActivity() {
                         if (trustedPeer == null || command != WifiTransport.COMMAND_TRANSFER) {
                             throw SecurityException("درخواست انتقال از دستگاه عضو گروه معتبر نیست.")
                         }
+                        DiagnosticLogger.info("Wi-Fi", "Incoming transfer request received; awaiting user approval.")
                         incomingDeviceName = identity.name
-                                    val approval = CompletableDeferred<Boolean>()
+                        val approval = CompletableDeferred<Boolean>()
                         incomingApproval = approval
                         val approved = try {
                             withTimeoutOrNull(60_000L) { approval.await() } ?: false
@@ -1296,11 +1302,12 @@ class MainActivity : ComponentActivity() {
                             incomingDeviceName = null
                         }
                         if (!approved) {
+                            DiagnosticLogger.warning("Wi-Fi", "Incoming transfer was declined or the approval prompt expired.")
                             wifiStatus = "درخواست دریافت Wi-Fi رد شد یا منقضی شد."
                             continue
                         }
+                        DiagnosticLogger.info("Wi-Fi", "Incoming transfer approved; starting encrypted receive.")
                         wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
-                        client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
                         val receivedFileName = withContext(Dispatchers.IO) {
                             fileTransferEngine.receive(session.input, session.output)
                         }
@@ -1365,17 +1372,38 @@ class MainActivity : ComponentActivity() {
                 }
                 val boundAddress = activeWifiBindAddress
                 val receiverActive = wifiReceiveJob?.isActive == true
-                if (currentAddress != boundAddress ||
-                    (currentAddress != null && !receiverActive)
+                val boundAddressStillAssigned = !boundAddress.isNullOrBlank() &&
+                    withContext(Dispatchers.IO) {
+                        WifiNetworkAddressSelector.isLocalWifiAddressAvailable(
+                            boundAddress, this@MainActivity
+                        )
+                    }
+
+                // Preserve the exact live hotspot binding if Android temporarily
+                // exposes another Wi-Fi interface after a client joins the hotspot.
+                if (receiverActive && boundAddressStillAssigned) {
+                    if (currentAddress != boundAddress) {
+                        DiagnosticLogger.verbose(
+                            "Wi-Fi",
+                            "Keeping the active hotspot listener while another Wi-Fi interface is visible."
+                        )
+                    }
+                    continue
+                }
+
+                val replacementAddress = boundAddress?.takeIf { boundAddressStillAssigned }
+                    ?: currentAddress
+                if (replacementAddress != boundAddress ||
+                    (replacementAddress != null && !receiverActive)
                 ) {
                     DiagnosticLogger.warning(
                         "Wi-Fi",
-                        "Hotspot interface changed. Previous=" + (boundAddress ?: "none") +
-                            "; Current=" + (currentAddress ?: "unavailable") + "."
+                        "Hotspot receiver route changed or stopped. Previous=" + (boundAddress ?: "none") +
+                            "; Current=" + (replacementAddress ?: "unavailable") + "."
                     )
                     stopWifiSocketServices()
-                    if (!currentAddress.isNullOrBlank()) {
-                        startWifiReceiving(currentAddress)
+                    if (!replacementAddress.isNullOrBlank()) {
+                        startWifiReceiving(replacementAddress)
                     } else {
                         wifiStatus = "هات‌اسپات گوشی در دسترس نیست؛ پس از روشن‌شدن دوباره، اتصال به‌صورت خودکار بازیابی می‌شود."
                     }

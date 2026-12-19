@@ -22,10 +22,34 @@ namespace SwiftShare.WinUI;
 
 public sealed partial class MainWindow
 {
+    private static string FormatTransferBytes(long bytes)
+    {
+        var value = Math.Max(0, bytes);
+        var units = new[] { "B", "KB", "MB", "GB", "TB" };
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        return unit == 0 ? $"{value:0} {units[unit]}" : $"{value:0.0} {units[unit]}";
+    }
+
+    private void SetTransferProgress(double value, long? transferredBytes = null, long? totalBytes = null)
+    {
+        var fraction = Math.Clamp(value, 0d, 1d);
+        TransferProgress.Value = fraction * 100d;
+        TransferPercentText.Text = $"{Math.Round(fraction * 100d):0}%";
+        if (transferredBytes.HasValue && totalBytes.HasValue)
+        {
+            TransferBytesText.Text = $"{FormatTransferBytes(transferredBytes.Value)} / {FormatTransferBytes(totalBytes.Value)}";
+        }
+    }
+
     private async Task ReceiveWifiLoopAsync(TcpListener listener, CancellationToken token)
     {
         var progress = new ProgressUpdateThrottle(new Progress<double>(value =>
-            DispatcherQueue.TryEnqueue(() => TransferProgress.Value = value * 100)));
+            DispatcherQueue.TryEnqueue(() => SetTransferProgress(value))));
 
         while (!token.IsCancellationRequested)
         {
@@ -49,8 +73,8 @@ public sealed partial class MainWindow
                 try
                 {
                     // Unauthenticated identity and key-exchange reads must not stall the single receive loop.
-                    client.ReceiveTimeout = 10_000;
-                    client.SendTimeout = 10_000;
+                    client.ReceiveTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
+                    client.SendTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
                     using var networkStream = client.GetStream();
                     var identity = WifiTransport.ReadPeerIdentity(networkStream);
                     var storedSecret = WifiPairingStore.GetSecret(identity.DeviceId);
@@ -68,6 +92,9 @@ public sealed partial class MainWindow
                     using var secureSession = await Task.Run(
                         () => SecureWifiSession.Establish(
                             networkStream, initiator: false, pairingSecret: pairingSecret), token);
+                    client.ReceiveTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
+                    client.SendTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
+                    AppDiagnostics.Info("Wi-Fi", "Authenticated incoming session; transfer idle timeout is 120 seconds.");
                     var command = secureSession.Stream.ReadByte();
 
                     if (command == WifiTransport.PairCommand)
@@ -99,22 +126,27 @@ public sealed partial class MainWindow
                     if (!isPaired || command != WifiTransport.TransferCommand)
                         throw new CryptographicException(AppLocalization.T("درخواست از دستگاه جفت‌شده معتبر نیست.", "The incoming request is not from a paired device."));
 
+                    AppDiagnostics.Info("Wi-Fi", "Incoming transfer request received; awaiting user approval.");
                     var approved = await ConfirmIncomingTransferAsync(identity.Name);
                     if (!approved)
                     {
+                        AppDiagnostics.Warning("Wi-Fi", "Incoming transfer was declined.");
                         DispatcherQueue.TryEnqueue(() =>
                             WifiStatusText.Text = AppLocalization.T("درخواست دریافت رد شد.", "Incoming transfer declined."));
                         continue;
                     }
 
-                    client.ReceiveTimeout = 120_000;
-                    client.SendTimeout = 120_000;
+                    AppDiagnostics.Info("Wi-Fi", "Incoming transfer approved; starting encrypted receive.");
                     DispatcherQueue.TryEnqueue(() =>
                     {
+                        TransferProgressPanel.Visibility = Visibility.Visible;
+                        TransferFileNameText.Text = AppLocalization.T("در حال دریافت فایل…", "Receiving file…");
+                        TransferPercentText.Text = "0%";
+                        TransferBytesText.Text = AppLocalization.T("در حال آماده‌سازی…", "Preparing…");
                         WifiStatusText.Text = AppLocalization.T(
                             "در حال دریافت و بررسی فایل رمزنگاری‌شده…",
                             "Receiving and verifying the encrypted file…");
-                        TransferProgress.Value = 0;
+                        SetTransferProgress(0);
                     });
 
                     var path = await Task.Run(
@@ -126,7 +158,9 @@ public sealed partial class MainWindow
                         WifiStatusText.Text = AppLocalization.T("فایل دریافت و تأیید شد: ", "File received and verified: ") +
                             Path.GetFileName(path);
                         StatusText.Text = AppLocalization.T("دریافت کامل شد.", "Receive completed.");
-                        TransferProgress.Value = 100;
+                        TransferFileNameText.Text = Path.GetFileName(path);
+                        TransferBytesText.Text = AppLocalization.T("دریافت و بررسی کامل شد", "Received and verified");
+                        SetTransferProgress(1);
                     });
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -236,10 +270,8 @@ public sealed partial class MainWindow
         var token = _sendCancellation.Token;
         CancelTransferButton.Visibility = Visibility.Visible;
         SendButton.IsEnabled = false;
+        TransferProgressPanel.Visibility = Visibility.Visible;
         TransferProgress.Value = 0;
-
-        var progress = new ProgressUpdateThrottle(new Progress<double>(value =>
-            DispatcherQueue.TryEnqueue(() => TransferProgress.Value = value * 100)));
         var transferSucceeded = false;
 
         try
@@ -248,11 +280,22 @@ public sealed partial class MainWindow
             {
                 token.ThrowIfCancellationRequested();
                 var filePath = files[index];
+                var fileSize = new FileInfo(filePath).Length;
                 WifiStatusText.Text = AppLocalization.T(
                     $"در حال ارسال فایل {index + 1} از {files.Length}: {Path.GetFileName(filePath)}",
                     $"Sending file {index + 1} of {files.Length}: {Path.GetFileName(filePath)}");
                 StatusText.Text = AppLocalization.T("در حال اتصال به ", "Connecting to ") + target.Name + "…";
-                TransferProgress.Value = 0;
+                TransferFileNameText.Text = Path.GetFileName(filePath);
+                TransferBytesText.Text = $"0 B / {FormatTransferBytes(fileSize)}";
+                SetTransferProgress(0);
+
+                var progress = new ProgressUpdateThrottle(new Progress<double>(value =>
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        var fraction = Math.Clamp(value, 0d, 1d);
+                        var sentBytes = (long)(fraction * fileSize);
+                        SetTransferProgress(fraction, sentBytes, fileSize);
+                    })));
 
                 using var client = new TcpClient();
                 _activeSendWifiClient = client;
@@ -296,7 +339,7 @@ public sealed partial class MainWindow
                     ? "File sent and verified by the receiver."
                     : $"{files.Length} files sent and verified by the receiver.");
             StatusText.Text = AppLocalization.T("ارسال کامل شد.", "Transfer completed.");
-            TransferProgress.Value = 100;
+            SetTransferProgress(1);
             transferSucceeded = true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)

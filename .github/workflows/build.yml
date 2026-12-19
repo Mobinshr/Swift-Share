@@ -14,7 +14,8 @@ permissions:
 # while creating or reusing an immutable release tag.
 concurrency:
   group: swift-share-${{ github.ref }}
-  cancel-in-progress: false
+  # Cancel obsolete PR checks when a newer commit is pushed, but never cancel a stable main release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   android:
@@ -446,22 +447,47 @@ jobs:
 
   android-release:
     name: Signed Android release APK
-    if: needs.prepare-release.outputs.should_release == 'true'
-    needs: [android, prepare-release]
+    if: github.ref == 'refs/heads/main'
+    needs: [android]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Check whether this version still needs a signed APK
+        id: release-check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          APK_NAME="Swift-Share-v$VERSION.apk"
+          SETUP_NAME="Swift-Share-v$VERSION-win-x64-Setup.exe"
+          EXISTING_ASSETS="$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null || true)"
+          if printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$APK_NAME" \
+             && printf '%s\n' "$EXISTING_ASSETS" | grep -Fqx "$SETUP_NAME"; then
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "Release v$VERSION already has both required assets; skipping the signed APK build."
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "Release v$VERSION is missing an asset; building the signed APK."
+          fi
       - name: Set up Java
+        if: steps.release-check.outputs.should_build == 'true'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
       - name: Set up Gradle
+        if: steps.release-check.outputs.should_build == 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.9"
       - name: Restore permanent signing credentials from shared bundle
+        if: steps.release-check.outputs.should_build == 'true'
         shell: bash
         env:
           MOBIN_APPS_SIGNING_BUNDLE: ${{ secrets.MOBIN_APPS_SIGNING_BUNDLE }}
@@ -529,11 +555,11 @@ jobs:
           print("Shared signing bundle parsed and keystore validated.")
           PY
       - name: Build permanent-signed Android APK
+        if: steps.release-check.outputs.should_build == 'true'
         shell: bash
-        env:
-          APP_VERSION: ${{ needs.prepare-release.outputs.app_version }}
         run: |
           set -euo pipefail
+          APP_VERSION="$(tr -d '[:space:]' < VERSION)"
           [[ "$APP_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           gradle -p android -PappVersion="$APP_VERSION" :app:assembleRelease --no-daemon
           APK="android/app/build/outputs/apk/release/app-release.apk"
@@ -542,6 +568,7 @@ jobs:
           test -n "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$APK"
       - name: Upload signed Android APK
+        if: steps.release-check.outputs.should_build == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: swift-share-android-release

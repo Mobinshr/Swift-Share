@@ -81,7 +81,7 @@ public sealed partial class MainWindow
         };
         export.Click += async (_, _) => await ExportDiagnosticsAsync();
 
-        var panel = new StackPanel { Spacing = 13, MinWidth = 420, Padding = new Thickness(4, 2, 4, 4) };
+        var panel = new StackPanel { Spacing = 13, MinWidth = 420, Margin = new Thickness(4, 2, 4, 4) };
         panel.Children.Add(new TextBlock
         {
             Text = AppLocalization.T("عمومی", "General"),

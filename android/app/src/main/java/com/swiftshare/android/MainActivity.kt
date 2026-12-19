@@ -659,7 +659,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         showQrScanner = false
-        wifiStatus = "در حال جفت‌سازی امن با \"${peer.name}\"…"
+        wifiStatus = "در حال جفت‌سازی با \"${peer.name}\"…"
         lifecycleScope.launch {
             try {
                 // Scanning a fresh QR is an explicit re-pair action. Use its invitation
@@ -689,9 +689,7 @@ class MainActivity : ComponentActivity() {
                         WifiTransport.writePeerIdentity(
                             socket.getOutputStream(), localId, localName, pairingRequest = true
                         )
-                        WifiSecureSession.establish(
-                            socket, initiator = true, pairingSecret = pairingKey
-                        ).use { session ->
+                        WifiPlainSession.open(socket).use { session ->
                             session.output.write(WifiTransport.COMMAND_PAIR)
                             session.output.flush()
                             check(session.input.read() == WifiTransport.COMMAND_PAIR_ACCEPTED) {
@@ -1062,7 +1060,7 @@ class MainActivity : ComponentActivity() {
         progress = 0f
         wifiStatus = "در حال آماده‌سازی فایل ${queueIndex} از ${queueSize}…"
         var socket: Socket? = null
-        var secureSession: WifiSecureSession? = null
+        var secureSession: WifiPlainSession? = null
         try {
             val preparedFile = withContext(Dispatchers.IO) { fileTransferEngine.prepare(uri) }
             wifiStatus = "در حال ارسال فایل «${preparedFile.name}» به ${target.name}…"
@@ -1082,13 +1080,11 @@ class MainActivity : ComponentActivity() {
                     WifiPairingStore.localDeviceId(this@MainActivity),
                     Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                 )
-                val session = WifiSecureSession.establish(
-                    connected, initiator = true, pairingSecret = pairingSecret
-                )
+                val session = WifiPlainSession.open(connected)
                 secureSession = session
                 session.output.write(WifiTransport.COMMAND_TRANSFER)
                 session.output.flush()
-                val output = DataOutputStream(BufferedOutputStream(session.output, WifiSecureSession.IO_BUFFER_SIZE_BYTES))
+                val output = DataOutputStream(BufferedOutputStream(session.output, WifiPlainSession.IO_BUFFER_SIZE_BYTES))
                 TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
                 val digest = MessageDigest.getInstance("SHA-256")
                 contentResolver.openInputStream(preparedFile.uri).use { input ->
@@ -1116,13 +1112,13 @@ class MainActivity : ComponentActivity() {
                     "فایل موقت هنگام ارسال تغییر کرده است."
                 }
                 output.flush()
-                val acknowledgement = DataInputStream(BufferedInputStream(session.input, WifiSecureSession.IO_BUFFER_SIZE_BYTES)).readUnsignedByte()
+                val acknowledgement = DataInputStream(BufferedInputStream(session.input, WifiPlainSession.IO_BUFFER_SIZE_BYTES)).readUnsignedByte()
                 check(acknowledgement == TransferProtocol.ACK_OK) {
                     "دستگاه مقصد صحت فایل را تأیید نکرد."
                 }
             }
             progress = 1f
-            DiagnosticLogger.info("Wi-Fi", "Outgoing encrypted file transfer completed. QueueItem=$queueIndex/$queueSize; Bytes=${preparedFile.size}")
+            DiagnosticLogger.info("Wi-Fi", "Outgoing plaintext file transfer completed. QueueItem=$queueIndex/$queueSize; Bytes=${preparedFile.size}")
             wifiStatus = "فایل ${queueIndex} از ${queueSize} با Wi-Fi ارسال و در مقصد تأیید شد."
             history = "ارسال Wi-Fi به ${target.name}: ${preparedFile.name}"
             return true
@@ -1223,7 +1219,7 @@ class MainActivity : ComponentActivity() {
                     // Bound pre-authentication reads so an unauthenticated peer cannot hold the accept loop for minutes.
                     client.soTimeout = PRE_AUTH_SOCKET_TIMEOUT_MS
                     activeWifiSocket = client
-                    var secureSession: WifiSecureSession? = null
+                    var secureSession: WifiPlainSession? = null
                     try {
                         if (incomingApproval != null) {
                             wifiStatus = "یک درخواست دیگر در حال بررسی است؛ اتصال جدید رد شد."
@@ -1248,15 +1244,13 @@ class MainActivity : ComponentActivity() {
                                 ?: throw SecurityException("این دستگاه هنوز عضو گروه نیست؛ ابتدا کد دعوت فعال را وارد کنید.")
                         }
                         val session = withContext(Dispatchers.IO) {
-                            WifiSecureSession.establish(
-                                client, initiator = false, pairingSecret = pairingSecret
-                            )
+                            WifiPlainSession.open(client)
                         }
                         secureSession = session
                         // Once the peer has authenticated, allow the full transfer idle window
                         // before reading its command or waiting for the user's approval.
                         client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
-                        DiagnosticLogger.info("Wi-Fi", "Authenticated incoming session; transfer idle timeout is 120 seconds.")
+                        DiagnosticLogger.info("Wi-Fi", "Plaintext incoming socket ready; transfer idle timeout is 120 seconds.")
                         val command = session.input.read()
                         if (command == WifiTransport.COMMAND_PAIR) {
                             if (trustedPeer == null && groupInviteSecret == null) {
@@ -1309,7 +1303,7 @@ class MainActivity : ComponentActivity() {
                             wifiStatus = "درخواست دریافت Wi-Fi رد شد یا منقضی شد."
                             continue
                         }
-                        DiagnosticLogger.info("Wi-Fi", "Incoming transfer approved; starting encrypted receive.")
+                        DiagnosticLogger.info("Wi-Fi", "Incoming transfer approved; starting plaintext receive.")
                         wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
                         val receivedFile = withContext(Dispatchers.IO) {
                             fileTransferEngine.receive(session.input, session.output)
@@ -1331,7 +1325,7 @@ class MainActivity : ComponentActivity() {
                             receivedShareItems.removeAt(receivedShareItems.lastIndex)
                         }
                         history = "دریافت فایل: " + receivedFile.fileName
-                        DiagnosticLogger.info("Wi-Fi", "Incoming encrypted file received and verified.")
+                        DiagnosticLogger.info("Wi-Fi", "Incoming file received and verified.")
                         wifiStatus = "فایل در Downloads/Swift Share ذخیره و صحت آن تأیید شد."
                     } catch (cancelled: CancellationException) {
                         throw cancelled

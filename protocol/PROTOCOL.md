@@ -20,6 +20,12 @@ The receiving app still asks the user to approve every incoming file. This is a 
 
 Starting with v4.1.1, the connection command set also includes a paired-device liveness probe. The client sends command byte `0x04` after its peer-identity line. A receiver answers only when that identity belongs to a locally remembered peer, sending command byte `0x05` followed by its 32-byte ASCII device ID. The client compares that value with the expected saved peer ID. This is a plaintext reachability check only; it is not cryptographic authentication and must not be treated as a security boundary. TCP sockets also enable keep-alive and TCP_NODELAY. These options improve socket behavior but do not encrypt or authenticate the connection.
 
+## Text chat messages (v4.2.0+)
+
+A paired device may open a separate TCP connection and send command byte 0x06 after the peer-identity line. The command is followed by a four-byte big-endian UTF-8 payload length and the message bytes. Payloads must contain 1–8192 bytes and valid, non-empty UTF-8 text. The receiver replies with one byte, 0x07, after the complete message has been read and accepted into the in-memory conversation. A sender adds the message to its own conversation only after receiving this acknowledgement. Each message uses one TCP connection; no cloud relay or additional listening port is used.
+
+Text messages and file traffic use the existing plaintext TCP session. The chat frame is not encrypted or cryptographically authenticated. Use only a private hotspot that you control, and do not send sensitive messages or files. Chat history is held locally for the current app session.
+
 ## Frame layout
 
 All integer fields are big-endian. Text is UTF-8.

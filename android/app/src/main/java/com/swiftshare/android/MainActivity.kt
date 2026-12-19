@@ -231,6 +231,10 @@ class MainActivity : ComponentActivity() {
     private var dontShowPermissionsIntro by mutableStateOf(false)
     private var appServicesStarted = false
     private var showSettings by mutableStateOf(false)
+    private var showChat by mutableStateOf(false)
+    private var chatSending by mutableStateOf(false)
+    private var chatStatus by mutableStateOf("آمادهٔ گفت‌وگو")
+    private val chatMessages = mutableStateListOf<ChatMessage>()
     private var status by mutableStateOf("در حال آماده‌سازی اتصال مستقیم")
     private var progress by mutableFloatStateOf(0f)
     private var sendInProgress by mutableStateOf(false)
@@ -333,6 +337,19 @@ class MainActivity : ComponentActivity() {
                             onCheckUpdates = { checkForUpdates(showFeedback = true) },
                             onInstallUpdate = { installDownloadedUpdate() }
                         )
+                    } else if (showChat) {
+                        ChatScreen(
+                            messages = chatMessages,
+                            peerName = wifiPeers.firstOrNull { it.host == selectedWifiHost }?.name
+                                ?: wifiPeers.firstOrNull()?.name,
+                            connected = wifiPeers.isNotEmpty(),
+                            sending = chatSending,
+                            status = chatStatus,
+                            onBack = { showChat = false },
+                            onSendMessage = { sendChatMessage(it) },
+                            onAttachFile = { chooseWifiFile() },
+                            onOpenFile = { message -> message.receivedItem?.let { openReceivedItem(it) } }
+                        )
                     } else {
                         MainScreen(
                             progress = progress,
@@ -359,6 +376,15 @@ class MainActivity : ComponentActivity() {
                             onSend = { chooseWifiFile() },
                             onSelectWifi = { selectWifiPeer(it) },
                             onOpenSettings = { showSettings = true },
+                            onOpenChat = {
+                                chatStatus = if (wifiPeers.isEmpty()) {
+                                    "ابتدا گوشی و رایانه را جفت کن."
+                                } else {
+                                    "گفت‌وگو با " + (wifiPeers.firstOrNull { it.host == selectedWifiHost }?.name
+                                        ?: wifiPeers.first().name)
+                                }
+                                showChat = true
+                            },
                             onCreateGroup = { createWifiGroup() },
                             onJoinGroup = { prepareToJoinGroup() },
                             groupInvitation = groupInvitation,
@@ -481,6 +507,76 @@ class MainActivity : ComponentActivity() {
             return
         }
         filePicker.launch(arrayOf("*/*"))
+    }
+
+    private fun sendChatMessage(rawText: String) {
+        val message = rawText.trim()
+        if (message.isBlank() || chatSending) return
+        val target = wifiPeers.firstOrNull { it.host == selectedWifiHost }
+            ?: wifiPeers.firstOrNull()
+        if (target == null) {
+            chatStatus = "برای ارسال پیام، ابتدا رایانه را جفت کن."
+            return
+        }
+        if (target.pairingSecret?.size != 32) {
+            chatStatus = "اطلاعات جفت‌سازی دستگاه مقابل معتبر نیست؛ دوباره QR را اسکن کن."
+            return
+        }
+
+        chatSending = true
+        chatStatus = "در حال ارسال پیام…"
+        lifecycleScope.launch {
+            var socket: Socket? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(
+                        targetHost = target.host,
+                        context = this@MainActivity
+                    ) ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد.")
+                    val client = Socket()
+                    socket = client
+                    client.keepAlive = true
+                    client.tcpNoDelay = true
+                    client.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
+                    client.connect(InetSocketAddress(target.host, target.port), 12_000)
+                    client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
+                    WifiTransport.writePeerIdentity(
+                        client.getOutputStream(),
+                        WifiPairingStore.localDeviceId(this@MainActivity),
+                        Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                    )
+                    WifiPlainSession.open(client).use { session ->
+                        WifiTransport.writeChatMessage(session.output, message)
+                        check(WifiTransport.readChatMessageAcknowledgement(session.input)) {
+                            "دستگاه مقصد دریافت پیام را تأیید نکرد."
+                        }
+                    }
+                }
+                appendChatMessage(
+                    ChatMessage(
+                        text = message,
+                        senderName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android",
+                        timestamp = chatTimestamp(),
+                        outgoing = true
+                    )
+                )
+                chatStatus = "پیام ارسال و دریافت آن تأیید شد."
+                DiagnosticLogger.info("Chat", "Outgoing text message acknowledged by paired device.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                DiagnosticLogger.error("Chat", "Outgoing text message failed.", error)
+                chatStatus = "ارسال پیام ناموفق بود: " + (error.message ?: "خطای اتصال")
+            } finally {
+                try { socket?.close() } catch (_: Exception) { }
+                chatSending = false
+            }
+        }
+    }
+
+    private fun appendChatMessage(message: ChatMessage) {
+        chatMessages.add(message)
+        while (chatMessages.size > 100) chatMessages.removeAt(0)
     }
 
     private fun createWifiGroup() {
@@ -1171,6 +1267,16 @@ class MainActivity : ComponentActivity() {
                     "دستگاه مقصد صحت فایل را تأیید نکرد."
                 }
             }
+            appendChatMessage(
+                ChatMessage(
+                    fileName = preparedFile.name,
+                    fileKind = chatFileKind(preparedFile.name),
+                    fileSizeBytes = preparedFile.size,
+                    senderName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android",
+                    timestamp = chatTimestamp(),
+                    outgoing = true
+                )
+            )
             progress = 1f
             DiagnosticLogger.info("Wi-Fi", "Outgoing file transfer completed over plaintext TCP. QueueItem=$queueIndex/$queueSize; Bytes=${preparedFile.size}")
             wifiStatus = "فایل ${queueIndex} از ${queueSize} با Wi-Fi ارسال و در مقصد تأیید شد."
@@ -1368,6 +1474,29 @@ class MainActivity : ComponentActivity() {
                             )
                             continue
                         }
+                        if (command == WifiTransport.COMMAND_CHAT_MESSAGE) {
+                            if (trustedPeer == null || identity.pairingRequest) {
+                                throw SecurityException("ارسال پیام فقط برای دستگاه جفت‌شده مجاز است.")
+                            }
+                            val message = withContext(Dispatchers.IO) {
+                                WifiTransport.readChatMessage(session.input)
+                            }
+                            withContext(Dispatchers.IO) {
+                                WifiTransport.writeChatMessageAcknowledgement(session.output)
+                            }
+                            appendChatMessage(
+                                ChatMessage(
+                                    text = message,
+                                    senderName = identity.name,
+                                    timestamp = chatTimestamp(),
+                                    outgoing = false
+                                )
+                            )
+                            chatStatus = "پیام جدید از " + identity.name
+                            history = "پیام جدید از " + identity.name
+                            DiagnosticLogger.info("Chat", "Incoming text message received from a paired device.")
+                            continue
+                        }
                         if (command == WifiTransport.COMMAND_PAIR) {
                             if (trustedPeer == null && groupInviteSecret == null) {
                                 throw SecurityException("کد دعوت گروه منقضی شده است.")
@@ -1424,17 +1553,25 @@ class MainActivity : ComponentActivity() {
                         val receivedFile = withContext(Dispatchers.IO) {
                             fileTransferEngine.receive(session.input, session.output)
                         }
-                        receivedShareItems.add(
-                            0,
-                            ReceivedShareItem(
-                                name = receivedFile.fileName,
-                                mimeType = receivedFile.mimeType,
-                                sizeBytes = receivedFile.fileSize,
-                                uri = receivedFile.uri,
+                        val receivedAt = chatTimestamp()
+                        val receivedItem = ReceivedShareItem(
+                            name = receivedFile.fileName,
+                            mimeType = receivedFile.mimeType,
+                            sizeBytes = receivedFile.fileSize,
+                            uri = receivedFile.uri,
+                            senderName = identity.name,
+                            receivedAt = receivedAt
+                        )
+                        receivedShareItems.add(0, receivedItem)
+                        appendChatMessage(
+                            ChatMessage(
+                                fileName = receivedFile.fileName,
+                                fileKind = chatFileKind(receivedFile.fileName),
+                                fileSizeBytes = receivedFile.fileSize,
                                 senderName = identity.name,
-                                receivedAt = java.text.SimpleDateFormat(
-                                    "HH:mm", java.util.Locale.getDefault()
-                                ).format(java.util.Date())
+                                timestamp = receivedAt,
+                                outgoing = false,
+                                receivedItem = receivedItem
                             )
                         )
                         while (receivedShareItems.size > 40) {

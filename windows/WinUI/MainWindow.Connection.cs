@@ -196,10 +196,25 @@ public sealed partial class MainWindow
             AppDiagnostics.Verbose("Wi-Fi", "Starting paired-device discovery.");
             var bindAddress = GetPreferredLocalIpv4Address();
             var cancellationToken = _wifiCancellation?.Token ?? CancellationToken.None;
-            var found = await WifiTransport.DiscoverAsync(
-                bindAddress,
-                TimeSpan.FromSeconds(3),
-                cancellationToken);
+            IReadOnlyList<WifiPeer> found;
+            try
+            {
+                found = await WifiTransport.DiscoverAsync(
+                    bindAddress,
+                    TimeSpan.FromSeconds(3),
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception error)
+            {
+                // A failed UDP socket must not prevent the independent TCP
+                // last-known-peer fallback from running.
+                AppDiagnostics.Warning("Wi-Fi", "UDP discovery failed; trying paired-device TCP fallback: " + error.Message);
+                found = Array.Empty<WifiPeer>();
+            }
 
             // Refresh the saved peer address whenever subnet-directed UDP discovery works.
             // If UDP discovery is blocked or loses a response, probe the last known

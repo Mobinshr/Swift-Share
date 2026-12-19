@@ -5,6 +5,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -35,6 +39,9 @@ internal object WifiTransport {
     const val COMMAND_TRANSFER = 3
     const val COMMAND_PING = 4
     const val COMMAND_PONG = 5
+    const val COMMAND_CHAT_MESSAGE = 6
+    const val ACK_CHAT_MESSAGE = 7
+    const val MAX_CHAT_MESSAGE_BYTES = 8192
     private const val REQUEST = "SWIFT-SHARE-DISCOVER/2"
     private const val RESPONSE_PREFIX = "SWIFT-SHARE-DEVICE/2"
     private const val INVITATION_PREFIX = "SWIFT-SHARE-CONNECT/2"
@@ -120,6 +127,50 @@ internal object WifiTransport {
         return WifiPeerIdentity(fields[1], name, pairingRequest)
     }
 
+
+    fun writeChatMessage(output: OutputStream, message: String) {
+        val payload = message.trim().toByteArray(StandardCharsets.UTF_8)
+        require(payload.isNotEmpty() && payload.size <= MAX_CHAT_MESSAGE_BYTES) {
+            "پیام خالی یا بیش از حد بزرگ است."
+        }
+        require(!message.contains('\u0000')) { "پیام شامل نویسهٔ نامعتبر است." }
+        val data = DataOutputStream(output)
+        data.writeByte(COMMAND_CHAT_MESSAGE)
+        data.writeInt(payload.size)
+        data.write(payload)
+        data.flush()
+    }
+
+    fun readChatMessage(input: InputStream): String {
+        val data = DataInputStream(input)
+        val length = data.readInt()
+        if (length !in 1..MAX_CHAT_MESSAGE_BYTES) {
+            throw SecurityException("اندازهٔ پیام گفت‌وگو معتبر نیست.")
+        }
+        val payload = ByteArray(length)
+        data.readFully(payload)
+        val message = try {
+            StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(payload))
+                .toString()
+        } catch (_: java.nio.charset.CharacterCodingException) {
+            throw SecurityException("متن پیام UTF-8 معتبر نیست.")
+        }
+        if (message.isBlank() || message.contains('\u0000')) {
+            throw SecurityException("متن پیام خالی یا نامعتبر است.")
+        }
+        return message
+    }
+
+    fun writeChatMessageAcknowledgement(output: OutputStream) {
+        output.write(ACK_CHAT_MESSAGE)
+        output.flush()
+    }
+
+    fun readChatMessageAcknowledgement(input: InputStream): Boolean =
+        input.read() == ACK_CHAT_MESSAGE
 
     fun writePingResponse(output: OutputStream, deviceId: String) {
         require(isValidDeviceId(deviceId))

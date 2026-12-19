@@ -1,5 +1,14 @@
 # Changelog
 
+## [4.0.6]
+
+- Replace the Windows upgrade-test dependency on a hard-coded v4.0.3 installer with the newest published stable release below the build version, validating the prior release's own GitHub SHA-256 digest.
+- Make Windows installer rollback restore the complete previous installation directory, including WinUI resources and runtime dependencies, instead of restoring only the main executable.
+- Extract Android content-provider preparation and transactional Downloads receiving from MainActivity into a dedicated file-transfer engine.
+- Extract the Android unacknowledged-send queue into a focused, unit-tested component and split Settings and shared text composables out of the large home-screen file.
+- Reduce Android QR bitmap composition overhead by using a single bulk pixel update.
+- Add regression coverage for ordered queue acknowledgements and full Windows installation rollback.
+
 ## [4.0.5]
 
 - Keep only files that have not yet been acknowledged in Android and Windows send queues, preventing completed files from being retransmitted after a later item fails or is cancelled; guard Android against duplicate rapid starts, let users resume pending files from Send, and pause automatic Windows retries until the user resumes.

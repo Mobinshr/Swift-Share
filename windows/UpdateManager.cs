@@ -765,7 +765,6 @@ internal static class UpdateManager
             $installer = '{{EscapePowerShell(downloadedInstaller)}}'
             $target = '{{EscapePowerShell(targetExecutable)}}'
             $fallback = '{{EscapePowerShell(fallbackExecutable)}}'
-            $backup = $target + '.previous-update'
             $log = '{{EscapePowerShell(logPath)}}'
 
             function Write-UpdateLog([string]$message) {
@@ -805,10 +804,15 @@ internal static class UpdateManager
                 }
 
                 $targetDirectory = Split-Path -Parent $target
-                New-Item -ItemType Directory -Path $targetDirectory -Force | Out-Null
-                $hadPreviousInstall = Test-Path -LiteralPath $target -PathType Leaf
+                $backupDirectory = $targetDirectory + '.previous-update'
+                New-Item -ItemType Directory -Path (Split-Path -Parent $targetDirectory) -Force | Out-Null
+                if (Test-Path -LiteralPath $backupDirectory) {
+                    Remove-Item -LiteralPath $backupDirectory -Recurse -Force
+                }
+                $hadPreviousInstall = Test-Path -LiteralPath $targetDirectory -PathType Container
                 if ($hadPreviousInstall) {
-                    Copy-Item -LiteralPath $target -Destination $backup -Force
+                    Copy-Item -LiteralPath $targetDirectory -Destination $backupDirectory -Recurse -Force
+                    Write-UpdateLog 'A full installation-directory backup was created.'
                 }
 
                 Write-UpdateLog 'Launching the per-user setup installer.'
@@ -829,8 +833,8 @@ internal static class UpdateManager
                 if ($newProcess.HasExited) {
                     throw "The installed application exited during startup (exit code $($newProcess.ExitCode))."
                 }
-                if (Test-Path -LiteralPath $backup) {
-                    Remove-Item -LiteralPath $backup -Force
+                if (Test-Path -LiteralPath $backupDirectory) {
+                    Remove-Item -LiteralPath $backupDirectory -Recurse -Force
                 }
                 if (Test-Path -LiteralPath $installer) {
                     Remove-Item -LiteralPath $installer -Force
@@ -841,10 +845,16 @@ internal static class UpdateManager
                 $failure = $_.Exception.Message
                 Write-UpdateLog "Installer update failed: $failure"
                 try {
-                    if ($hadPreviousInstall -and (Test-Path -LiteralPath $backup)) {
-                        Copy-Item -LiteralPath $backup -Destination $target -Force
-                        Remove-Item -LiteralPath $backup -Force
-                        Write-UpdateLog 'Previous installed executable restored.'
+                    if ($hadPreviousInstall -and (Test-Path -LiteralPath $backupDirectory -PathType Container)) {
+                        if (Test-Path -LiteralPath $targetDirectory) {
+                            Remove-Item -LiteralPath $targetDirectory -Recurse -Force
+                        }
+                        New-Item -ItemType Directory -Path $targetDirectory -Force | Out-Null
+                        Get-ChildItem -LiteralPath $backupDirectory -Force | ForEach-Object {
+                            Copy-Item -LiteralPath $_.FullName -Destination $targetDirectory -Recurse -Force
+                        }
+                        Remove-Item -LiteralPath $backupDirectory -Recurse -Force
+                        Write-UpdateLog 'Previous complete installation directory restored.'
                     }
                     if (Test-Path -LiteralPath $fallback -PathType Leaf) {
                         Start-Process -FilePath $fallback | Out-Null

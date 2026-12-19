@@ -151,7 +151,6 @@ import kotlin.coroutines.resume
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 
-private const val MINIMUM_FREE_SPACE = 16L * 1024L * 1024L
 private const val TRANSFER_IDLE_TIMEOUT_MS = 120_000L
 
 
@@ -166,8 +165,6 @@ internal object SharePalette {
     val Text = Color(0xFFF3F7FC)
     val Muted = Color(0xFFA8B8CC)
 }
-
-private data class PreparedTransferFile(val uri: Uri, val name: String, val size: Long, val sha256: ByteArray)
 
 
 private const val UPDATE_PREFS = "swift_share_update"
@@ -221,7 +218,10 @@ class MainActivity : ComponentActivity() {
     private var groupInviteSecret: ByteArray? = null
     private var wifiReceiving by mutableStateOf(false)
     private var showQrScanner by mutableStateOf(false)
-    private var pendingWifiUris: List<Uri> = emptyList()
+    private val pendingWifiUris = PendingTransferQueue<Uri>()
+    private val fileTransferEngine by lazy(LazyThreadSafetyMode.NONE) {
+        WifiFileTransferEngine(applicationContext) { value -> progress = value }
+    }
     private var language by mutableStateOf("fa")
     private var showPermissionsIntro by mutableStateOf(false)
     private var dontShowPermissionsIntro by mutableStateOf(false)
@@ -471,7 +471,7 @@ class MainActivity : ComponentActivity() {
         // Resume the unacknowledged tail first; do not make the user reselect
         // files that were already queued when a previous transfer failed.
         if (pendingWifiUris.isNotEmpty()) {
-            if (!sendInProgress) sendWifiFiles(pendingWifiUris)
+            if (!sendInProgress) sendWifiFiles(pendingWifiUris.snapshot())
             return
         }
         filePicker.launch(arrayOf("*/*"))
@@ -702,7 +702,7 @@ class MainActivity : ComponentActivity() {
                 selectedWifiHost = pairedPeer.host
                 wifiStatus = "اتصال با \"${pairedPeer.name}\" جفت شد؛ از این به بعد هر دو دستگاه می‌توانند فایل بفرستند."
                 if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
-                    val queued = pendingWifiUris
+                    val queued = pendingWifiUris.snapshot()
                     sendWifiFiles(queued)
                 }
             } catch (error: Exception) {
@@ -719,7 +719,7 @@ class MainActivity : ComponentActivity() {
     private fun selectWifiPeer(host: String) {
         selectedWifiHost = host
         if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
-            val queued = pendingWifiUris
+            val queued = pendingWifiUris.snapshot()
             sendWifiFiles(queued)
         }
     }
@@ -1011,7 +1011,7 @@ class MainActivity : ComponentActivity() {
     private fun sendWifiFiles(uris: List<Uri>) {
         if (sendInProgress || uris.isEmpty()) return
         val requestedUris = uris.toList()
-        pendingWifiUris = requestedUris
+        pendingWifiUris.replace(requestedUris)
         DiagnosticLogger.info("Wi-Fi", "Outgoing transfer queue started. FileCount=${requestedUris.size}")
         val target = wifiPeers.firstOrNull { it.host == selectedWifiHost } ?: run {
             wifiStatus = "فایل‌ها انتخاب شدند؛ لپ‌تاپ را به هات‌اسپات همین گوشی وصل کن و QR ویندوز را اسکن کن."
@@ -1029,7 +1029,7 @@ class MainActivity : ComponentActivity() {
                         break
                     }
                     // Retain only files not yet acknowledged by the receiver.
-                    pendingWifiUris = pendingWifiUris.drop(1)
+                    check(pendingWifiUris.acknowledge(uri)) { "صف انتقال تغییر کرده است؛ ارسال دوباره را بررسی کن." }
                     completed++
                 }
                 if (completed > 1) {
@@ -1060,7 +1060,7 @@ class MainActivity : ComponentActivity() {
         var socket: Socket? = null
         var secureSession: WifiSecureSession? = null
         try {
-            val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
+            val preparedFile = withContext(Dispatchers.IO) { fileTransferEngine.prepare(uri) }
             wifiStatus = "در حال اتصال به ${target.host} برای فایل ${queueIndex} از ${queueSize}…"
             val connected = Socket()
             socket = connected
@@ -1301,11 +1301,12 @@ class MainActivity : ComponentActivity() {
                         }
                         wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
                         client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
-                        withContext(Dispatchers.IO) {
-                            receiveOneFile(session.input, session.output)
+                        val receivedFileName = withContext(Dispatchers.IO) {
+                            fileTransferEngine.receive(session.input, session.output)
                         }
+                        history = "دریافت فایل: " + receivedFileName
                         DiagnosticLogger.info("Wi-Fi", "Incoming encrypted file received and verified.")
-                        wifiStatus = "فایل از طریق Wi-Fi دریافت و صحت آن تأیید شد."
+                        wifiStatus = "فایل در Downloads/Swift Share ذخیره و صحت آن تأیید شد."
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
@@ -1413,111 +1414,6 @@ class MainActivity : ComponentActivity() {
         wifiHotspotPassword = ""
         wifiHotspotStatus = "نقطه اتصال گوشی متوقف شد."
         wifiStatus = "دریافت Wi-Fi متوقف شد."
-    }
-
-    @SuppressLint("MissingPermission")
-
-    private suspend fun prepareTransferFile(uri: Uri): PreparedTransferFile {
-        val coroutineContext = currentCoroutineContext()
-        var name = "shared-file"
-        contentResolver.query(
-            uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME),
-            null, null, null
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: name
-            }
-        }
-
-        coroutineContext.ensureActive()
-        val digest = MessageDigest.getInstance("SHA-256")
-        var total = 0L
-        contentResolver.openInputStream(uri).use { input ->
-            requireNotNull(input) { "فایل قابل خواندن نیست." }
-            val buffer = ByteArray(128 * 1024)
-            while (true) {
-                coroutineContext.ensureActive()
-                val count = input.read(buffer)
-                if (count < 0) break
-                total += count
-                require(total <= TransferProtocol.MAX_FILE_SIZE) { "اندازه فایل پشتیبانی نمی‌شود." }
-                digest.update(buffer, 0, count)
-            }
-        }
-        coroutineContext.ensureActive()
-        return PreparedTransferFile(
-            uri,
-            TransferProtocol.sanitizeFileName(name),
-            total,
-            digest.digest()
-        )
-    }
-
-    @SuppressLint("MissingPermission")
-
-    private suspend fun receiveOneFile(inputStream: InputStream, outputStream: OutputStream) {
-        val input = DataInputStream(BufferedInputStream(inputStream))
-        val header = TransferProtocol.readHeader(input)
-        val availableBytes = StatFs(Environment.getExternalStorageDirectory().absolutePath).availableBytes
-        require(availableBytes >= header.fileSize + MINIMUM_FREE_SPACE) {
-            "فضای خالی کافی برای دریافت فایل وجود ندارد."
-        }
-
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, header.fileName)
-            put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Swift Share")
-            put(MediaStore.Downloads.IS_PENDING, 1)
-        }
-        val destination = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: throw IllegalStateException("ساخت فایل مقصد ناموفق بود.")
-        try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            contentResolver.openOutputStream(destination).use { output ->
-                requireNotNull(output) { "مسیر ذخیره‌سازی در دسترس نیست." }
-                val buffer = ByteArray(64 * 1024)
-                var received = 0L
-                val progressLimiter = ProgressUpdateLimiter()
-                while (received < header.fileSize) {
-                    val wanted = minOf(buffer.size.toLong(), header.fileSize - received).toInt()
-                    val count = input.read(buffer, 0, wanted)
-                    if (count < 0) throw IllegalStateException("ارتباط پیش از پایان فایل قطع شد.")
-                    output.write(buffer, 0, count)
-                    digest.update(buffer, 0, count)
-                    received += count
-                    val value = (received.toDouble() / header.fileSize).toFloat().coerceIn(0f, 1f)
-                    if (progressLimiter.shouldUpdate(
-                            SystemClock.elapsedRealtime(),
-                            force = received == header.fileSize
-                        )
-                    ) {
-                        withContext(Dispatchers.Main) { progress = value }
-                    }
-                }
-                output.flush()
-            }
-
-            check(MessageDigest.isEqual(header.sha256, digest.digest())) {
-                "هش فایل با مقدار اعلام‌شده مطابقت ندارد؛ فایل حذف شد."
-            }
-            val completed = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
-            check(contentResolver.update(destination, completed, null, null) == 1) {
-                "نهایی‌سازی فایل دریافتی ناموفق بود."
-            }
-            val acknowledgement = DataOutputStream(BufferedOutputStream(outputStream))
-            acknowledgement.writeByte(TransferProtocol.ACK_OK)
-            acknowledgement.flush()
-            withContext(Dispatchers.Main) {
-                progress = 1f
-                history = "دریافت فایل: " + header.fileName
-                status = "فایل در Downloads/Swift Share ذخیره و صحت آن تأیید شد."
-            }
-        } catch (error: Exception) {
-            contentResolver.delete(destination, null, null)
-            throw error
-        }
     }
 
     private fun answerIncoming(accept: Boolean) {

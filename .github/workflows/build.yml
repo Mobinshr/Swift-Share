@@ -31,7 +31,6 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Set up Gradle
-        if: steps.release-check.outputs.should_build == 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.9"
@@ -482,6 +481,7 @@ jobs:
           distribution: temurin
           java-version: "17"
       - name: Set up Gradle
+        if: steps.release-check.outputs.should_build == 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.9"

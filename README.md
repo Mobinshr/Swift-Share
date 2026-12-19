@@ -42,9 +42,9 @@ This means:
 - Anyone with access to the same hotspot or able to monitor its traffic may read filenames and file contents.
 - A device on the hotspot may impersonate a remembered device ID or alter traffic. QR pairing and the approval dialog are not cryptographic network authentication.
 - SHA-256 remains as a file-corruption/source-change check, but because its digest travels in the same untrusted connection, it does not protect against a malicious network attacker.
-- Android still protects its locally saved pairing records with Android Keystore, and Windows still uses current-user DPAPI. This protects local stored data only; it does not encrypt Wi-Fi traffic.
+- Pairing records and their invitation tokens are also stored as plain text in Android app preferences and the Windows user profile. Anyone with local access to those files/settings may read them.
 
-Use only a private hotspot that you control, transfer non-sensitive files, and do not use this version on public/shared Wi-Fi. The plaintext transport is not wire-compatible with v4.0.9 or earlier; both devices must use v4.1.0 or newer.
+Pairing records are not encrypted at rest either. Existing v4.0.9 encrypted pairing records are discarded; pair both devices again by scanning a fresh QR code. Use only a private hotspot that you control, transfer non-sensitive files, and do not use this version on public/shared Wi-Fi. The plaintext transport is not wire-compatible with v4.0.9 or earlier; both devices must use v4.1.0 or newer.
 
 ## Transfer integrity and reliability
 

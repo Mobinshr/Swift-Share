@@ -468,6 +468,12 @@ class MainActivity : ComponentActivity() {
 
 
     private fun chooseWifiFile() {
+        // Resume the unacknowledged tail first; do not make the user reselect
+        // files that were already queued when a previous transfer failed.
+        if (pendingWifiUris.isNotEmpty()) {
+            if (!sendInProgress) sendWifiFiles(pendingWifiUris)
+            return
+        }
         filePicker.launch(arrayOf("*/*"))
     }
 

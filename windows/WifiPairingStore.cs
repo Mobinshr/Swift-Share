@@ -96,7 +96,7 @@ internal static class WifiPairingStore
         }
     }
 
-    private static bool IsValidDeviceId(string value) =>
-        value.Length == 32 && value.All(character =>
+    private static bool IsValidDeviceId(string? value) =>
+        value is { Length: 32 } && value.All(character =>
             character is >= '0' and <= '9' or >= 'a' and <= 'f');
 }

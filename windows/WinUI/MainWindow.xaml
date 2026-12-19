@@ -264,5 +264,65 @@
                 <TextBlock x:Name="VersionText" Grid.Column="1" Text=" " Foreground="#849BB4" FontSize="12" />
             </Grid>
         </Border>
+
+        <Grid x:Name="UpdateProgressOverlay" Grid.RowSpan="3"
+              Background="#B9080F1D" Visibility="Collapsed">
+            <Border Width="480" MaxWidth="480" Margin="20" Padding="26"
+                    CornerRadius="24" Background="#12243A"
+                    BorderBrush="#31516D" BorderThickness="1"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="18">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="48" Height="48" CornerRadius="15"
+                                Background="#173D3B" BorderBrush="#2D6960" BorderThickness="1">
+                            <FontIcon Glyph="&#xE896;" FontSize="25" Foreground="#83E3C5"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                            <TextBlock x:Name="UpdateProgressTitleText" Text="به‌روزرسانی Swift Share"
+                                       FontSize="18" FontWeight="Bold" Foreground="#F3F7FC" />
+                            <TextBlock x:Name="UpdateProgressVersionText" Text="نسخه جدید"
+                                       FontSize="12" Foreground="#9DB3C9" />
+                        </StackPanel>
+                        <Border Grid.Column="2" Padding="9,6" CornerRadius="10"
+                                Background="#1B3D3B" VerticalAlignment="Center">
+                            <TextBlock x:Name="UpdateProgressPercentText" Text="۰٪"
+                                       FontSize="15" FontWeight="Bold" Foreground="#83E3C5" />
+                        </Border>
+                    </Grid>
+
+                    <StackPanel Spacing="8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="UpdateProgressStatusText" Text="در حال دریافت فایل نصب…"
+                                       Foreground="#E5EEF9" FontWeight="SemiBold" />
+                            <TextBlock x:Name="UpdateProgressStageText" Grid.Column="1"
+                                       Text="دانلود امن" Foreground="#88D8FF" FontSize="11"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                        <ProgressBar x:Name="UpdateDownloadProgressBar" Minimum="0" Maximum="100"
+                                     Value="0" Height="9" Foreground="#74E5C2"
+                                     Background="#243B54" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="UpdateProgressHintText"
+                               Text="پس از دانلود، صحت فایل بررسی می‌شود."
+                               Foreground="#91A8C0" FontSize="12" TextWrapping="Wrap" />
+
+                    <Button x:Name="UpdateProgressCancelButton" Content="لغو دانلود"
+                            Click="CancelUpdateDownload_Click" HorizontalAlignment="Stretch"
+                            Padding="14,10" Background="#1B3045" Foreground="#DDE9F5"
+                            BorderBrush="#38536D" BorderThickness="1" CornerRadius="12" />
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

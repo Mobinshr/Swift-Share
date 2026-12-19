@@ -3,6 +3,7 @@ package com.swiftshare.android
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -30,6 +31,19 @@ class TransferProtocolTest {
         TransferProtocol.writeHeader(DataOutputStream(bytes), "../folder/report.txt", 0L, digest)
         val decoded = TransferProtocol.readHeader(DataInputStream(ByteArrayInputStream(bytes.toByteArray())))
         assertEquals("report.txt", decoded.fileName)
+    }
+
+    @Test
+    fun longUnicodeFilenameIsLimitedByUtf8BytesWithoutSplittingCharacters() {
+        val longName = "م".repeat(140) + ".pdf"
+        val safeName = TransferProtocol.sanitizeFileName(longName)
+        assertTrue(safeName.toByteArray(Charsets.UTF_8).size <= 255)
+        assertEquals(safeName, String(safeName.toByteArray(Charsets.UTF_8), Charsets.UTF_8))
+
+        val bytes = ByteArrayOutputStream()
+        TransferProtocol.writeHeader(DataOutputStream(bytes), longName, 0L, ByteArray(32))
+        val decoded = TransferProtocol.readHeader(DataInputStream(ByteArrayInputStream(bytes.toByteArray())))
+        assertEquals(safeName, decoded.fileName)
     }
 
     @Test

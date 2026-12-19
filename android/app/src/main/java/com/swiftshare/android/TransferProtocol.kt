@@ -76,7 +76,22 @@ internal object TransferProtocol {
             .filter { it.code >= 32 && it !in "<>:\"/\\|?*" }
             .trim()
             .trim('.')
-            .take(180)
-        return cleaned.ifBlank { "received-file" }
+        if (cleaned.isBlank()) return "received-file"
+
+        // The wire protocol limits UTF-8 bytes, not UTF-16 characters.
+        // Iterate complete Unicode code points so truncation never splits a surrogate pair.
+        val safe = StringBuilder()
+        var bytes = 0
+        var offset = 0
+        while (offset < cleaned.length) {
+            val codePoint = cleaned.codePointAt(offset)
+            val character = String(Character.toChars(codePoint))
+            val encodedLength = character.toByteArray(Charsets.UTF_8).size
+            if (bytes + encodedLength > MAX_NAME_BYTES) break
+            safe.append(character)
+            bytes += encodedLength
+            offset += Character.charCount(codePoint)
+        }
+        return safe.toString().ifBlank { "received-file" }
     }
 }

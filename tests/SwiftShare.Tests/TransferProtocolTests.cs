@@ -16,6 +16,23 @@ public sealed class TransferProtocolTests
     }
 
     [Fact]
+    public void LongUnicodeFilenameIsLimitedByUtf8BytesWithoutSplittingRunes()
+    {
+        var longName = string.Concat(Enumerable.Repeat("م😀", 100)) + ".pdf";
+        var safeName = TransferProtocol.SanitizeFileName(longName);
+        var encoded = System.Text.Encoding.UTF8.GetBytes(safeName);
+
+        Assert.InRange(encoded.Length, 1, 255);
+        Assert.Equal(safeName, System.Text.Encoding.UTF8.GetString(encoded));
+
+        using var frame = new MemoryStream();
+        TransferProtocol.WriteHeader(frame, longName, 0, new byte[32]);
+        frame.Position = 0;
+        var header = TransferProtocol.ReadHeader(frame);
+        Assert.Equal(safeName, header.FileName);
+    }
+
+    [Fact]
     public void DownloadProgressDoesNotReachOneBeforeIntegrityVerification()
     {
         Assert.Equal(0.5, UpdateManager.GetDownloadProgress(50, 100));

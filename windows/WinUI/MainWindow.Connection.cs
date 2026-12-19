@@ -83,8 +83,8 @@ public sealed partial class MainWindow
         GroupQrPanel.Visibility = Visibility.Collapsed;
         GroupActionsPanel.Visibility = Visibility.Collapsed;
         GroupConnectionStatus.Text = AppLocalization.T(
-            "در حال اعتبارسنجی دعوت‌نامه و ایجاد اتصال…",
-            "Validating invitation and establishing the connection…");
+            "در حال بررسی دعوت‌نامه و ایجاد اتصال…",
+            "Validating invitation and connecting…");
         try
         {
             if (!await EnsureWifiServicesStartedAsync())
@@ -109,7 +109,7 @@ public sealed partial class MainWindow
         if (!WifiTransport.TryParseConnectionInvitation(payload, out var target) ||
             target is null || target.PairingSecret is null)
             throw new InvalidDataException(AppLocalization.T(
-                "کد دعوت معتبر نیست یا کلید امن آن ناقص است.",
+                "کد دعوت معتبر نیست یا اطلاعات جفت‌سازی آن ناقص است.",
                 "The invitation is invalid or its security key is incomplete."));
 
         if (_preferences.WifiDeviceId.Length != 32)
@@ -126,11 +126,11 @@ public sealed partial class MainWindow
         using var networkStream = client.GetStream();
         WifiTransport.WritePeerIdentity(
             networkStream, _preferences.WifiDeviceId, Environment.MachineName, pairingRequest: true);
-        using (var secureSession = await Task.Run(() => WifiPlainSession.Open(networkStream)))
+        using (var plainSession = await Task.Run(() => WifiPlainSession.Open(networkStream)))
         {
-            secureSession.Stream.WriteByte(WifiTransport.PairCommand);
-            secureSession.Stream.Flush();
-            if (secureSession.Stream.ReadByte() != WifiTransport.PairAcceptedCommand)
+            plainSession.Stream.WriteByte(WifiTransport.PairCommand);
+            plainSession.Stream.Flush();
+            if (plainSession.Stream.ReadByte() != WifiTransport.PairAcceptedCommand)
                 throw new CryptographicException(AppLocalization.T("دستگاه میزبان جفت‌سازی را تأیید نکرد.", "The host did not accept pairing."));
         }
 

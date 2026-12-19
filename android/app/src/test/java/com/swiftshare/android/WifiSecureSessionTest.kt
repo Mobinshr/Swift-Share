@@ -2,6 +2,7 @@ package com.swiftshare.android
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Test
+import java.io.DataInputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Executors
@@ -30,14 +31,14 @@ class WifiPlainSessionTest {
             clientSession.output.write(message)
             clientSession.output.flush()
             val received = ByteArray(message.size)
-            serverSession.input.readFully(received)
+            DataInputStream(serverSession.input).readFully(received)
             assertArrayEquals(message, received)
 
             val reply = "plain Windows to Android reply".toByteArray()
             serverSession.output.write(reply)
             serverSession.output.flush()
             val returned = ByteArray(reply.size)
-            clientSession.input.readFully(returned)
+            DataInputStream(clientSession.input).readFully(returned)
             assertArrayEquals(reply, returned)
 
             clientSession.close()
@@ -67,7 +68,7 @@ class WifiPlainSessionTest {
                 client.soTimeout = 5_000
                 val session = WifiPlainSession.open(client)
                 val received = ByteArray(4)
-                session.input.readFully(received)
+                DataInputStream(session.input).readFully(received)
                 assertArrayEquals(byteArrayOf(83, 87, 70, 84), received)
             }
             serverFuture.get(5, TimeUnit.SECONDS)

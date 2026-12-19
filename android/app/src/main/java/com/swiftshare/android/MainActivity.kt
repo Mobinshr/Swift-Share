@@ -982,7 +982,19 @@ class MainActivity : ComponentActivity() {
 
                 // Discovery is sent only through the selected hotspot interface;
                 // unrelated Wi-Fi, Ethernet and cellular routes are not scanned.
-                val discovered = WifiTransport.discover(bindAddress, context = this@MainActivity)
+                val discovered = try {
+                    WifiTransport.discover(bindAddress, context = this@MainActivity)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // A broken UDP socket must not disable the independent TCP
+                    // last-known-peer fallback.
+                    DiagnosticLogger.warning(
+                        "Wi-Fi",
+                        "UDP discovery failed; trying paired-device TCP fallback: ${error.message}"
+                    )
+                    emptyList()
+                }
                 val storedPeers = withContext(Dispatchers.IO) {
                     WifiPairingStore.all(this@MainActivity)
                 }

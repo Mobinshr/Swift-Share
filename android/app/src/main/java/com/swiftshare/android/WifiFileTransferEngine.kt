@@ -83,7 +83,7 @@ internal class WifiFileTransferEngine(
 
     @SuppressLint("MissingPermission")
     suspend fun receive(inputStream: InputStream, outputStream: OutputStream): ReceivedTransferFile {
-        val input = DataInputStream(BufferedInputStream(inputStream, WifiSecureSession.IO_BUFFER_SIZE_BYTES))
+        val input = DataInputStream(BufferedInputStream(inputStream, WifiPlainSession.IO_BUFFER_SIZE_BYTES))
         val header = TransferProtocol.readHeader(input)
         val extension = header.fileName.substringAfterLast('.', "").lowercase()
         val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)

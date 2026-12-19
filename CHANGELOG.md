@@ -7,6 +7,7 @@
 - Standardize button sizing, corner radii, and shared dark navy, cyan, and mint accents across both clients.
 - Improve small-text readability for Android connection steps and diagnostics, and Windows dashboard labels; group and refine the Windows settings dialog.
 - Replace decorative Windows text symbols with Segoe Fluent icon glyphs while preserving the native Windows title bar controls.
+- Replace the old Wi-Fi launcher artwork with the same four-dot mark on Android and Windows; verify both platform icon assets in CI.
 
 
 ## [4.0.3]

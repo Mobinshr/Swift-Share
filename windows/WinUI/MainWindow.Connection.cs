@@ -219,8 +219,8 @@ public sealed partial class MainWindow
                 GroupConnectionStatus.Text = trusted.Length + AppLocalization.T(
                     " دستگاه جفت‌شده آماده انتقال است.",
                     " paired device(s) ready for transfer.");
-                if (_pendingWifiFiles.Length > 0 && _sendCancellation is null)
-                    _ = SendWifiAsync();
+                if (_pendingWifiFiles.Length > 0 && _sendCancellation is null && !_sendQueuePausedByUser)
+                    _ = SendWifiAsync(userInitiated: false);
             }
             else if (updateStatus)
             {

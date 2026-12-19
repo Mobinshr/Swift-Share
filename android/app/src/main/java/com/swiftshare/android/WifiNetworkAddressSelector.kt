@@ -169,7 +169,8 @@ internal object WifiNetworkAddressSelector {
         val normalized = name.lowercase()
         return normalized.startsWith("wlan") || normalized.startsWith("swlan") ||
             normalized.startsWith("ap") || normalized.startsWith("softap") ||
-            normalized.startsWith("tether") || normalized.startsWith("wifi")
+            normalized.startsWith("tether") || normalized.startsWith("wifi") ||
+            normalized.startsWith("p2p")
     }
 
     private fun isUsableIpv4(bytes: ByteArray): Boolean {

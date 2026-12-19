@@ -186,6 +186,23 @@ public sealed partial class MainWindow
                     if (!isPaired || command != WifiTransport.TransferCommand)
                         throw new CryptographicException(AppLocalization.T("درخواست از دستگاه جفت‌شده معتبر نیست.", "The incoming request is not from a paired device."));
 
+                    {
+                        var peerAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+                        if (peerAddress is not null && WifiTransport.IsUsableIpv4Address(peerAddress))
+                        {
+                            var existingSecret = WifiPairingStore.GetSecret(identity.DeviceId);
+                            if (existingSecret is not null)
+                            {
+                                WifiPairingStore.SavePeer(
+                                    identity.DeviceId,
+                                    identity.Name,
+                                    peerAddress.ToString(),
+                                    existingSecret);
+                            }
+                            _ = DiscoverPairedWifiPeersAsync();
+                        }
+                    }
+
                     AppDiagnostics.Info("Wi-Fi", "Incoming transfer request received; awaiting user approval.");
                     var approved = await ConfirmIncomingTransferAsync(identity.Name);
                     if (!approved)

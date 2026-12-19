@@ -639,7 +639,10 @@ class MainActivity : ComponentActivity() {
                 }
                 delay(500L)
             }
-            wifiStatus = "هات‌اسپات گوشی را روشن کن و دوباره «پیوستن به گروه» را بزن."
+            val ifaces = withContext(Dispatchers.IO) {
+                WifiNetworkAddressSelector.describeInterfaces(this@MainActivity)
+            }
+            wifiStatus = "آدرس وای‌فای/هات‌اسپات پیدا نشد:\n$ifaces"
             DiagnosticLogger.warning("Group", "QR join stopped because no usable hotspot interface became ready.")
         }
     }
@@ -1220,11 +1223,12 @@ class MainActivity : ComponentActivity() {
             // Wi-Fi transport continues; some vendors do not expose multicast lock support.
         }
         wifiReceiving = true
-        wifiStatus = "Wi-Fi آماده است؛ دریافت خودکار فعال است و پس از جفت‌سازی هر دو طرف می‌توانند ارسال کنند."
+        wifiStatus = "آماده دریافت روی $bindAddress:${WifiTransport.TCP_PORT}"
         wifiReceiveJob = lifecycleScope.launch {
             var tcp: ServerSocket? = null
             var udp: DatagramSocket? = null
             var discoveryJob: Job? = null
+            var listenerBinding = true
             try {
                 tcp = withContext(Dispatchers.IO) {
                     ServerSocket().apply {
@@ -1238,10 +1242,11 @@ class MainActivity : ComponentActivity() {
                         bind(InetSocketAddress(java.net.InetAddress.getByName(bindAddress), WifiTransport.DISCOVERY_PORT))
                     }
                 }
+                listenerBinding = false
                 wifiServerSocket = tcp
                 wifiDiscoverySocket = udp
                 startWifiHotspotServiceIfNeeded()
-                wifiStatus = "Wi-Fi آماده است؛ دریافت خودکار فعال است."
+                wifiStatus = "آماده دریافت روی $bindAddress:${WifiTransport.TCP_PORT}"
                 val initialDiscoverySocket = requireNotNull(udp)
                 discoveryJob = launch(Dispatchers.IO) {
                     var activeDiscoverySocket: DatagramSocket? = initialDiscoverySocket
@@ -1456,7 +1461,12 @@ class MainActivity : ComponentActivity() {
             } catch (error: Exception) {
                 if (wifiReceiving) {
                     DiagnosticLogger.error("Wi-Fi", "Wi-Fi receiver loop failed.", error)
-                    wifiStatus = "شروع یا ادامه دریافت Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
+                    if (listenerBinding && (error is java.net.BindException || error is java.io.IOException)) {
+                        val ifaces = WifiNetworkAddressSelector.describeInterfaces(this@MainActivity)
+                        wifiStatus = "خطای بایند دریافت روی $bindAddress:${WifiTransport.TCP_PORT}: ${error.message ?: error.javaClass.simpleName}\n$ifaces"
+                    } else {
+                        wifiStatus = "شروع یا ادامه دریافت Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
+                    }
                 }
             } finally {
                 discoveryJob?.cancel()

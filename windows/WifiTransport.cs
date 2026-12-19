@@ -389,7 +389,7 @@ internal static class WifiTransport
         }
     }
 
-    private static bool IsUsableIpv4Address(IPAddress address)
+    internal static bool IsUsableIpv4Address(IPAddress address)
     {
         if (address.AddressFamily != AddressFamily.InterNetwork) return false;
         var bytes = address.GetAddressBytes();

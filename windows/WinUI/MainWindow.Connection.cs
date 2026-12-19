@@ -110,7 +110,7 @@ public sealed partial class MainWindow
             target is null || target.PairingSecret is null)
             throw new InvalidDataException(AppLocalization.T(
                 "کد دعوت معتبر نیست یا اطلاعات جفت‌سازی آن ناقص است.",
-                "The invitation is invalid or its security key is incomplete."));
+                "The invitation is invalid or its pairing information is incomplete."));
 
         if (_preferences.WifiDeviceId.Length != 32)
             _preferences.WifiDeviceId = Guid.NewGuid().ToString("N");

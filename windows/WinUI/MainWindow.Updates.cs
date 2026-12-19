@@ -26,10 +26,15 @@ public sealed partial class MainWindow
     {
         var english = AppLocalization.CurrentLanguage == "en";
         var update = _availableUpdate;
-        UpdateIndicatorGlyph.Text = busy ? "…" : update is null ? "↻" : "";
+        UpdateIndicatorGlyph.Text = busy ? "…" : "";
         UpdateIndicatorGlyph.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(
             Microsoft.UI.ColorHelper.FromArgb(255, 169, 190, 212));
-        UpdateIndicatorDot.Opacity = update is null ? 0 : 1;
+        UpdateIndicatorDot.Fill = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+            Microsoft.UI.ColorHelper.FromArgb(255,
+                update is null ? (byte)126 : (byte)85,
+                update is null ? (byte)146 : (byte)220,
+                update is null ? (byte)168 : (byte)167));
+        UpdateIndicatorDot.Opacity = busy ? 0 : update is null ? 0.78 : 1;
         if (update is null)
         {
             UpdateIndicatorHalo.Opacity = 0;

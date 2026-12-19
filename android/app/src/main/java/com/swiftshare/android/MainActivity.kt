@@ -681,6 +681,8 @@ class MainActivity : ComponentActivity() {
                             "; HotspotReservationActive=" + (wifiHotspotReservation != null) + "."
                     )
                     Socket().use { socket ->
+                        socket.keepAlive = true
+                        socket.tcpNoDelay = true
                         socket.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
                         DiagnosticLogger.info(
                             "Group",

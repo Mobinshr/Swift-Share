@@ -30,6 +30,7 @@ public sealed partial class MainWindow : Window
     private bool _updateBlinkPhase;
 
     private string[] _pendingWifiFiles = Array.Empty<string>();
+    private bool _sendQueuePausedByUser;
     private TcpListener? _wifiListener;
     private UdpClient? _wifiDiscoveryServer;
     private TcpClient? _activeWifiClient;

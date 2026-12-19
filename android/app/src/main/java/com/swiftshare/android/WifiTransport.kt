@@ -156,7 +156,7 @@ internal object WifiTransport {
         timeoutMillis: Int = 1_500
     ): Boolean = withContext(Dispatchers.IO) {
         if (!isValidDeviceId(peer.deviceId) || peer.pairingSecret?.size != 32 ||
-            !isUsableIpv4Address(peer.host))
+            peer.port != TCP_PORT || !isUsableIpv4Address(peer.host))
             return@withContext false
 
         val localAddress = InetAddress.getByName(bindAddress) as? Inet4Address
@@ -166,7 +166,8 @@ internal object WifiTransport {
         val network = NetworkInterface.getByInetAddress(localAddress)
             ?: return@withContext false
         val platformWifiNames = WifiNetworkAddressSelector.platformWifiInterfaceNames(context)
-        if (!network.isUp || !WifiNetworkAddressSelector.isWifiInterface(network.name, platformWifiNames))
+        if (!network.isUp || network.isLoopback || network.isVirtual ||
+            !WifiNetworkAddressSelector.isWifiInterface(network.name, platformWifiNames))
             return@withContext false
 
         val interfaceAddress = network.interfaceAddresses.singleOrNull {
@@ -216,7 +217,8 @@ internal object WifiTransport {
             if (part.isEmpty() || (part.length > 1 && part.startsWith('0'))) return false
             part.toIntOrNull()?.takeIf { it in 0..255 } ?: return false
         }
-        return numbers[0] != 0 && numbers[0] != 127 && numbers[0] < 224
+        return numbers[0] != 0 && numbers[0] != 127 && numbers[0] < 224 &&
+            !(numbers[0] == 169 && numbers[1] == 254)
     }
 
     fun parseResponse(bytes: ByteArray, length: Int, host: String): WifiPeer? {

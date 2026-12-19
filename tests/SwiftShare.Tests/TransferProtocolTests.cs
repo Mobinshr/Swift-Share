@@ -12,6 +12,7 @@ public sealed class TransferProtocolTests
     {
         Assert.Equal(15, UpdateManager.DownloadTotalTimeoutMinutes);
         Assert.Equal(3, UpdateManager.DownloadIdleTimeoutMinutes);
+        Assert.Equal(30, TransferProtocol.PreAuthenticationTimeoutSeconds);
         Assert.Equal(120, TransferProtocol.TransferIdleTimeoutSeconds);
     }
 

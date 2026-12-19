@@ -125,7 +125,7 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    // Unauthenticated identity and key-exchange reads must not stall the single receive loop.
+                    // Peer-identity reads must not stall the single receive loop.
                     client.ReceiveTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
                     client.SendTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
                     using var networkStream = client.GetStream();
@@ -146,7 +146,7 @@ public sealed partial class MainWindow
                         () => WifiPlainSession.Open(networkStream), token);
                     client.ReceiveTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
                     client.SendTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
-                    AppDiagnostics.Info("Wi-Fi", "Plaintext incoming socket ready; transfer idle timeout is 120 seconds.");
+                    AppDiagnostics.Info("Wi-Fi", "Plaintext TCP session ready; transfer idle timeout is 120 seconds.");
                     var command = plainSession.Stream.ReadByte();
 
                     if (command == WifiTransport.PairCommand)

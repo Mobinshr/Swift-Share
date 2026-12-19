@@ -66,7 +66,7 @@ internal class WifiFileTransferEngine(
 
     @SuppressLint("MissingPermission")
     suspend fun receive(inputStream: InputStream, outputStream: OutputStream): String {
-        val input = DataInputStream(BufferedInputStream(inputStream))
+        val input = DataInputStream(BufferedInputStream(inputStream, WifiSecureSession.IO_BUFFER_SIZE_BYTES))
         val header = TransferProtocol.readHeader(input)
         val minimumFreeSpace = 16L * 1024L * 1024L
         val availableBytes = StatFs(Environment.getExternalStorageDirectory().absolutePath).availableBytes

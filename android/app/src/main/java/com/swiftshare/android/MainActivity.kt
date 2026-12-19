@@ -1046,7 +1046,7 @@ class MainActivity : ComponentActivity() {
             withContext(Dispatchers.IO) {
                 val pairingSecret = target.pairingSecret
                     ?: throw SecurityException("این رایانه هنوز جفت نشده است؛ کد QR را اسکن کنید.")
-                val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(target.host)
+                val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(targetHost = target.host, context = this@MainActivity)
                     ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ هات‌اسپات گوشی را بررسی کن.")
                 connected.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
                 connected.connect(InetSocketAddress(target.host, target.port), 12_000)

@@ -17,6 +17,7 @@ internal static class TransferProtocol
     private const int Sha256Length = 32;
     private const long MaximumFileSize = 107_374_182_400L;
     private const long MinimumFreeSpace = 16L * 1024L * 1024L;
+    internal const int PreAuthenticationTimeoutSeconds = 30;
     internal const int TransferIdleTimeoutSeconds = 120;
     private static readonly TimeSpan TransferIdleTimeout = TimeSpan.FromSeconds(TransferIdleTimeoutSeconds);
 

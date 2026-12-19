@@ -43,6 +43,8 @@ public sealed partial class MainWindow : Window
     private bool _isDiscovering;
     private bool _startingWifiServices;
     private bool _wifiConnectionRequested;
+    private IPAddress? _activeWifiBindAddress;
+    private string? _activeWifiInterfaceId;
     private bool _isStarted;
     private bool _updateAvailable;
     private AppUpdate? _availableUpdate;
@@ -62,7 +64,7 @@ public sealed partial class MainWindow : Window
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "SwiftShare.ico");
         if (File.Exists(iconPath))
             appWindow.SetIcon(iconPath);
-        appWindow.Resize(new SizeInt32(1060, 700));
+        appWindow.Resize(new SizeInt32(1160, 720));
         _preferences = preferences;
         MainContentGrid.SizeChanged += MainContentGrid_SizeChanged;
         _preferences.PreferredTransport = "wifi";
@@ -139,7 +141,7 @@ public sealed partial class MainWindow : Window
 
     private void MainContentGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var compact = e.NewSize.Width < 860;
+        var compact = e.NewSize.Width < 920;
         if (compact)
         {
             MainContentGrid.RowSpacing = 20;
@@ -170,6 +172,17 @@ public sealed partial class MainWindow : Window
         ConnectionSubtitleText.Text = english
             ? "Connect the phone and PC through the phone's Wi-Fi hotspot."
             : "گوشی و رایانه را از طریق هات‌اسپات گوشی به هم وصل کن.";
+        ConnectionHintText.Text = english
+            ? "The phone must host the Wi-Fi hotspot for transfers."
+            : "برای اتصال، ابتدا گوشی باید هات‌اسپات را میزبانی کند.";
+        DevicesSubtitleText.Text = english
+            ? "Trusted devices for sending and receiving"
+            : "دستگاه‌های مورداعتماد برای ارسال و دریافت";
+        TransferStateLabelText.Text = english ? "Transfer status" : "وضعیت انتقال";
+        EncryptedBadgeText.Text = english ? "Encrypted" : "رمزنگاری‌شده";
+        SecuritySubtitleText.Text = english
+            ? "Layers protecting your transfers"
+            : "لایه‌های محافظت از انتقال";
         CreateGroupButton.Content = english ? "Create group" : "ایجاد گروه";
         JoinGroupButton.Content = english ? "Join group" : "پیوستن به گروه";
         DevicesTitleText.Text = english ? "Paired devices" : "دستگاه‌های جفت‌شده";

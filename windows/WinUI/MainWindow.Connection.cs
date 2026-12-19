@@ -269,13 +269,16 @@ public sealed partial class MainWindow
             // multiple adapters. Windows can identify a wireless route, but it
             // cannot prove the route's SSID is the phone hotspot; the user must
             // connect to the phone hotspot before explicitly starting the group.
-            var bindAddress = GetPreferredLocalIpv4Address();
+            var route = GetPreferredWifiRoute();
+            var bindAddress = route.Address;
             var sockets = WifiServiceSockets.Start(
                 WifiTransport.TcpPort,
                 WifiTransport.DiscoveryPort,
                 bindAddress);
             _wifiListener = sockets.Listener;
             _wifiDiscoveryServer = sockets.Discovery;
+            _activeWifiBindAddress = route.Address;
+            _activeWifiInterfaceId = route.InterfaceId;
             _wifiCancellation = new CancellationTokenSource();
             _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
 
@@ -346,7 +349,7 @@ public sealed partial class MainWindow
             : Visibility.Collapsed;
     }
 
-    private static IPAddress GetPreferredLocalIpv4Address()
+    private static (IPAddress Address, string InterfaceId) GetPreferredWifiRoute()
     {
         var candidates = new List<WifiNetworkAddressCandidate>();
         foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
@@ -367,8 +370,7 @@ public sealed partial class MainWindow
                 foreach (var entry in properties.UnicastAddresses)
                 {
                     var candidate = entry.Address;
-                    if (candidate.AddressFamily != AddressFamily.InterNetwork ||
-                        IPAddress.IsLoopback(candidate))
+                    if (candidate.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(candidate))
                         continue;
 
                     var octets = candidate.GetAddressBytes();
@@ -380,8 +382,7 @@ public sealed partial class MainWindow
                         WifiNetworkAddressSelector.IsInSameSubnet(candidate, entry.IPv4Mask, gateway));
 
                     candidates.Add(new WifiNetworkAddressCandidate(
-                        candidate,
-                        hasGatewayOnSubnet,
+                        candidate, hasGatewayOnSubnet,
                         network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211,
                         network.Id));
                 }
@@ -391,21 +392,58 @@ public sealed partial class MainWindow
                 // Ignore network interfaces that disappear during enumeration.
             }
         }
-        return WifiNetworkAddressSelector.SelectPreferredAddress(candidates);
+
+        var selectedAddress = WifiNetworkAddressSelector.SelectPreferredAddress(candidates);
+        var selectedRoute = candidates.First(candidate =>
+            candidate.Address.Equals(selectedAddress) && candidate.IsWireless && candidate.HasGateway);
+        return (selectedAddress, selectedRoute.InterfaceId);
+    }
+
+    private static IPAddress GetPreferredLocalIpv4Address() => GetPreferredWifiRoute().Address;
+
+    private bool IsBoundWifiRouteAvailable()
+    {
+        var address = _activeWifiBindAddress;
+        var interfaceId = _activeWifiInterfaceId;
+        if (address is null || string.IsNullOrWhiteSpace(interfaceId))
+            return false;
+
+        try
+        {
+            var network = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(candidate =>
+                string.Equals(candidate.Id, interfaceId, StringComparison.Ordinal));
+            if (network is null || network.OperationalStatus != OperationalStatus.Up ||
+                network.NetworkInterfaceType != NetworkInterfaceType.Wireless80211)
+                return false;
+
+            var properties = network.GetIPProperties();
+            var unicast = properties.UnicastAddresses.FirstOrDefault(entry => entry.Address.Equals(address));
+            if (unicast is null)
+                return false;
+
+            return properties.GatewayAddresses.Any(gateway =>
+                gateway.Address.AddressFamily == AddressFamily.InterNetwork &&
+                !IPAddress.Any.Equals(gateway.Address) &&
+                !IPAddress.IsLoopback(gateway.Address) &&
+                WifiNetworkAddressSelector.IsInSameSubnet(address, unicast.IPv4Mask, gateway.Address));
+        }
+        catch (NetworkInformationException)
+        {
+            return false;
+        }
     }
 
     private void OnNetworkAddressChanged(object? sender, EventArgs e)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            // No listener is exposed while service startup is still pending.
-            // Let the explicit Create/Join action resolve the current route rather
-            // than cancelling it because an unrelated adapter changed meanwhile.
-            if (!AreWifiServicesReady)
+            // Windows can raise this event for VPN, Ethernet, or another adapter.
+            // Keep the session when the exact bound Wi-Fi route is still healthy.
+            if (!WifiRouteChangePolicy.ShouldStopServicesOnAddressChange(
+                    AreWifiServicesReady,
+                    IsBoundWifiRouteAvailable()))
                 return;
 
-            // A route change may mean the laptop has moved from the phone hotspot
-            // to another Wi-Fi network. Fail closed: never rebind automatically.
             _wifiConnectionRequested = false;
             _showGroupInvitation = false;
             CancelActiveSend();
@@ -414,12 +452,12 @@ public sealed partial class MainWindow
             GroupActionsPanel.Visibility = Visibility.Visible;
 
             const string faMessage =
-                "تغییر شبکه شناسایی شد؛ برای جلوگیری از فعال‌ماندن سرویس روی شبکه‌ای دیگر، اتصال متوقف شد. به هات‌اسپات گوشی وصل شو و دوباره ایجاد گروه، پیوستن به گروه یا جست‌وجوی دستگاه‌ها را بزن.";
+                "مسیر Wi-Fi انتخاب‌شده تغییر کرد؛ اتصال برای جلوگیری از ادامهٔ انتقال روی مسیر نامعتبر متوقف شد. به هات‌اسپات گوشی وصل شو و دوباره اتصال را آغاز کن.";
             const string enMessage =
-                "The network changed. Services were stopped to avoid silently exposing them on another Wi-Fi network. Connect to the phone hotspot, then explicitly create/join a group or search for devices again.";
+                "The selected Wi-Fi route changed. The session was stopped rather than continuing on a stale network path. Reconnect to the phone hotspot and start again.";
             GroupConnectionStatus.Text = AppLocalization.T(faMessage, enMessage);
             WifiStatusText.Text = GroupConnectionStatus.Text;
-            AppDiagnostics.Warning("Wi-Fi", "Network address changed. Listeners, discovery, invitation and pending transfer were stopped; explicit user activation is required.");
+            AppDiagnostics.Warning("Wi-Fi", "The bound Wi-Fi interface or address is no longer available. Services and pending transfers were stopped.");
         });
     }
 

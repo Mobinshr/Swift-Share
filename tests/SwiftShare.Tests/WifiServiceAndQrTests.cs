@@ -181,6 +181,19 @@ public sealed class WifiServiceAndQrTests
         Assert.True(WifiServiceActivationPolicy.ShouldDiscoverPeers(true, true));
     }
 
+    [Fact]
+    public void UnrelatedNetworkAddressChangesDoNotStopAnAvailableBoundWifiRoute()
+    {
+        Assert.False(WifiRouteChangePolicy.ShouldStopServicesOnAddressChange(true, true));
+    }
+
+    [Fact]
+    public void BoundWifiRouteLossStopsOnlyAnActiveWifiSession()
+    {
+        Assert.True(WifiRouteChangePolicy.ShouldStopServicesOnAddressChange(true, false));
+        Assert.False(WifiRouteChangePolicy.ShouldStopServicesOnAddressChange(false, false));
+    }
+
     private static string? DecodeQrBitmap(Bitmap bitmap)
     {
         var rectangle = new Rectangle(0, 0, bitmap.Width, bitmap.Height);

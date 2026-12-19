@@ -641,7 +641,7 @@ private fun ConnectionCard(
                     style = MaterialTheme.typography.labelMedium
                 )
                 Spacer(Modifier.weight(1f))
-                if (progress > 0f) {
+                if (sending || progress > 0f) {
                     Text(
                         (animatedProgress * 100).toInt().toString() + "٪",
                         color = SharePalette.Text,
@@ -649,7 +649,7 @@ private fun ConnectionCard(
                     )
                 }
             }
-            if (progress > 0f) {
+            if (sending || progress > 0f) {
                 LinearProgressIndicator(
                     progress = animatedProgress,
                     modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),

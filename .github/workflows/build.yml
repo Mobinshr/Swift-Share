@@ -14,7 +14,8 @@ permissions:
 # while creating or reusing an immutable release tag.
 concurrency:
   group: swift-share-${{ github.ref }}
-  cancel-in-progress: false
+  # Cancel obsolete PR checks when a newer commit is pushed, but never cancel a stable main release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   android:

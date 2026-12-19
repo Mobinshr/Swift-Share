@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using QRCoder;
 using SwiftShare;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -33,6 +34,58 @@ public sealed partial class MainWindow
             unit++;
         }
         return unit == 0 ? $"{value:0} {units[unit]}" : $"{value:0.0} {units[unit]}";
+    }
+
+    private static (string Kind, string Glyph) GetSharePresentation(string path)
+    {
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        return extension switch
+        {
+            ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".bmp" or ".heic" =>
+                (AppLocalization.T("عکس", "Image"), "🖼️"),
+            ".mp4" or ".mkv" or ".mov" or ".avi" or ".webm" or ".3gp" or ".m4v" =>
+                (AppLocalization.T("ویدیو", "Video"), "🎬"),
+            ".mp3" or ".wav" or ".aac" or ".flac" or ".ogg" or ".m4a" =>
+                (AppLocalization.T("صوت", "Audio"), "🎵"),
+            ".pdf" or ".doc" or ".docx" or ".xls" or ".xlsx" or ".ppt" or ".pptx" or ".txt" or ".rtf" =>
+                (AppLocalization.T("سند", "Document"), "📄"),
+            ".zip" or ".rar" or ".7z" or ".tar" or ".gz" =>
+                (AppLocalization.T("فایل فشرده", "Archive"), "🗜️"),
+            _ => (AppLocalization.T("فایل", "File"), "📦")
+        };
+    }
+
+    private void AddIncomingShare(string path, string senderName)
+    {
+        var fileName = Path.GetFileName(path);
+        var size = new FileInfo(path).Length;
+        var (kind, glyph) = GetSharePresentation(path);
+        var details = AppLocalization.T("از ", "From ") + senderName + " • " +
+            FormatTransferBytes(size) + " • " + DateTime.Now.ToString("HH:mm");
+        _incomingShares.Insert(0, new SharedFileMessage(fileName, kind, details, glyph, path));
+        while (_incomingShares.Count > 40)
+            _incomingShares.RemoveAt(_incomingShares.Count - 1);
+
+        var english = AppLocalization.CurrentLanguage == "en";
+        IncomingShareCountText.Text = english ? $"{_incomingShares.Count} files" : $"{_incomingShares.Count} فایل";
+        ConversationEmptyText.Visibility = Visibility.Collapsed;
+    }
+
+    private async void IncomingShareList_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not SharedFileMessage message || !File.Exists(message.Path))
+            return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = message.Path, UseShellExecute = true });
+        }
+        catch (Exception error)
+        {
+            await ShowMessageAsync(
+                AppLocalization.T("بازکردن فایل ناموفق بود: ", "Could not open the file: ") + error.Message,
+                AppLocalization.T("بازکردن فایل", "Open file"));
+        }
     }
 
     private void SetTransferProgress(double value, long? transferredBytes = null, long? totalBytes = null)
@@ -155,6 +208,7 @@ public sealed partial class MainWindow
                     AppDiagnostics.Info("Wi-Fi", "Incoming encrypted file transfer completed and verified.");
                     DispatcherQueue.TryEnqueue(() =>
                     {
+                        AddIncomingShare(path, identity.Name);
                         WifiStatusText.Text = AppLocalization.T("فایل دریافت و تأیید شد: ", "File received and verified: ") +
                             Path.GetFileName(path);
                         StatusText.Text = AppLocalization.T("دریافت کامل شد.", "Receive completed.");

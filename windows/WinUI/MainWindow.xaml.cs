@@ -20,9 +20,12 @@ using Windows.Graphics;
 
 namespace SwiftShare.WinUI;
 
+internal sealed record SharedFileMessage(string Name, string Kind, string Details, string Glyph, string Path);
+
 public sealed partial class MainWindow : Window
 {
     private readonly ObservableCollection<WifiPeer> _wifiDevices = new();
+    private readonly ObservableCollection<SharedFileMessage> _incomingShares = new();
     private readonly AppPreferences _preferences;
     private readonly DispatcherQueueTimer _updateTimer;
     private readonly DispatcherQueueTimer _updateBlinkTimer;
@@ -72,6 +75,7 @@ public sealed partial class MainWindow : Window
         _preferences.Save();
 
         GroupDevicesList.ItemsSource = _wifiDevices;
+        IncomingShareList.ItemsSource = _incomingShares;
         VersionText.Text = "v" + UpdateManager.CurrentVersion;
 
         _wifiDiscoveryTimer = DispatcherQueue.CreateTimer();
@@ -151,15 +155,21 @@ public sealed partial class MainWindow : Window
             MainContentGrid.ColumnSpacing = 0;
             Grid.SetColumn(TransferPanel, 0);
             Grid.SetRow(TransferPanel, 1);
+            Grid.SetColumn(ConversationPanel, 0);
+            Grid.SetColumnSpan(ConversationPanel, 1);
+            Grid.SetRow(ConversationPanel, 2);
         }
         else
         {
-            MainContentGrid.RowSpacing = 0;
+            MainContentGrid.RowSpacing = 18;
             MainContentGrid.ColumnDefinitions[0].Width = new GridLength(1.12, GridUnitType.Star);
             MainContentGrid.ColumnDefinitions[1].Width = new GridLength(0.88, GridUnitType.Star);
             MainContentGrid.ColumnSpacing = 20;
             Grid.SetColumn(TransferPanel, 1);
             Grid.SetRow(TransferPanel, 0);
+            Grid.SetColumn(ConversationPanel, 0);
+            Grid.SetColumnSpan(ConversationPanel, 2);
+            Grid.SetRow(ConversationPanel, 1);
         }
     }
 
@@ -197,6 +207,15 @@ public sealed partial class MainWindow : Window
             : "ارسال مستقیم و رمزنگاری‌شده بین دستگاه‌های جفت‌شده.";
         SendButton.Content = english ? "Choose files and send" : "انتخاب فایل و ارسال";
         CancelTransferButton.Content = english ? "Cancel transfer" : "لغو ارسال";
+        ConversationTitleText.Text = english ? "Share conversation" : "مکالمهٔ اشتراک‌گذاری";
+        ConversationSubtitleText.Text = english
+            ? "Files received from the connected device appear here. Select a file to open it."
+            : "فایل‌هایی که دستگاه مقابل می‌فرستد اینجا نمایش داده می‌شوند؛ برای بازکردن، روی فایل بزن.";
+        ConversationEmptyText.Text = english
+            ? "No files received yet. Incoming files will appear here as messages."
+            : "هنوز فایلی دریافت نشده است. پس از ارسال طرف مقابل، پیام فایل اینجا ظاهر می‌شود.";
+        ConversationEmptyText.Visibility = _incomingShares.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        IncomingShareCountText.Text = english ? $"{_incomingShares.Count} files" : $"{_incomingShares.Count} فایل";
         SecurityTitleText.Text = english ? "Security and privacy" : "امنیت و حریم خصوصی";
         SecurityDetailsText.Text = english
             ? "The connection uses ephemeral P-256 key exchange, HKDF-SHA-256 key derivation, and AES-256-GCM encryption."

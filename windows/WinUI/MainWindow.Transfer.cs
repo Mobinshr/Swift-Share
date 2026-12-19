@@ -186,8 +186,10 @@ public sealed partial class MainWindow
     private async void Send_Click(object sender, RoutedEventArgs e) =>
         await SendWifiAsync();
 
-    private async Task SendWifiAsync()
+    private async Task SendWifiAsync(bool userInitiated = true)
     {
+        if (_sendQueuePausedByUser && !userInitiated) return;
+        if (userInitiated) _sendQueuePausedByUser = false;
         var target = GroupDevicesList.SelectedItem as WifiPeer
             ?? (_wifiDevices.Count == 1 ? _wifiDevices[0] : null);
         string[] files;
@@ -299,20 +301,27 @@ public sealed partial class MainWindow
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
+            _sendQueuePausedByUser = true;
             SetSendCancelledStatus();
         }
         catch (Exception) when (token.IsCancellationRequested)
         {
+            _sendQueuePausedByUser = true;
             SetSendCancelledStatus();
         }
         catch (Exception error)
         {
+            _sendQueuePausedByUser = true;
             WifiStatusText.Text = AppLocalization.T("ارسال ناموفق بود: ", "Send failed: ") + error.Message;
             await ShowMessageAsync(error.Message, AppLocalization.T("خطای انتقال", "Transfer error"));
         }
         finally
         {
-            if (transferSucceeded) _pendingWifiFiles = Array.Empty<string>();
+            if (transferSucceeded)
+            {
+                _pendingWifiFiles = Array.Empty<string>();
+                _sendQueuePausedByUser = false;
+            }
             FinishSendOperation();
         }
     }
@@ -325,6 +334,7 @@ public sealed partial class MainWindow
 
     private void CancelActiveSend()
     {
+        if (_pendingWifiFiles.Length > 0) _sendQueuePausedByUser = true;
         try { _sendCancellation?.Cancel(); } catch { }
         try { _activeSendWifiClient?.Close(); } catch { }
     }

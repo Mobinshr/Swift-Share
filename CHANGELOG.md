@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.8]
+
+- Keep Android's already-bound hotspot listener alive when the OS briefly exposes additional Wi-Fi interfaces; retain strict selection when choosing a new interface and add regression coverage for the existing binding.
+- Extend the bounded pre-authentication socket window to 30 seconds and switch authenticated incoming sessions to the 120-second transfer idle timeout before command handling and approval.
+- Show a dedicated Windows transfer panel with the current filename, animated progress, percentage, and sent/total byte counts; keep Android's progress bar visible from the start of an active send and show the filename in its status.
+- Share diagnostics as bounded plain text and add one-tap copy-to-clipboard controls, avoiding unsupported file attachments in messaging apps.
+
 ## [4.0.7]
 
 - Add a polished Windows in-app update panel with a live download progress bar, percentage, and clear download, verification, and installation stages in Persian and English.

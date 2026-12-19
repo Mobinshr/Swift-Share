@@ -155,7 +155,8 @@ internal object WifiTransport {
         context: Context?,
         timeoutMillis: Int = 1_500
     ): Boolean = withContext(Dispatchers.IO) {
-        if (!isValidDeviceId(peer.deviceId) || peer.pairingSecret?.size != 32 ||
+        try {
+            if (!isValidDeviceId(peer.deviceId) || peer.pairingSecret?.size != 32 ||
             peer.port != TCP_PORT || !isUsableIpv4Address(peer.host))
             return@withContext false
 
@@ -196,8 +197,13 @@ internal object WifiTransport {
             throw cancelled
         } catch (_: Exception) {
             false
-        } finally {
-            try { socket.close() } catch (_: Exception) { }
+            } finally {
+                try { socket.close() } catch (_: Exception) { }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
         }
     }
 

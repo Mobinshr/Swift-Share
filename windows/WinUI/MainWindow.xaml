@@ -88,7 +88,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <Border Width="44" Height="44" CornerRadius="14" Background="#1B3B50">
-                                    <TextBlock Text="&#xE701;" FontSize="25" Foreground="#88D8FF"
+                                    <FontIcon Glyph="&#xE701;" FontSize="25" Foreground="#88D8FF"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                                 <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
@@ -188,7 +188,7 @@
                                                Foreground="#A8BBD0" TextWrapping="Wrap" FontSize="12" />
                                 </StackPanel>
                                 <Border Grid.Column="1" Width="44" Height="44" CornerRadius="14" Background="#18364A">
-                                    <TextBlock Text="&#xE724;" FontSize="23" Foreground="#88D8FF"
+                                    <FontIcon Glyph="&#xE724;" FontSize="23" Foreground="#88D8FF"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                             </Grid>
@@ -230,7 +230,7 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Border Width="40" Height="40" CornerRadius="13" Background="#173D3B">
-                                    <TextBlock Text="&#xE73E;" FontSize="20" Foreground="#83E3C5"
+                                    <FontIcon Glyph="&#xE73E;" FontSize="20" Foreground="#83E3C5"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                                 <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">

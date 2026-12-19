@@ -190,7 +190,7 @@ public sealed partial class MainWindow : Window
             ? "Trusted devices for sending and receiving"
             : "دستگاه‌های مورداعتماد برای ارسال و دریافت";
         TransferStateLabelText.Text = english ? "Transfer status" : "وضعیت انتقال";
-        EncryptedBadgeText.Text = english ? "Encrypted" : "رمزنگاری‌شده";
+        EncryptedBadgeText.Text = english ? "Unencrypted" : "بدون رمزنگاری";
         SecuritySubtitleText.Text = english
             ? "Layers protecting your transfers"
             : "لایه‌های محافظت از انتقال";
@@ -216,7 +216,7 @@ public sealed partial class MainWindow : Window
             : "هنوز فایلی دریافت نشده است. پس از ارسال طرف مقابل، پیام فایل اینجا ظاهر می‌شود.";
         ConversationEmptyText.Visibility = _incomingShares.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         IncomingShareCountText.Text = english ? $"{_incomingShares.Count} files" : $"{_incomingShares.Count} فایل";
-        SecurityTitleText.Text = english ? "Security and privacy" : "امنیت و حریم خصوصی";
+        SecurityTitleText.Text = english ? "Connection warning" : "هشدار امنیت اتصال";
         SecurityDetailsText.Text = english
             ? "The connection uses ephemeral P-256 key exchange, HKDF-SHA-256 key derivation, and AES-256-GCM encryption."
             : "ارتباط با تبادل کلید موقت P-256، مشتق‌سازی HKDF-SHA-256 و رمزنگاری AES-256-GCM محافظت می‌شود.";

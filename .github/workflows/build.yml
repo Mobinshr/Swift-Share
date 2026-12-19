@@ -58,21 +58,25 @@ jobs:
               raise SystemExit(f"The {heading} section must contain at least one bullet.")
           print(f"Validated changelog section for {version}.")
           PY
-      - name: Verify generated Android launcher icon
+      - name: Verify shared Android vector launcher icon
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import struct
+          import xml.etree.ElementTree as ET
           from pathlib import Path
 
-          icon = Path("android/app/src/main/res/drawable-nodpi/ic_launcher.png").read_bytes()
-          if icon[:8] != bytes([137, 80, 78, 71, 13, 10, 26, 10]) or icon[12:16] != b"IHDR":
-              raise SystemExit("Generated Android launcher icon is not a valid PNG.")
-          width, height = struct.unpack(">II", icon[16:24])
-          if (width, height) != (256, 256):
-              raise SystemExit(f"Expected a 256x256 Android launcher icon, got {width}x{height}.")
-          print(f"Verified Android launcher PNG: {width}x{height}.")
+          icon = ET.parse("android/app/src/main/res/drawable/ic_launcher.xml").getroot()
+          android = "{http://schemas.android.com/apk/res/android}"
+          if icon.tag != "vector":
+              raise SystemExit("Android launcher resource must be a VectorDrawable.")
+          if icon.attrib.get(android + "viewportWidth") != "256" or icon.attrib.get(android + "viewportHeight") != "256":
+              raise SystemExit("Expected a 256x256 Android launcher vector viewport.")
+          paths = icon.findall("path")
+          colors = {path.attrib.get(android + "fillColor") for path in paths}
+          if len(paths) < 7 or not {"#88D8FF", "#74E5C2"}.issubset(colors):
+              raise SystemExit("Android launcher vector is missing the shared four-dot brand colors.")
+          print("Verified Android four-dot VectorDrawable and brand colors.")
           PY
       - name: Upload Android debug APK
         uses: actions/upload-artifact@v6
@@ -192,14 +196,14 @@ jobs:
           $setup = Join-Path $outputDir "Swift-Share-v$version-win-x64-Setup.exe"
           if (!(Test-Path $setup)) { throw 'The Windows setup installer was not produced.' }
           if ((Get-Item $setup).Length -lt 1048576) { throw 'The Windows setup installer is unexpectedly small.' }
-      - name: Install v3.5.12 and verify in-place upgrade to WinUI 3
+      - name: Install v4.0.3 and verify in-place upgrade to WinUI 3
         timeout-minutes: 8
         shell: pwsh
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
-          $legacyVersion = '3.5.12'
-          $legacyUrl = 'https://github.com/Mobinshr/Swift-Share/releases/download/v3.5.12/Swift-Share-v3.5.12-win-x64-Setup.exe'
-          $legacyHash = '1dbe67e89ee1e59d4c58af538c93b31b2196711aace9aab14b751bdda5432f37'
+          $legacyVersion = '4.0.3'
+          $legacyUrl = 'https://github.com/Mobinshr/Swift-Share/releases/download/v4.0.3/Swift-Share-v4.0.3-win-x64-Setup.exe'
+          $legacyHash = '66e7f8e4e7a9826c93095e58e02f96de9a848119c77afe752d55ed50f3c41f83'
 
           function Invoke-InstallerWithTimeout([string]$filePath, [string[]]$arguments, [string]$description) {
             $process = Start-Process -FilePath $filePath -ArgumentList $arguments -PassThru
@@ -218,7 +222,7 @@ jobs:
           Invoke-WebRequest -Uri $legacyUrl -OutFile $legacySetup
           $actualLegacyHash = (Get-FileHash $legacySetup -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actualLegacyHash -ne $legacyHash) {
-            throw "The downloaded v$legacyVersion installer SHA-256 did not match the published release digest."
+            throw "The downloaded v$legacyVersion Windows installer SHA-256 did not match the digest published by GitHub Releases."
           }
 
           $setup = (Resolve-Path (Get-ChildItem 'artifacts/installer/Swift-Share-v*-win-x64-Setup.exe' | Select-Object -First 1).FullName).Path
@@ -244,10 +248,10 @@ jobs:
             WifiDeviceId = $deviceId
           } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
 
-          Write-Host "Installing the existing WPF v$legacyVersion package as the upgrade baseline."
-          Invoke-InstallerWithTimeout $legacySetup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') "The legacy v$legacyVersion installer"
+          Write-Host "Installing the previous published v$legacyVersion client as the upgrade baseline."
+          Invoke-InstallerWithTimeout $legacySetup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') "The previous v$legacyVersion installer"
           if (!(Test-Path $exe) -or !(Test-Path (Join-Path $install '.swiftshare-installed'))) {
-            throw "The legacy Setup did not install Swift Share in the expected per-user folder."
+            throw "The previous Setup did not install Swift Share in the expected per-user folder."
           }
 
           if (Test-Path $diagnosticFile) { Remove-Item $diagnosticFile -Force }
@@ -259,7 +263,7 @@ jobs:
             if ($legacyProcess.HasExited -or
                 $legacyDiagnostics -notmatch 'Startup completed' -or
                 $legacyDiagnostics -notmatch ('Version=' + [regex]::Escape($legacyVersion))) {
-              throw ("The legacy WPF v$legacyVersion installation did not start correctly." + [Environment]::NewLine + $legacyDiagnostics)
+              throw ("The previous v$legacyVersion installation did not start correctly." + [Environment]::NewLine + $legacyDiagnostics)
             }
           }
           finally {
@@ -270,7 +274,7 @@ jobs:
             }
           }
 
-          # Seed a known settings payload after the legacy app smoke test. This validates
+          # Seed a known settings payload after the previous app smoke test. This validates
           # that the new installer and WinUI application preserve real persisted preferences.
           @{
             Language = 'fa'
@@ -282,7 +286,7 @@ jobs:
             WifiDeviceId = $deviceId
           } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding utf8
 
-          Write-Host "Upgrading the existing WPF installation to WinUI 3 v$version without uninstalling it."
+          Write-Host "Upgrading the existing v$legacyVersion installation to WinUI 3 v$version without uninstalling it."
           Invoke-InstallerWithTimeout $setup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') "The WinUI 3 Setup installer"
           if (!(Test-Path $exe) -or !(Test-Path (Join-Path $install '.swiftshare-installed'))) {
             throw "The WinUI 3 Setup did not place the app and installation marker in the expected per-user folder."
@@ -290,7 +294,7 @@ jobs:
 
           $savedSettings = Get-Content $settingsFile -Raw | ConvertFrom-Json
           if ($savedSettings.SaveFolder -ne $saveFolder -or $savedSettings.WifiDeviceId -ne $deviceId) {
-            throw "The WPF-to-WinUI upgrade did not preserve the save folder and paired-device identity."
+            throw "The in-place upgrade did not preserve the save folder and paired-device identity."
           }
 
           foreach ($language in @('fa', 'en')) {

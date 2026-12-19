@@ -4,6 +4,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Media;
 using QRCoder;
 using SwiftShare;
 using System.Collections.ObjectModel;
@@ -24,12 +25,12 @@ public sealed partial class MainWindow
 {
     private async void Settings_Click(object sender, RoutedEventArgs e)
     {
-        var language = new ComboBox { Width = 260 };
+        var language = new ComboBox { Width = 300, MinHeight = 40, FontSize = 13 };
         language.Items.Add("فارسی");
         language.Items.Add("English");
         language.SelectedIndex = _preferences.Language == "en" ? 1 : 0;
 
-        var saveFolder = new TextBox { Text = _preferences.SaveFolder, Width = 360 };
+        var saveFolder = new TextBox { Text = _preferences.SaveFolder, Width = 390, MinHeight = 40, FontSize = 13, Padding = new Thickness(12, 7, 12, 7) };
         var autoUpdates = new CheckBox
         {
             Content = AppLocalization.T("بررسی خودکار بروزرسانی", "Check for updates automatically"),
@@ -40,7 +41,7 @@ public sealed partial class MainWindow
             Content = AppLocalization.T("ثبت گزارش عیب‌یابی", "Enable diagnostics"),
             IsChecked = _preferences.DiagnosticsEnabled
         };
-        var level = new ComboBox { Width = 260 };
+        var level = new ComboBox { Width = 300, MinHeight = 40, FontSize = 13 };
         level.Items.Add("VERBOSE");
         level.Items.Add("INFO");
         level.Items.Add("WARNING");
@@ -60,33 +61,61 @@ public sealed partial class MainWindow
             AcceptsReturn = true,
             TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
             Height = 150,
-            MinWidth = 360,
+            MinWidth = 390,
+            FontSize = 12,
+            Padding = new Thickness(11, 9, 11, 9),
+            FontFamily = new FontFamily("Consolas"),
             IsSpellCheckEnabled = false
         };
         var export = new Button
         {
             Content = AppLocalization.T("خروجی گزارش متنی", "Export text report"),
-            HorizontalAlignment = HorizontalAlignment.Left
+            HorizontalAlignment = HorizontalAlignment.Left,
+            MinHeight = 40,
+            Padding = new Thickness(15, 8, 15, 8),
+            Background = new SolidColorBrush(ColorHelper.FromArgb(255, 27, 48, 71)),
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 231, 241, 251)),
+            BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(255, 54, 83, 111)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12)
         };
         export.Click += async (_, _) => await ExportDiagnosticsAsync();
 
-        var panel = new StackPanel { Spacing = 10, MinWidth = 360 };
-        panel.Children.Add(new TextBlock { Text = AppLocalization.T("زبان", "Language") });
+        var panel = new StackPanel { Spacing = 13, MinWidth = 420, Margin = new Thickness(4, 2, 4, 4) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = AppLocalization.T("عمومی", "General"),
+            FontSize = 14,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+        });
+        panel.Children.Add(new TextBlock { Text = AppLocalization.T("زبان برنامه", "App language"), FontSize = 12 });
         panel.Children.Add(language);
         panel.Children.Add(autoUpdates);
-        panel.Children.Add(new TextBlock { Text = AppLocalization.T("پوشه ذخیره فایل‌ها", "File save folder") });
+        panel.Children.Add(new TextBlock { Text = AppLocalization.T("پوشه ذخیره فایل‌ها", "File save folder"), FontSize = 12 });
         panel.Children.Add(saveFolder);
+        panel.Children.Add(new Border
+        {
+            Height = 1,
+            Background = new SolidColorBrush(ColorHelper.FromArgb(255, 44, 69, 94)),
+            Margin = new Thickness(0, 3, 0, 2)
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = AppLocalization.T("عیب‌یابی", "Diagnostics"),
+            FontSize = 14,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+        });
         panel.Children.Add(diagnostics);
-        panel.Children.Add(new TextBlock { Text = AppLocalization.T("سطح گزارش", "Diagnostic level") });
+        panel.Children.Add(new TextBlock { Text = AppLocalization.T("سطح گزارش", "Diagnostic level"), FontSize = 12 });
         panel.Children.Add(level);
-        panel.Children.Add(new TextBlock { Text = AppLocalization.T("گزارش‌های اخیر", "Recent diagnostics"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        panel.Children.Add(new TextBlock { Text = AppLocalization.T("گزارش‌های اخیر", "Recent diagnostics"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 12 });
         panel.Children.Add(logs);
         panel.Children.Add(export);
 
         var dialog = new ContentDialog
         {
             Title = AppLocalization.T("تنظیمات Swift Share", "Swift Share settings"),
-            Content = new ScrollViewer { Content = panel, MaxHeight = 560 },
+            Content = new ScrollViewer { Content = panel, MaxHeight = 560, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
             PrimaryButtonText = AppLocalization.T("ذخیره", "Save"),
             CloseButtonText = AppLocalization.T("بستن", "Close"),
             DefaultButton = ContentDialogButton.Primary,

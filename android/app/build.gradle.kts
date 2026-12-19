@@ -83,21 +83,9 @@ android {
 }
 
 
-val generateLauncherIcon = tasks.register("generateLauncherIcon") {
-    val encodedIcon = rootProject.file("../assets/swift-share-wifi-icon.png.b64")
-    val outputIcon = layout.projectDirectory.file("src/main/res/drawable-nodpi/ic_launcher.png")
-    inputs.file(encodedIcon)
-    outputs.file(outputIcon)
-    doLast {
-        val imageBytes = Base64.getDecoder().decode(encodedIcon.readText().trim())
-        val outputFile = outputIcon.asFile
-        outputFile.parentFile.mkdirs()
-        outputFile.writeBytes(imageBytes)
-    }
-}
-
-tasks.named("preBuild").configure {
-    dependsOn(generateLauncherIcon)
+val launcherVector = layout.projectDirectory.file("src/main/res/drawable/ic_launcher.xml")
+require(launcherVector.asFile.isFile) {
+    "The shared four-dot launcher vector drawable is missing."
 }
 
 dependencies {

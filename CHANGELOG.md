@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.0.4]
+
+- Unify the Android and Windows header identity with the same four-dot Swift Share mark, matching settings controls, and a consistent neutral/available update indicator.
+- Reduce visual container density: flatten Android hotspot, security, activity, device, update, and settings sections; remove secondary Windows dashboard cards and nested status frames.
+- Standardize button sizing, corner radii, and shared dark navy, cyan, and mint accents across both clients.
+- Improve small-text readability for Android connection steps and diagnostics, and Windows dashboard labels; group and refine the Windows settings dialog.
+- Replace decorative Windows text symbols with Segoe Fluent icon glyphs while preserving the native Windows title bar controls.
+- Replace the old Wi-Fi launcher artwork with the same four-dot mark on Android and Windows; verify both platform icon assets in CI.
+
+
 ## [4.0.3]
 
 - Refresh the Android home screen and Windows WinUI dashboard with a consistent visual system, clearer hierarchy, balanced spacing, and responsive two-column/stacked layouts.

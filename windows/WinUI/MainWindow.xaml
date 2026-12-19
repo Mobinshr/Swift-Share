@@ -32,18 +32,18 @@
                 </Border>
                 <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                     <TextBlock Text="Swift Share" FontSize="25" FontWeight="Bold" Foreground="#F3F7FC" />
-                    <TextBlock x:Name="HeaderTagline" Text="مستقیم • خصوصی • سریع" FontSize="11"
+                    <TextBlock x:Name="HeaderTagline" Text="مستقیم • خصوصی • سریع" FontSize="12"
                                CharacterSpacing="150" Foreground="#91A8C0" />
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
                     <Button x:Name="UpdateIndicatorButton" Click="UpdateIndicator_Click"
                             Width="42" Height="42" Padding="0"
                             Background="#16283C" BorderBrush="#2C455E" BorderThickness="1"
-                            CornerRadius="13" ToolTipService.ToolTip="بررسی به‌روزرسانی">
+                            CornerRadius="21" ToolTipService.ToolTip="بررسی به‌روزرسانی">
                         <Grid Width="28" Height="28">
-                            <Ellipse x:Name="UpdateIndicatorHalo" Width="23" Height="23" Fill="#55DCA7" Opacity="0" />
-                            <Ellipse x:Name="UpdateIndicatorDot" Width="9" Height="9" Fill="#55DCA7" Opacity="0" />
-                            <TextBlock x:Name="UpdateIndicatorGlyph" Text="↻" FontSize="19"
+                            <Ellipse x:Name="UpdateIndicatorHalo" Width="23" Height="23" Fill="#74E5C2" Opacity="0" />
+                            <Ellipse x:Name="UpdateIndicatorDot" Width="9" Height="9" Fill="#A8B8CC" Opacity="0.78" />
+                            <TextBlock x:Name="UpdateIndicatorGlyph" Text="" FontSize="19"
                                        FontWeight="SemiBold" Foreground="#A9BED4"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Grid>
@@ -51,14 +51,14 @@
                     <Button x:Name="SettingsButton" Click="Settings_Click"
                             Width="42" Height="42" Padding="0"
                             Background="#16283C" BorderBrush="#2C455E" BorderThickness="1"
-                            CornerRadius="13" ToolTipService.ToolTip="تنظیمات">
+                            CornerRadius="21" ToolTipService.ToolTip="تنظیمات">
                         <Grid Width="18" Height="18" RowSpacing="3" ColumnSpacing="3">
                             <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-                            <Ellipse Fill="#9FC5F4" Width="6" Height="6" />
-                            <Ellipse Grid.Column="1" Fill="#9FC5F4" Width="6" Height="6" />
-                            <Ellipse Grid.Row="1" Fill="#9FC5F4" Width="6" Height="6" />
-                            <Ellipse Grid.Row="1" Grid.Column="1" Fill="#9FC5F4" Width="6" Height="6" />
+                            <Ellipse Fill="#88D8FF" Width="6" Height="6" />
+                            <Ellipse Grid.Column="1" Fill="#74E5C2" Width="6" Height="6" />
+                            <Ellipse Grid.Row="1" Fill="#74E5C2" Width="6" Height="6" />
+                            <Ellipse Grid.Row="1" Grid.Column="1" Fill="#88D8FF" Width="6" Height="6" />
                         </Grid>
                     </Button>
                 </StackPanel>
@@ -88,7 +88,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <Border Width="44" Height="44" CornerRadius="14" Background="#1B3B50">
-                                    <TextBlock Text="⌁" FontSize="27" Foreground="#88D8FF"
+                                    <FontIcon Glyph="&#xE701;" FontSize="25" Foreground="#88D8FF"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                                 <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
@@ -104,14 +104,13 @@
                                     <TextBlock Text="WI-FI" Foreground="#83E3C5" FontSize="10" FontWeight="Bold" />
                                 </Border>
                             </Grid>
-                            <Border Background="#0B1928" BorderBrush="#29445D" BorderThickness="1"
-                                    CornerRadius="13" Padding="13">
+                            <Border Background="Transparent" BorderThickness="0" Padding="3,5">
                                 <StackPanel Spacing="5">
                                     <TextBlock x:Name="GroupConnectionStatus" Text="در حال آماده‌سازی سرویس انتقال…"
                                                TextWrapping="Wrap" Foreground="#86DCC3" FontWeight="SemiBold" />
                                     <TextBlock x:Name="ConnectionHintText"
                                                Text="برای اتصال، ابتدا گوشی باید هات‌اسپات را میزبانی کند."
-                                               Foreground="#8FA5BE" FontSize="11" TextWrapping="Wrap" />
+                                               Foreground="#8FA5BE" FontSize="12" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
                             <Grid x:Name="GroupActionsPanel" ColumnSpacing="10">
@@ -141,9 +140,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="#12243A" BorderBrush="#2B4561" BorderThickness="1"
-                            CornerRadius="22" Padding="22">
-                        <StackPanel Spacing="12">
+                    <StackPanel Spacing="12" Margin="4,2">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -153,12 +150,12 @@
                                     <TextBlock x:Name="DevicesTitleText" Text="دستگاه‌های جفت‌شده"
                                                FontSize="18" FontWeight="Bold" Foreground="#F3F7FC" />
                                     <TextBlock x:Name="DevicesSubtitleText" Text="دستگاه‌های مورداعتماد برای ارسال و دریافت"
-                                               Foreground="#91A7C0" FontSize="11" />
+                                               Foreground="#91A7C0" FontSize="12" />
                                 </StackPanel>
                                 <Border Grid.Column="1" Padding="10,6" CornerRadius="10"
                                         Background="#1A3045" VerticalAlignment="Center">
                                     <TextBlock x:Name="DeviceCountText" Text="۰ دستگاه"
-                                               Foreground="#A8C4DE" FontWeight="SemiBold" FontSize="11" />
+                                               Foreground="#A8C4DE" FontWeight="SemiBold" FontSize="12" />
                                 </Border>
                             </Grid>
                             <TextBlock x:Name="EmptyWifiDevicesText"
@@ -172,7 +169,6 @@
                                     Click="RefreshDevices_Click" HorizontalAlignment="Stretch"
                                     Padding="13,9" Style="{StaticResource SecondaryButtonStyle}" />
                         </StackPanel>
-                    </Border>
                 </StackPanel>
 
                 <StackPanel x:Name="TransferPanel" Grid.Row="0" Grid.Column="1" Spacing="16">
@@ -192,12 +188,11 @@
                                                Foreground="#A8BBD0" TextWrapping="Wrap" FontSize="12" />
                                 </StackPanel>
                                 <Border Grid.Column="1" Width="44" Height="44" CornerRadius="14" Background="#18364A">
-                                    <TextBlock Text="⇄" FontSize="25" Foreground="#88D8FF"
+                                    <FontIcon Glyph="&#xE724;" FontSize="23" Foreground="#88D8FF"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                             </Grid>
-                            <Border Background="#0B1928" BorderBrush="#29445D" BorderThickness="1"
-                                    CornerRadius="14" Padding="14">
+                            <Border Background="Transparent" BorderThickness="0" Padding="2,4">
                                 <StackPanel Spacing="10">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -205,7 +200,7 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock x:Name="TransferStateLabelText" Text="وضعیت انتقال"
-                                                   Foreground="#91A7C0" FontSize="11" FontWeight="SemiBold" />
+                                                   Foreground="#91A7C0" FontSize="12" FontWeight="SemiBold" />
                                         <Border Grid.Column="1" Padding="8,4" CornerRadius="8" Background="#173D3B">
                                             <TextBlock x:Name="EncryptedBadgeText" Text="رمزنگاری‌شده"
                                                        Foreground="#83E3C5" FontSize="10" FontWeight="SemiBold" />
@@ -216,7 +211,7 @@
                                     <ProgressBar x:Name="TransferProgress" Minimum="0" Maximum="100" Value="0" Height="7" />
                                     <TextBlock x:Name="WifiStatusText"
                                                Text="هات‌اسپات گوشی را روشن کن و لپ‌تاپ را به آن وصل کن."
-                                               Foreground="#8FA5BE" TextWrapping="Wrap" FontSize="11" />
+                                               Foreground="#8FA5BE" TextWrapping="Wrap" FontSize="12" />
                                 </StackPanel>
                             </Border>
                             <Button x:Name="SendButton" Content="انتخاب فایل و ارسال" Click="Send_Click"
@@ -228,35 +223,32 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="#12243A" BorderBrush="#2B4561" BorderThickness="1"
-                            CornerRadius="22" Padding="20">
-                        <StackPanel Spacing="12">
+                    <StackPanel Spacing="12" Margin="4,4">
                             <Grid ColumnSpacing="11">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Border Width="40" Height="40" CornerRadius="13" Background="#173D3B">
-                                    <TextBlock Text="✓" FontSize="21" Foreground="#83E3C5"
+                                    <FontIcon Glyph="&#xE73E;" FontSize="20" Foreground="#83E3C5"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                                 <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                     <TextBlock x:Name="SecurityTitleText" Text="امنیت و حریم خصوصی"
                                                FontSize="17" FontWeight="Bold" Foreground="#F3F7FC" />
                                     <TextBlock x:Name="SecuritySubtitleText" Text="لایه‌های محافظت از انتقال"
-                                               FontSize="11" Foreground="#91A7C0" />
+                                               FontSize="12" Foreground="#91A7C0" />
                                 </StackPanel>
                             </Grid>
                             <TextBlock x:Name="SecurityDetailsText"
                                        Text="ارتباط با تبادل کلید موقت P-256، مشتق‌سازی HKDF-SHA-256 و رمزنگاری AES-256-GCM محافظت می‌شود."
                                        Foreground="#A8BBD0" TextWrapping="Wrap" FontSize="12" />
-                            <Border Background="#0B1928" CornerRadius="11" Padding="11">
+                            <Border Background="Transparent" BorderThickness="0" Padding="2,6">
                                 <TextBlock x:Name="IntegrityDetailsText"
                                            Text="فایل فقط پس از بررسی کامل SHA-256 در مقصد ثبت می‌شود."
-                                           Foreground="#83E3C5" TextWrapping="Wrap" FontSize="11" />
+                                           Foreground="#83E3C5" TextWrapping="Wrap" FontSize="12" />
                             </Border>
                         </StackPanel>
-                    </Border>
                 </StackPanel>
             </Grid>
         </ScrollViewer>
@@ -268,8 +260,8 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="FooterStatusText" Text="انتقال مستقیم Wi-Fi" Foreground="#849BB4" FontSize="11" />
-                <TextBlock x:Name="VersionText" Grid.Column="1" Text=" " Foreground="#849BB4" FontSize="11" />
+                <TextBlock x:Name="FooterStatusText" Text="انتقال مستقیم Wi-Fi" Foreground="#849BB4" FontSize="12" />
+                <TextBlock x:Name="VersionText" Grid.Column="1" Text=" " Foreground="#849BB4" FontSize="12" />
             </Grid>
         </Border>
     </Grid>

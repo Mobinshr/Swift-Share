@@ -491,7 +491,7 @@ class MainActivity : ComponentActivity() {
         showGroupInvitationDialog = true
         groupInvitation = ""
         groupInviteSecret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
-        wifiStatus = "در حال آماده‌سازی گروه و ساخت کد اتصال امن…"
+        wifiStatus = "در حال آماده‌سازی گروه و ساخت کد اتصال…"
         DiagnosticLogger.info("Group", "Automatic group creation requested.")
         prepareWifiGroupNetwork()
     }
@@ -618,7 +618,7 @@ class MainActivity : ComponentActivity() {
         // Joining is valid only while the phone already owns or is connected to
         // the intended local hotspot. Bind receiving to that IPv4 address before
         // opening the QR scanner; never expose the listener on all interfaces.
-        wifiStatus = "هات‌اسپات گوشی را روشن نگه دار؛ در حال آماده‌سازی دریافت امن…"
+        wifiStatus = "هات‌اسپات گوشی را روشن نگه دار؛ در حال آماده‌سازی دریافت…"
         wifiHotspotStatus = "نقطه اتصال فعلی حفظ می‌شود."
         DiagnosticLogger.info("Group", "QR join requested; selecting the active local Wi-Fi address.")
 
@@ -630,7 +630,7 @@ class MainActivity : ComponentActivity() {
                 if (!host.isNullOrBlank()) {
                     if (wifiReceiveJob?.isActive != true) startWifiReceiving(host)
                     if (wifiServerSocket != null && wifiDiscoverySocket != null) {
-                        wifiStatus = "دریافت امن آماده است؛ QR ویندوز را اسکن کن."
+                        wifiStatus = "دریافت آماده است؛ QR ویندوز را اسکن کن."
                         requestWifiQrScan()
                         return@launch
                     }
@@ -1060,7 +1060,7 @@ class MainActivity : ComponentActivity() {
         progress = 0f
         wifiStatus = "در حال آماده‌سازی فایل ${queueIndex} از ${queueSize}…"
         var socket: Socket? = null
-        var secureSession: WifiPlainSession? = null
+        var plainSession: WifiPlainSession? = null
         try {
             val preparedFile = withContext(Dispatchers.IO) { fileTransferEngine.prepare(uri) }
             wifiStatus = "در حال ارسال فایل «${preparedFile.name}» به ${target.name}…"
@@ -1081,7 +1081,7 @@ class MainActivity : ComponentActivity() {
                     Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                 )
                 val session = WifiPlainSession.open(connected)
-                secureSession = session
+                plainSession = session
                 session.output.write(WifiTransport.COMMAND_TRANSFER)
                 session.output.flush()
                 val output = DataOutputStream(BufferedOutputStream(session.output, WifiPlainSession.IO_BUFFER_SIZE_BYTES))
@@ -1118,7 +1118,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             progress = 1f
-            DiagnosticLogger.info("Wi-Fi", "Outgoing plaintext file transfer completed. QueueItem=$queueIndex/$queueSize; Bytes=${preparedFile.size}")
+            DiagnosticLogger.info("Wi-Fi", "Outgoing file transfer completed over plaintext TCP. QueueItem=$queueIndex/$queueSize; Bytes=${preparedFile.size}")
             wifiStatus = "فایل ${queueIndex} از ${queueSize} با Wi-Fi ارسال و در مقصد تأیید شد."
             history = "ارسال Wi-Fi به ${target.name}: ${preparedFile.name}"
             return true
@@ -1130,7 +1130,7 @@ class MainActivity : ComponentActivity() {
             wifiStatus = "ارسال فایل ${queueIndex} ناموفق بود: ${error.message ?: "خطای شبکه"}"
             return false
         } finally {
-            try { secureSession?.close() } catch (_: Exception) { }
+            try { plainSession?.close() } catch (_: Exception) { }
             try { socket?.close() } catch (_: Exception) { }
             if (activeWifiSendSocket === socket) activeWifiSendSocket = null
         }
@@ -1219,7 +1219,7 @@ class MainActivity : ComponentActivity() {
                     // Bound pre-authentication reads so an unauthenticated peer cannot hold the accept loop for minutes.
                     client.soTimeout = PRE_AUTH_SOCKET_TIMEOUT_MS
                     activeWifiSocket = client
-                    var secureSession: WifiPlainSession? = null
+                    var plainSession: WifiPlainSession? = null
                     try {
                         if (incomingApproval != null) {
                             wifiStatus = "یک درخواست دیگر در حال بررسی است؛ اتصال جدید رد شد."
@@ -1246,7 +1246,7 @@ class MainActivity : ComponentActivity() {
                         val session = withContext(Dispatchers.IO) {
                             WifiPlainSession.open(client)
                         }
-                        secureSession = session
+                        plainSession = session
                         // Once the peer has authenticated, allow the full transfer idle window
                         // before reading its command or waiting for the user's approval.
                         client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
@@ -1331,11 +1331,11 @@ class MainActivity : ComponentActivity() {
                         throw cancelled
                     } catch (error: Exception) {
                         if (wifiReceiving) {
-                            DiagnosticLogger.error("Wi-Fi", "Incoming Wi-Fi session or file transfer failed.", error)
-                            wifiStatus = "درخواست Wi-Fi ناامن یا نامعتبر رد شد: ${error.message ?: "خطای امنیتی"}"
+                            DiagnosticLogger.error("Wi-Fi", "Incoming Wi-Fi connection or file transfer failed.", error)
+                            wifiStatus = "درخواست Wi-Fi نامعتبر رد شد: ${error.message ?: "خطای امنیتی"}"
                         }
                     } finally {
-                        try { secureSession?.close() } catch (_: Exception) { }
+                        try { plainSession?.close() } catch (_: Exception) { }
                         activeWifiSocket = null
                         try { client.close() } catch (_: Exception) { }
                     }

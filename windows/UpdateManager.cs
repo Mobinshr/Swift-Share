@@ -765,6 +765,10 @@ internal static class UpdateManager
             $installer = '{{EscapePowerShell(downloadedInstaller)}}'
             $target = '{{EscapePowerShell(targetExecutable)}}'
             $fallback = '{{EscapePowerShell(fallbackExecutable)}}'
+            $targetDirectory = Split-Path -Parent $target
+            $backupDirectory = $targetDirectory + '.previous-update'
+            $backupStagingDirectory = $backupDirectory + '.staging'
+            $hadPreviousInstall = $false
             $log = '{{EscapePowerShell(logPath)}}'
 
             function Write-UpdateLog([string]$message) {
@@ -803,9 +807,6 @@ internal static class UpdateManager
                     throw 'The setup installer is unexpectedly small.'
                 }
 
-                $targetDirectory = Split-Path -Parent $target
-                $backupDirectory = $targetDirectory + '.previous-update'
-                $backupStagingDirectory = $backupDirectory + '.staging'
                 New-Item -ItemType Directory -Path (Split-Path -Parent $targetDirectory) -Force | Out-Null
                 if (Test-Path -LiteralPath $backupDirectory) {
                     Remove-Item -LiteralPath $backupDirectory -Recurse -Force

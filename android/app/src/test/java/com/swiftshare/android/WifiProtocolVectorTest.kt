@@ -58,5 +58,4 @@ class WifiProtocolVectorTest {
         }
     }
 
-        joinToString("") { "%02x".format(it) }
 }

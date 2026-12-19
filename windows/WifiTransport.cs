@@ -1,4 +1,5 @@
 using System.IO;
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -23,6 +24,9 @@ internal static class WifiTransport
     internal const byte TransferCommand = 3;
     internal const byte PingCommand = 4;
     internal const byte PongCommand = 5;
+    internal const byte ChatMessageCommand = 6;
+    internal const byte ChatMessageAcknowledgement = 7;
+    internal const int MaximumChatMessageBytes = 8192;
     private const string Request = "SWIFT-SHARE-DISCOVER/2";
     private const string ResponsePrefix = "SWIFT-SHARE-DEVICE/2";
     private const string InvitationPrefix = "SWIFT-SHARE-CONNECT/2";
@@ -273,6 +277,60 @@ internal static class WifiTransport
         return address is not null &&
             address.AddressFamily == AddressFamily.InterNetwork &&
             IsUsableIpv4Address(address);
+    }
+
+    internal static void WriteChatMessage(Stream stream, string message)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        var payload = Encoding.UTF8.GetBytes(message.Trim());
+        if (payload.Length is < 1 or > MaximumChatMessageBytes || message.Contains('\0'))
+            throw new InvalidDataException("The chat message is empty or too large.");
+
+        Span<byte> length = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(length, payload.Length);
+        stream.WriteByte(ChatMessageCommand);
+        stream.Write(length);
+        stream.Write(payload);
+        stream.Flush();
+    }
+
+    internal static string ReadChatMessage(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        var lengthBytes = new byte[4];
+        stream.ReadExactly(lengthBytes);
+        var length = BinaryPrimitives.ReadInt32BigEndian(lengthBytes);
+        if (length is < 1 or > MaximumChatMessageBytes)
+            throw new InvalidDataException("The chat message length is invalid.");
+
+        var payload = new byte[length];
+        stream.ReadExactly(payload);
+        string message;
+        try
+        {
+            message = new UTF8Encoding(false, true).GetString(payload);
+        }
+        catch (DecoderFallbackException error)
+        {
+            throw new InvalidDataException("The chat message is not valid UTF-8.", error);
+        }
+
+        if (string.IsNullOrWhiteSpace(message) || message.Contains('\0'))
+            throw new InvalidDataException("The chat message is empty or invalid.");
+        return message;
+    }
+
+    internal static void WriteChatMessageAcknowledgement(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        stream.WriteByte(ChatMessageAcknowledgement);
+        stream.Flush();
+    }
+
+    internal static bool ReadChatMessageAcknowledgement(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        return stream.ReadByte() == ChatMessageAcknowledgement;
     }
 
     internal static void WritePingResponse(Stream stream, string deviceId)

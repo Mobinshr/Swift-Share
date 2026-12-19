@@ -24,6 +24,7 @@
     <Compile Include="WifiPairingStore.cs" Link="WifiPairingStore.cs" />
     <Compile Include="WifiServiceSockets.cs" Link="WifiServiceSockets.cs" />
     <Compile Include="WifiServiceActivationPolicy.cs" Link="WifiServiceActivationPolicy.cs" />
+    <Compile Include="WifiRouteChangePolicy.cs" Link="WifiRouteChangePolicy.cs" />
     <Compile Include="WifiTransport.cs" Link="WifiTransport.cs" />
     <Compile Include="WinUI/CoreAssemblyInfo.cs" Link="AssemblyInfo.cs" />
   </ItemGroup>

@@ -43,6 +43,8 @@ public sealed partial class MainWindow : Window
     private bool _isDiscovering;
     private bool _startingWifiServices;
     private bool _wifiConnectionRequested;
+    private IPAddress? _activeWifiBindAddress;
+    private string? _activeWifiInterfaceId;
     private bool _isStarted;
     private bool _updateAvailable;
     private AppUpdate? _availableUpdate;
@@ -62,7 +64,7 @@ public sealed partial class MainWindow : Window
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "SwiftShare.ico");
         if (File.Exists(iconPath))
             appWindow.SetIcon(iconPath);
-        appWindow.Resize(new SizeInt32(1060, 700));
+        appWindow.Resize(new SizeInt32(1160, 720));
         _preferences = preferences;
         MainContentGrid.SizeChanged += MainContentGrid_SizeChanged;
         _preferences.PreferredTransport = "wifi";
@@ -139,7 +141,7 @@ public sealed partial class MainWindow : Window
 
     private void MainContentGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var compact = e.NewSize.Width < 860;
+        var compact = e.NewSize.Width < 920;
         if (compact)
         {
             MainContentGrid.RowSpacing = 20;

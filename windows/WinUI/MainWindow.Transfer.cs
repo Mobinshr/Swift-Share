@@ -170,6 +170,8 @@ public sealed partial class MainWindow
         _wifiListener = null;
         try { _wifiDiscoveryServer?.Dispose(); } catch { }
         _wifiDiscoveryServer = null;
+        _activeWifiBindAddress = null;
+        _activeWifiInterfaceId = null;
         cancellation?.Dispose();
 
         if (_wifiInvitationSecret is { } secret)

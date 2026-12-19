@@ -198,6 +198,19 @@ class WifiTransportTest {
     }
 
     @Test
+    fun platformReportedWifiInterfaceIsAcceptedEvenWhenItsNameIsVendorSpecific() {
+        assertTrue(WifiNetworkAddressSelector.isWifiInterface("vendor_ap_bridge", setOf("vendor_ap_bridge")))
+        assertFalse(WifiNetworkAddressSelector.isWifiInterface("eth0", emptySet()))
+    }
+
+    @Test
+    fun knownWifiInterfaceNamesRemainSupportedWhenPlatformDoesNotReportSoftAp() {
+        assertTrue(WifiNetworkAddressSelector.isWifiInterface("wlan0"))
+        assertTrue(WifiNetworkAddressSelector.isWifiInterface("ap0"))
+        assertFalse(WifiNetworkAddressSelector.isWifiInterface("rmnet_data0"))
+    }
+
+    @Test
     fun manualHotspotFallbackIsOfferedWhenHotspotStartedButReceiveServicesNeverBecomeReady() {
         // An active LocalOnlyHotspot reservation is not proof that the app found
         // the AP interface or successfully created both receive sockets.

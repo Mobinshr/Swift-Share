@@ -1,5 +1,6 @@
 package com.swiftshare.android
 
+import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.InputStream
@@ -148,13 +149,15 @@ internal object WifiTransport {
 
     suspend fun discover(
         bindAddress: String,
-        timeoutMillis: Long = 3_000L
+        timeoutMillis: Long = 3_000L,
+        context: Context? = null
     ): List<WifiPeer> = withContext(Dispatchers.IO) {
         val localAddress = InetAddress.getByName(bindAddress) as? java.net.Inet4Address
             ?: throw IllegalArgumentException("A local Wi-Fi IPv4 address is required.")
         val network = NetworkInterface.getByInetAddress(localAddress)
             ?: throw IllegalStateException("The selected Wi-Fi interface is no longer available.")
-        if (!network.isUp || !WifiNetworkAddressSelector.isWifiInterface(network.name)) {
+        val platformWifiNames = WifiNetworkAddressSelector.platformWifiInterfaceNames(context)
+        if (!network.isUp || !WifiNetworkAddressSelector.isWifiInterface(network.name, platformWifiNames)) {
             throw IllegalStateException("The selected address is not on an active Wi-Fi interface.")
         }
         val interfaceAddress = network.interfaceAddresses.singleOrNull {

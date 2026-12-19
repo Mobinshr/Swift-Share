@@ -1,5 +1,8 @@
 package com.swiftshare.android
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
@@ -11,39 +14,28 @@ internal data class WifiIpv4AddressCandidate(
     val isWifi: Boolean
 )
 
-/**
- * Selects one unambiguous IPv4 address from a real Wi-Fi interface.
- *
- * The selector deliberately does not prefer hard-coded private subnets or
- * guess between multiple adapters. When a peer address is known, the local
- * address must share its subnet.
- */
 internal object WifiNetworkAddressSelector {
-    fun findLocalWifiIpv4Address(targetHost: String? = null): String? {
+    fun findLocalWifiIpv4Address(targetHost: String? = null, context: Context? = null): String? {
         return try {
             val target = targetHost?.let {
                 (InetAddress.getByName(it) as? Inet4Address)?.address
             }
             if (targetHost != null && target == null) return null
 
+            val platformWifiNames = platformWifiInterfaceNames(context)
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
             val candidates = mutableListOf<WifiIpv4AddressCandidate>()
             while (interfaces.hasMoreElements()) {
                 val network = interfaces.nextElement()
                 if (!network.isUp || network.isLoopback || network.isVirtual ||
-                    !isWifiInterface(network.name)) continue
+                    !isWifiInterface(network.name, platformWifiNames)) continue
 
                 for (entry in network.interfaceAddresses) {
                     val address = entry.address as? Inet4Address ?: continue
                     val bytes = address.address
                     val prefix = entry.networkPrefixLength.toInt()
                     if (!isUsableIpv4(bytes) || prefix !in 1..30) continue
-                    candidates += WifiIpv4AddressCandidate(
-                        network.name,
-                        bytes,
-                        prefix,
-                        isWifi = true
-                    )
+                    candidates += WifiIpv4AddressCandidate(network.name, bytes, prefix, isWifi = true)
                 }
             }
             selectAddress(candidates, target)
@@ -53,35 +45,68 @@ internal object WifiNetworkAddressSelector {
     }
 
     /**
-     * Returns an address only when the candidates identify exactly one
-     * Wi-Fi interface and exactly one usable IPv4 address on that interface.
+     * Android exposes active Wi-Fi interface names through ConnectivityManager
+     * on many devices. Some OEM SoftAP implementations do not publish their
+     * local-only hotspot as a Network, so the conservative name fallback remains.
      */
+    internal fun platformWifiInterfaceNames(context: Context?): Set<String> {
+        if (context == null) return emptySet()
+        return try {
+            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return emptySet()
+            manager.allNetworks.mapNotNull { network ->
+                val capabilities = manager.getNetworkCapabilities(network)
+                if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+                    manager.getLinkProperties(network)?.interfaceName
+                } else null
+            }.filter { it.isNotBlank() }.toSet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    /** Privacy-safe summary: interface names and counts only; never records IP values. */
+    internal fun describeInterfaces(context: Context?): String {
+        return try {
+            val platformNames = platformWifiInterfaceNames(context)
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+                ?: return "No network interfaces were reported."
+            val descriptions = mutableListOf<String>()
+            while (interfaces.hasMoreElements()) {
+                val network = interfaces.nextElement()
+                if (!network.isUp || network.isLoopback || network.isVirtual) continue
+                val ipv4Count = network.interfaceAddresses.count { it.address is Inet4Address }
+                if (ipv4Count == 0) continue
+                val recognized = isWifiInterface(network.name, platformNames)
+                descriptions += "${network.name}(wifi=$recognized,ipv4=$ipv4Count)"
+            }
+            "Network interfaces: " + descriptions.take(12).joinToString(", ").ifBlank { "none" } +
+                "; platform Wi-Fi interfaces=" + platformNames.size + "."
+        } catch (_: Exception) {
+            "Network interface diagnostics unavailable."
+        }
+    }
+
     internal fun selectAddress(
         candidates: Iterable<WifiIpv4AddressCandidate>,
         targetAddress: ByteArray? = null
     ): String? {
         if (targetAddress != null && targetAddress.size != 4) return null
         val matching = candidates.filter { candidate ->
-            candidate.isWifi &&
-                candidate.address.size == 4 &&
-                candidate.prefixLength in 1..30 &&
-                isUsableIpv4(candidate.address) &&
+            candidate.isWifi && candidate.address.size == 4 &&
+                candidate.prefixLength in 1..30 && isUsableIpv4(candidate.address) &&
                 (targetAddress == null ||
                     isSameIpv4Subnet(candidate.address, targetAddress, candidate.prefixLength))
         }
         val interfaces = matching.groupBy { it.interfaceName }
         if (interfaces.size != 1) return null
-
         val addresses = interfaces.values.single()
             .map { it.address.joinToString(".") { byte -> (byte.toInt() and 0xff).toString() } }
             .distinct()
         return addresses.singleOrNull()
     }
 
-    internal fun calculateBroadcastAddress(
-        local: ByteArray,
-        prefixLength: Int
-    ): ByteArray? {
+    internal fun calculateBroadcastAddress(local: ByteArray, prefixLength: Int): ByteArray? {
         if (local.size != 4 || prefixLength !in 1..30 || !isUsableIpv4(local)) return null
         val mask = ByteArray(4)
         var remaining = prefixLength
@@ -110,30 +135,22 @@ internal object WifiNetworkAddressSelector {
         return true
     }
 
-    internal fun isWifiInterface(name: String): Boolean {
+    internal fun isWifiInterface(name: String, platformWifiInterfaceNames: Set<String> = emptySet()): Boolean {
+        if (name in platformWifiInterfaceNames) return true
         val normalized = name.lowercase()
-        return normalized.startsWith("wlan") ||
-            normalized.startsWith("swlan") ||
-            normalized.startsWith("ap") ||
-            normalized.startsWith("softap") ||
-            normalized.startsWith("tether") ||
-            normalized.startsWith("wifi")
+        return normalized.startsWith("wlan") || normalized.startsWith("swlan") ||
+            normalized.startsWith("ap") || normalized.startsWith("softap") ||
+            normalized.startsWith("tether") || normalized.startsWith("wifi")
     }
 
     private fun isUsableIpv4(bytes: ByteArray): Boolean {
         if (bytes.size != 4) return false
         val first = bytes[0].toInt() and 0xff
         val second = bytes[1].toInt() and 0xff
-        return first != 0 && first != 127 && first < 224 &&
-            !(first == 169 && second == 254)
+        return first != 0 && first != 127 && first < 224 && !(first == 169 && second == 254)
     }
 }
 
-/**
- * A LocalOnlyHotspot reservation does not guarantee that the app can resolve
- * a usable local IPv4 interface or start both receive sockets. Do not wait
- * forever for that reservation: offer the system hotspot settings as fallback.
- */
 internal object WifiGroupSetupFallbackPolicy {
     fun shouldOpenManualHotspotFallback(
         groupCreationPending: Boolean,

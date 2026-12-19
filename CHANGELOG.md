@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.3]
+
+- Refresh the Android home screen and Windows WinUI dashboard with a consistent visual system, clearer hierarchy, balanced spacing, and responsive two-column/stacked layouts.
+- Resolve Android Wi-Fi interfaces using platform-reported Wi-Fi transport metadata as well as a conservative OEM SoftAP naming fallback; include privacy-safe interface diagnostics when hotspot setup times out.
+- Track the exact Windows Wi-Fi adapter and bound IPv4 address so unrelated VPN/Ethernet/other-adapter notifications no longer interrupt an otherwise healthy transfer session.
+- Add regression tests for platform-reported Android Wi-Fi interface names and Windows bound-route change handling.
+
 ## [4.0.2]
 
 - Start Windows Wi-Fi listeners and discovery only after an explicit user action; remove automatic startup/retry on arbitrary Wi-Fi routes.

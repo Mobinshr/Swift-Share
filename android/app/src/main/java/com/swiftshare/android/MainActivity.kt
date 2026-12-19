@@ -158,15 +158,15 @@ private const val TRANSFER_IDLE_TIMEOUT_MS = 120_000L
 
 
 internal object SharePalette {
-    val Background = Color(0xFF0A1020)
-    val Surface = Color(0xFF121C2D)
-    val SurfaceRaised = Color(0xFF22344D)
-    val SurfaceSoft = Color(0xFF293A53)
-    val Primary = Color(0xFF8EB9FF)
-    val PrimaryDeep = Color(0xFF234A76)
-    val Mint = Color(0xFF75E2C3)
-    val Text = Color(0xFFF4F7FC)
-    val Muted = Color(0xFFA8B7CC)
+    val Background = Color(0xFF080F1D)
+    val Surface = Color(0xFF101B2B)
+    val SurfaceRaised = Color(0xFF1B2D42)
+    val SurfaceSoft = Color(0xFF263B52)
+    val Primary = Color(0xFF88D8FF)
+    val PrimaryDeep = Color(0xFF24516A)
+    val Mint = Color(0xFF74E5C2)
+    val Text = Color(0xFFF3F7FC)
+    val Muted = Color(0xFFA8B8CC)
 }
 
 private data class PreparedTransferFile(val file: File, val name: String, val size: Long, val sha256: ByteArray)
@@ -498,7 +498,7 @@ class MainActivity : ComponentActivity() {
         groupSetupJob = lifecycleScope.launch {
             repeat(60) {
                 if (!groupCreationPending) return@launch
-                val host = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address() }
+                val host = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity) }
                 if (wifiHotspotReservation != null && !host.isNullOrBlank()) {
                     if (wifiReceiveJob?.isActive != true) startWifiReceiving(host)
                     if (wifiServerSocket != null && wifiDiscoverySocket != null) {
@@ -511,6 +511,10 @@ class MainActivity : ComponentActivity() {
 
             if (!groupCreationPending) return@launch
             val receiveServicesReady = wifiServerSocket != null && wifiDiscoverySocket != null
+            DiagnosticLogger.warning(
+                "Group",
+                "Automatic hotspot setup timed out. " + WifiNetworkAddressSelector.describeInterfaces(this@MainActivity)
+            )
             if (WifiGroupSetupFallbackPolicy.shouldOpenManualHotspotFallback(
                     groupCreationPending = groupCreationPending,
                     fallbackAlreadyAttempted = groupManualFallbackAttempted,
@@ -594,7 +598,7 @@ class MainActivity : ComponentActivity() {
         groupSetupJob = lifecycleScope.launch {
             repeat(30) {
                 val host = withContext(Dispatchers.IO) {
-                    WifiNetworkAddressSelector.findLocalWifiIpv4Address()
+                    WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity)
                 }
                 if (!host.isNullOrBlank()) {
                     if (wifiReceiveJob?.isActive != true) startWifiReceiving(host)
@@ -639,7 +643,7 @@ class MainActivity : ComponentActivity() {
                 val localId = WifiPairingStore.localDeviceId(this@MainActivity)
                 val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                 withContext(Dispatchers.IO) {
-                    val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(peer.host)
+                    val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(targetHost = peer.host, context = this@MainActivity)
                         ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ اتصال به شبکهٔ هات‌اسپات را بررسی کن.")
                     DiagnosticLogger.info(
                         "Group",
@@ -735,7 +739,7 @@ class MainActivity : ComponentActivity() {
         groupSetupJob?.cancel()
         groupSetupJob = lifecycleScope.launch {
             repeat(60) {
-                val host = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address() }
+                val host = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity) }
                 if (!host.isNullOrBlank()) {
                     if (wifiReceiveJob?.isActive != true) startWifiReceiving(host)
                     if (wifiServerSocket != null && wifiDiscoverySocket != null) {
@@ -950,7 +954,7 @@ class MainActivity : ComponentActivity() {
 
                 // Discovery is sent only through the selected hotspot interface;
                 // unrelated Wi-Fi, Ethernet and cellular routes are not scanned.
-                val discovered = WifiTransport.discover(bindAddress)
+                val discovered = WifiTransport.discover(bindAddress, context = this@MainActivity)
                 val paired = withContext(Dispatchers.IO) {
                     discovered.mapNotNull { candidate ->
                         val trusted = WifiPairingStore.find(this@MainActivity, candidate.deviceId)
@@ -1240,7 +1244,7 @@ class MainActivity : ComponentActivity() {
                             if (inviteSecret != null) {
                                 val nextSecret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
                                 groupInviteSecret = nextSecret
-                                val localHost = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address() }
+                                val localHost = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity) }
                                 if (!localHost.isNullOrBlank()) {
                                     val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                                     groupInvitation = WifiTransport.createConnectionInvitation(
@@ -1333,7 +1337,7 @@ class MainActivity : ComponentActivity() {
             while (isActive && wifiMonitoringRequested) {
                 delay(1_500L)
                 val currentAddress = withContext(Dispatchers.IO) {
-                    WifiNetworkAddressSelector.findLocalWifiIpv4Address()
+                    WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity)
                 }
                 val boundAddress = activeWifiBindAddress
                 val receiverActive = wifiReceiveJob?.isActive == true

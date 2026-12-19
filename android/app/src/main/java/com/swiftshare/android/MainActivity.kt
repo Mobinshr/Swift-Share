@@ -1016,13 +1016,11 @@ class MainActivity : ComponentActivity() {
         sendJob = lifecycleScope.launch {
             sendInProgress = true
             var completed = 0
-            var allSucceeded = true
             try {
                 for ((index, uri) in requestedUris.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     wifiStatus = "در حال ارسال فایل ${index + 1} از ${requestedUris.size} به ${target.name}…"
                     if (!sendWifiFileOnce(uri, target, index + 1, requestedUris.size)) {
-                        allSucceeded = false
                         break
                     }
                     // Retain only files not yet acknowledged by the receiver.
@@ -1051,12 +1049,10 @@ class MainActivity : ComponentActivity() {
     ): Boolean {
         progress = 0f
         wifiStatus = "در حال آماده‌سازی فایل ${queueIndex} از ${queueSize}…"
-        var prepared: PreparedTransferFile? = null
         var socket: Socket? = null
         var secureSession: WifiSecureSession? = null
         try {
             val preparedFile = withContext(Dispatchers.IO) { prepareTransferFile(uri) }
-            prepared = preparedFile
             wifiStatus = "در حال اتصال به ${target.host} برای فایل ${queueIndex} از ${queueSize}…"
             val connected = Socket()
             socket = connected

@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.0.5]
+
+- Keep only files that have not yet been acknowledged in Android and Windows send queues, preventing completed files from being retransmitted after a later item fails or is cancelled.
+- Stream Android content-provider files in two passes instead of staging a full duplicate in app cache; verify the second-pass byte count and SHA-256 before reporting success.
+- Bound unauthenticated incoming identity and secure-handshake socket reads, then restore the normal transfer idle timeout only after peer authentication and user approval.
+- Enforce the transfer protocol's 255-byte UTF-8 filename limit on both platforms without splitting Unicode code points.
+- Restore a previously verified Android update package when the app returns from the system installer, and remove orphaned or obsolete pending package files.
+
 ## [4.0.4]
 
 - Unify the Android and Windows header identity with the same four-dot Swift Share mark, matching settings controls, and a consistent neutral/available update indicator.

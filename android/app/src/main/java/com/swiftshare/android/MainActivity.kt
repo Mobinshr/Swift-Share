@@ -1068,8 +1068,9 @@ class MainActivity : ComponentActivity() {
             socket = connected
             activeWifiSendSocket = connected
             withContext(Dispatchers.IO) {
-                val pairingSecret = target.pairingSecret
-                    ?: throw SecurityException("این رایانه هنوز جفت نشده است؛ کد QR را اسکن کنید.")
+                if (target.pairingSecret == null) {
+                    throw SecurityException("این رایانه هنوز جفت نشده است؛ کد QR را اسکن کنید.")
+                }
                 val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(targetHost = target.host, context = this@MainActivity)
                     ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ هات‌اسپات گوشی را بررسی کن.")
                 connected.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
@@ -1332,7 +1333,7 @@ class MainActivity : ComponentActivity() {
                     } catch (error: Exception) {
                         if (wifiReceiving) {
                             DiagnosticLogger.error("Wi-Fi", "Incoming Wi-Fi connection or file transfer failed.", error)
-                            wifiStatus = "درخواست Wi-Fi نامعتبر رد شد: ${error.message ?: "خطای امنیتی"}"
+                            wifiStatus = "درخواست Wi-Fi نامعتبر رد شد: ${error.message ?: "خطای اتصال"}"
                         }
                     } finally {
                         try { plainSession?.close() } catch (_: Exception) { }

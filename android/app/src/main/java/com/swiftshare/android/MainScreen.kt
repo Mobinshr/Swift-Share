@@ -593,7 +593,7 @@ private fun SecurityAssuranceCard() {
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("انتقال بدون رمزنگاری", color = Color(0xFFFFC27A), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text("نام و محتوای فایل‌ها روی Wi-Fi قابل مشاهده است؛ فقط از هات‌اسپات خصوصی استفاده کن.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+            Text("فایل‌ها روی Wi-Fi قابل مشاهده‌اند و اطلاعات جفت‌شده هم بدون رمز ذخیره می‌شود؛ فقط از هات‌اسپات خصوصی استفاده کن.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

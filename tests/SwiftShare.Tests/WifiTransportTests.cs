@@ -115,6 +115,35 @@ public sealed class WifiTransportTests
         Assert.True(parsed.PairingRequest);
     }
 
+
+    [Fact]
+    public void LastKnownPeerAddressAcceptsIpv4AndLegacyEndpointFormsOnly()
+    {
+        Assert.True(WifiTransport.TryParseLastKnownIpv4Address("192.168.49.23", out var address));
+        Assert.Equal(IPAddress.Parse("192.168.49.23"), address);
+
+        Assert.True(WifiTransport.TryParseLastKnownIpv4Address("192.168.49.23:51432", out address));
+        Assert.Equal(IPAddress.Parse("192.168.49.23"), address);
+
+        Assert.False(WifiTransport.TryParseLastKnownIpv4Address("169.254.1.2:51432", out _));
+        Assert.False(WifiTransport.TryParseLastKnownIpv4Address("not-an-address", out _));
+    }
+
+    [Fact]
+    public async Task TcpProbePongIncludesTheStablePeerId()
+    {
+        using var stream = new MemoryStream();
+        WifiTransport.WritePingResponse(stream, DeviceId);
+        stream.Position = 0;
+
+        Assert.True(await WifiTransport.ReadPingResponseAsync(
+            stream, DeviceId, CancellationToken.None));
+
+        stream.Position = 0;
+        Assert.False(await WifiTransport.ReadPingResponseAsync(
+            stream, "ffffffffffffffffffffffffffffffff", CancellationToken.None));
+    }
+
     [Fact]
     public void DiscoveryRequestMustMatchExactly()
     {

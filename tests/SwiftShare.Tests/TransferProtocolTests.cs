@@ -134,6 +134,11 @@ public sealed class TransferProtocolTests
         Assert.Contains("/SUPPRESSMSGBOXES", script);
         Assert.Contains(".swiftshare-installed", script);
         Assert.Contains("Start-Sleep -Seconds 5", script);
+        Assert.Contains("$backupStagingDirectory = $backupDirectory + '.staging'", script);
+        Assert.Contains("Copy-Item -LiteralPath $_.FullName -Destination $backupStagingDirectory -Recurse -Force", script);
+        Assert.Contains("Move-Item -LiteralPath $backupStagingDirectory -Destination $backupDirectory", script);
+        Assert.Contains("Get-ChildItem -LiteralPath $backupDirectory -Force", script);
+        Assert.Contains("Previous complete installation directory restored.", script);
         Assert.Contains("Rollback or restart failed", script);
         Assert.Contains("O''Brien", script);
     }

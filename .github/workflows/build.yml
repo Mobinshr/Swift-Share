@@ -197,14 +197,55 @@ jobs:
           $setup = Join-Path $outputDir "Swift-Share-v$version-win-x64-Setup.exe"
           if (!(Test-Path $setup)) { throw 'The Windows setup installer was not produced.' }
           if ((Get-Item $setup).Length -lt 1048576) { throw 'The Windows setup installer is unexpectedly small.' }
-      - name: Install v4.0.3 and verify in-place upgrade to WinUI 3
+      - name: Verify dynamic Windows upgrade baseline policy
+        run: python tools/verify_upgrade_baseline.py
+      - name: Install latest prior stable release and verify in-place upgrade to WinUI 3
         timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $version = (Get-Content VERSION -Raw).Trim()
-          $legacyVersion = '4.0.3'
-          $legacyUrl = 'https://github.com/Mobinshr/Swift-Share/releases/download/v4.0.3/Swift-Share-v4.0.3-win-x64-Setup.exe'
-          $legacyHash = '66e7f8e4e7a9826c93095e58e02f96de9a848119c77afe752d55ed50f3c41f83'
+          $currentVersion = [version]$version
+          $releasesUrl = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases?per_page=20"
+          $releases = Invoke-RestMethod -Uri $releasesUrl -Headers @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'User-Agent' = 'Swift-Share-CI'
+            'X-GitHub-Api-Version' = '2022-11-28'
+          }
+          $priorStableReleases = @(
+            foreach ($candidate in $releases) {
+              if ($candidate.draft -or $candidate.prerelease) { continue }
+              if (-not ([string]$candidate.tag_name).StartsWith('v')) { continue }
+              $candidateVersionText = ([string]$candidate.tag_name).Substring(1)
+              $candidateVersion = $null
+              if (-not [version]::TryParse($candidateVersionText, [ref]$candidateVersion)) { continue }
+              if ($candidateVersion.Build -lt 0) { continue }
+              if ($candidateVersion -lt $currentVersion) { $candidate }
+            }
+          )
+          $baselineRelease = $priorStableReleases |
+            Sort-Object { [datetime]$_.published_at } -Descending |
+            Select-Object -First 1
+          if ($null -eq $baselineRelease) {
+            throw "No previously published stable release exists below v$version for the Windows upgrade test."
+          }
+          $legacyVersion = $baselineRelease.tag_name.Substring(1)
+          $expectedLegacyAsset = "Swift-Share-v$legacyVersion-win-x64-Setup.exe"
+          $legacyAsset = $baselineRelease.assets |
+            Where-Object { $_.name -ceq $expectedLegacyAsset } |
+            Select-Object -First 1
+          if ($null -eq $legacyAsset) {
+            throw "The previous stable release $($baselineRelease.tag_name) has no Windows Setup installer."
+          }
+          $legacyUrl = [string]$legacyAsset.browser_download_url
+          $legacyDigest = [string]$legacyAsset.digest
+          if ($legacyDigest -notmatch '^sha256:(?<hash>[a-fA-F0-9]{64})$') {
+            throw "The previous stable release $($baselineRelease.tag_name) has no valid GitHub SHA-256 digest."
+          }
+          $legacyHash = $Matches.hash.ToLowerInvariant()
+          Write-Host "Using the previous stable release v$legacyVersion as the in-place upgrade baseline."
 
           function Invoke-InstallerWithTimeout([string]$filePath, [string[]]$arguments, [string]$description) {
             $process = Start-Process -FilePath $filePath -ArgumentList $arguments -PassThru

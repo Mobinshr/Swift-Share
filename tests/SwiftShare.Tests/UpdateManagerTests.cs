@@ -124,7 +124,10 @@ public sealed class UpdateManagerTests
         Assert.Contains("Start-Process -FilePath $installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru", script);
         Assert.Contains("$marker = Join-Path $targetDirectory '.swiftshare-installed'", script);
         Assert.Contains("Setup completed without writing the installation marker.", script);
-        Assert.Contains("Previous installed executable restored.", script);
+        Assert.Contains("$backupStagingDirectory = $backupDirectory + '.staging'", script);
+        Assert.Contains("Copy-Item -LiteralPath $_.FullName -Destination $backupStagingDirectory -Recurse -Force", script);
+        Assert.Contains("Move-Item -LiteralPath $backupStagingDirectory -Destination $backupDirectory", script);
+        Assert.Contains("Previous complete installation directory restored.", script);
         Assert.Contains("Start-Process -FilePath $target -PassThru", script);
         Assert.Contains("Remove-Item -LiteralPath $installer -Force", script);
     }

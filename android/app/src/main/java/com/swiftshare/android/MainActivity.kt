@@ -1217,7 +1217,7 @@ class MainActivity : ComponentActivity() {
                 val server = requireNotNull(tcp)
                 while (isActive) {
                     val client = withContext(Dispatchers.IO) { server.accept() }
-                    // Bound pre-authentication reads so an unauthenticated peer cannot hold the accept loop for minutes.
+                    // Bound the peer-identity read so an idle socket cannot hold the accept loop for minutes.
                     client.soTimeout = PRE_AUTH_SOCKET_TIMEOUT_MS
                     activeWifiSocket = client
                     var plainSession: WifiPlainSession? = null
@@ -1248,7 +1248,7 @@ class MainActivity : ComponentActivity() {
                             WifiPlainSession.open(client)
                         }
                         plainSession = session
-                        // Once the peer has authenticated, allow the full transfer idle window
+                        // After the peer identity line is read, allow the full transfer idle window
                         // before reading its command or waiting for the user's approval.
                         client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
                         DiagnosticLogger.info("Wi-Fi", "Plaintext incoming socket ready; transfer idle timeout is 120 seconds.")

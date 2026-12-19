@@ -2,7 +2,7 @@
 
 ## [4.1.0]
 
-- Remove the P-256 ECDH, HKDF-SHA-256, pairing-key HMAC, and AES-256-GCM record layer from Android and Windows Wi-Fi sessions. Both apps now exchange peer identity, commands, file headers, and file payloads directly over plaintext TCP for connection diagnosis. QR pairing UI, local pairing-store protection, per-file receiver approval, and SHA-256 accidental-corruption checks remain; plaintext network traffic is visible and modifiable by devices with access to the hotspot. Do not send sensitive files and use only a private hotspot.
+- Remove the P-256 ECDH, HKDF-SHA-256, pairing-key HMAC, and AES-256-GCM record layer from Android and Windows Wi-Fi sessions. Both apps now exchange peer identity, commands, file headers, and file payloads directly over plaintext TCP for connection diagnosis. QR pairing UI, per-file receiver approval, and SHA-256 accidental-corruption checks remain. Pairing tokens are also stored locally as plain text; plaintext network traffic is visible and modifiable by devices with access to the hotspot. Existing encrypted pairing records are discarded, so pair both devices again. Do not send sensitive files and use only a private hotspot.
 
 ## [4.0.9]
 

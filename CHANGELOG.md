@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.2.0]
+
+- Add a dedicated conversation page on Android and Windows with two-way text messaging between paired devices, message bubbles, timestamps, connection status, and a message composer.
+- Add a bounded UTF-8 chat frame to the existing TCP transport, with receiver acknowledgement before a sent message is recorded on the sender; reject malformed, empty, or oversized payloads.
+- Add an in-conversation file attachment action and show sent and received files as categorized message cards with names, sizes, sender, and time.
+- Keep the existing QR pairing, Wi-Fi hotspot transport, file approval, SHA-256 file verification, and Android 10+ / Windows support. Chat and file traffic remain unencrypted in this diagnostic transport; use only a private hotspot and do not send sensitive content.
+
 ## [4.1.2]
 
 - Show the Android receiver's actual bound hotspot IPv4 address and TCP port in the Wi-Fi status, and display network-interface diagnostics when no usable Wi-Fi/hotspot address is found or listener binding fails.

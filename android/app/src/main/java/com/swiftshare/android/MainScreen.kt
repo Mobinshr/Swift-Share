@@ -214,6 +214,7 @@ internal fun MainScreen(
     onManualHotspotSetup: () -> Unit,
     onSelectWifi: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenChat: () -> Unit,
     onCreateGroup: () -> Unit,
     onJoinGroup: () -> Unit,
     groupInvitation: String,
@@ -242,6 +243,7 @@ internal fun MainScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings) }
+        item { ChatEntryCard(connected = connected, onOpenChat = onOpenChat) }
         if (!connected) {
             item { ConnectionHeroCard(onCreateGroup = onCreateGroup, onJoinGroup = onJoinGroup) }
             item {
@@ -359,6 +361,51 @@ internal fun MainScreen(
     }
 }
 
+
+@androidx.compose.runtime.Composable
+private fun ChatEntryCard(connected: Boolean, onOpenChat: () -> Unit) {
+    val english = AppLanguage.currentLanguage == "en"
+    Button(
+        onClick = onOpenChat,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = SharePalette.SurfaceRaised,
+            contentColor = SharePalette.Text
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(44.dp)
+                    .background(Color(0xFF173D3B), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) { Text("💬", fontSize = 21.sp) }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    if (english) "Conversation" else "گفت‌وگو",
+                    color = SharePalette.Text,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    if (connected) {
+                        if (english) "Send messages and files to the paired device" else "پیام متنی و فایل را با دستگاه جفت‌شده ردوبدل کن"
+                    } else {
+                        if (english) "Pair a device to start chatting" else "برای شروع گفت‌وگو، ابتدا یک دستگاه را جفت کن"
+                    },
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Text("‹", color = SharePalette.Primary, fontSize = 26.sp)
+        }
+    }
+}
 
 @androidx.compose.runtime.Composable
 private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOpenSettings: () -> Unit) {

@@ -63,6 +63,7 @@ public sealed partial class MainWindow
         var details = AppLocalization.T("از ", "From ") + senderName + " • " +
             FormatTransferBytes(size) + " • " + DateTime.Now.ToString("HH:mm");
         _incomingShares.Insert(0, new SharedFileMessage(fileName, kind, details, glyph, path));
+        AddChatFileMessage(path, senderName, outgoing: false);
         while (_incomingShares.Count > 40)
             _incomingShares.RemoveAt(_incomingShares.Count - 1);
 
@@ -180,6 +181,21 @@ public sealed partial class MainWindow
                             StatusText.Text = AppLocalization.T("جفت‌سازی کامل شد (بدون رمزنگاری).", "Pairing completed (unencrypted transport).");
                         });
                         _ = DiscoverPairedWifiPeersAsync();
+                        continue;
+                    }
+
+                    if (isPaired && command == WifiTransport.ChatMessageCommand)
+                    {
+                        var message = WifiTransport.ReadChatMessage(plainSession.Stream);
+                        WifiTransport.WriteChatMessageAcknowledgement(plainSession.Stream);
+                        DispatcherQueue.TryEnqueue(() =>
+                        {
+                            AddChatTextMessage(message, identity.Name, outgoing: false);
+                            ChatStatusText.Text = AppLocalization.T(
+                                "پیام جدید از " + identity.Name,
+                                "New message from " + identity.Name);
+                        });
+                        AppDiagnostics.Info("Chat", "Incoming text message accepted from a paired device.");
                         continue;
                     }
 
@@ -401,6 +417,7 @@ public sealed partial class MainWindow
                     await Task.Run(
                         () => TransferProtocol.SendFileAsync(
                             plainSession.Stream, filePath, progress, token), token);
+                    AddChatFileMessage(filePath, Environment.MachineName, outgoing: true);
                     _pendingWifiFiles = files.Skip(index + 1).ToArray();
                 }
                 finally

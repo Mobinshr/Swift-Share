@@ -108,6 +108,60 @@ public sealed partial class MainWindow
         }
     }
 
+    private CancellationTokenSource? _updateDownloadCancellation;
+
+    private void ShowUpdateProgress(AppUpdate update)
+    {
+        var english = AppLocalization.CurrentLanguage == "en";
+        UpdateProgressTitleText.Text = english ? "Updating Swift Share" : "به‌روزرسانی Swift Share";
+        UpdateProgressVersionText.Text = english
+            ? $"Current {UpdateManager.CurrentVersion}  →  New {update.Version}"
+            : $"نسخه فعلی {UpdateManager.CurrentVersion}  ←  نسخه جدید {update.Version}";
+        UpdateProgressStatusText.Text = english ? "Preparing secure download…" : "در حال آماده‌سازی دانلود امن…";
+        UpdateProgressStageText.Text = english ? "SECURE DOWNLOAD" : "دانلود امن";
+        UpdateProgressHintText.Text = english
+            ? "The package is verified with SHA-256 before installation."
+            : "پیش از نصب، صحت فایل با بررسی SHA-256 تأیید می‌شود.";
+        UpdateProgressCancelButton.Content = english ? "Cancel download" : "لغو دانلود";
+        UpdateProgressCancelButton.IsEnabled = true;
+        UpdateProgressCancelButton.Visibility = Visibility.Visible;
+        UpdateDownloadProgressBar.Value = 0;
+        UpdateProgressPercentText.Text = "0%";
+        UpdateProgressOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void UpdateDownloadProgress(double value)
+    {
+        if (UpdateProgressOverlay.Visibility != Visibility.Visible) return;
+        var english = AppLocalization.CurrentLanguage == "en";
+        var percent = Math.Clamp((int)Math.Round(value * 100), 0, 100);
+        UpdateDownloadProgressBar.Value = percent;
+        UpdateProgressPercentText.Text = percent.ToString() + "%";
+        UpdateProgressStatusText.Text = percent >= 100
+            ? (english ? "The package was downloaded and verified." : "فایل دریافت و صحت آن تأیید شد.")
+            : (english ? "Downloading the installation package…" : "در حال دریافت فایل نصب…");
+        UpdateProgressStageText.Text = percent >= 100
+            ? (english ? "VERIFIED" : "تأیید شد")
+            : (english ? "DOWNLOADING" : "در حال دانلود");
+        UpdateProgressHintText.Text = percent >= 100
+            ? (english ? "Preparing the installer…" : "در حال آماده‌سازی نصب‌کننده…")
+            : (english ? "Please keep Swift Share open until the download finishes." : "تا پایان دانلود، برنامه Swift Share را باز نگه دار.");
+    }
+
+    private void CancelUpdateDownload_Click(object sender, RoutedEventArgs e)
+    {
+        var cancellation = _updateDownloadCancellation;
+        if (cancellation is null || cancellation.IsCancellationRequested) return;
+
+        var english = AppLocalization.CurrentLanguage == "en";
+        UpdateProgressCancelButton.IsEnabled = false;
+        UpdateProgressStatusText.Text = english ? "Stopping download…" : "در حال توقف دانلود…";
+        UpdateProgressHintText.Text = english
+            ? "The incomplete temporary file will be removed."
+            : "فایل موقت ناقص به‌صورت خودکار پاک می‌شود.";
+        cancellation.Cancel();
+    }
+
     private async Task ShowUpdatePromptAsync(AppUpdate update)
     {
         var content = new StackPanel { Spacing = 10 };
@@ -146,25 +200,44 @@ public sealed partial class MainWindow
         _updateBusy = true;
         UpdateIndicatorButton.IsEnabled = false;
         RefreshUpdateIndicator(busy: true);
+        CancellationTokenSource? cancellation = null;
         try
         {
+            cancellation = new CancellationTokenSource();
+            _updateDownloadCancellation = cancellation;
+            ShowUpdateProgress(update);
+            await Task.Yield();
+
             var progress = new Progress<double>(value =>
-                DispatcherQueue.TryEnqueue(() =>
-                    ToolTipService.SetToolTip(
-                        UpdateIndicatorButton,
-                        AppLocalization.T("در حال دریافت: ", "Downloading: ") +
-                        (value * 100).ToString("0") + "%")));
+                DispatcherQueue.TryEnqueue(() => UpdateDownloadProgress(value)));
             var folder = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Swift Share", "Updates");
             var installer = Path.Combine(folder, "SwiftShare-update.exe");
-            await UpdateManager.DownloadVerifiedAsync(update, installer, progress);
+            await UpdateManager.DownloadVerifiedAsync(
+                update, installer, progress, cancellation.Token);
+
+            UpdateDownloadProgress(1);
+            UpdateProgressCancelButton.IsEnabled = false;
+            await Task.Delay(220);
+            UpdateProgressStatusText.Text = AppLocalization.T(
+                "در حال اجرای نصب‌کننده…", "Launching installer…");
+            UpdateProgressStageText.Text = AppLocalization.T("نصب", "INSTALL");
+            await Task.Delay(120);
             UpdateManager.LaunchWindowsInstallerUpdater(installer);
             Application.Current.Exit();
+        }
+        catch (OperationCanceledException) when (cancellation?.IsCancellationRequested == true)
+        {
+            AppDiagnostics.Info("Updates", "The user cancelled the Windows update download.");
+            _availableUpdate = update;
+            _preferences.UpdateAvailable = true;
+            _preferences.Save();
         }
         catch (Exception error)
         {
             AppDiagnostics.Error("Updates", "Update installation failed.", error);
+            UpdateProgressOverlay.Visibility = Visibility.Collapsed;
             _availableUpdate = null;
             _preferences.UpdateAvailable = false;
             _preferences.Save();
@@ -174,6 +247,9 @@ public sealed partial class MainWindow
         }
         finally
         {
+            _updateDownloadCancellation = null;
+            cancellation?.Dispose();
+            UpdateProgressOverlay.Visibility = Visibility.Collapsed;
             _updateBusy = false;
             UpdateIndicatorButton.IsEnabled = true;
             RefreshUpdateIndicator();

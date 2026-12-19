@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.0.9]
+
+- Add a connected-device share conversation on Android and Windows. Each successfully received file appears as a message with its name, sender, received time, size, and a clear image/video/audio/document/archive/file category; selecting a message opens the received file with the device's default app. Keep the latest 40 received items for the current app session without changing the encrypted transfer protocol or per-file approval.
+
 ## [4.0.8]
 
 - Keep Android's already-bound hotspot listener alive when the OS briefly exposes additional Wi-Fi interfaces; retain strict selection when choosing a new interface and add regression coverage for the existing binding.

@@ -57,6 +57,7 @@ This is a custom application-level protocol, not TLS, and it has not received an
 
 - **Android:** Material 3 dark interface with phone-hosted hotspot setup, QR-based paired-device discovery, one send action with automatic Wi-Fi receiving, Persian and English, and update management in Settings.
 - **Windows:** Fluent WinUI 3 interface with a native Windows title bar, direct phone-hotspot Wi-Fi, QR-based paired-device discovery, one send action with automatic Wi-Fi receiving, Persian and English, and update management in Settings.
+- **Share conversation:** After connection, each successfully received file appears in a chat-style timeline with its filename, sender, time, size, and media/document category. Select a message to open the received file with the device's default app. The latest 40 items are kept for the current app session.
 - **Multi-file sending:** Select multiple files in one picker on either platform. Swift Share sends them sequentially as separate transfers; each file is independently hashed and acknowledged, and the receiving device asks for approval for each incoming file. The sender can cancel the current transfer and stop the remaining queue; an incoming partial file is discarded. If the receiver had already committed the current file at the moment of cancellation, it may still be present.
 - Wi-Fi is the only supported transport. Both apps keep dedicated settings.
 

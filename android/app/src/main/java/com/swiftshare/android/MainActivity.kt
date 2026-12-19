@@ -169,7 +169,7 @@ internal object SharePalette {
     val Muted = Color(0xFFA8B8CC)
 }
 
-private data class PreparedTransferFile(val file: File, val name: String, val size: Long, val sha256: ByteArray)
+private data class PreparedTransferFile(val uri: Uri, val name: String, val size: Long, val sha256: ByteArray)
 
 
 private const val UPDATE_PREFS = "swift_share_update"
@@ -214,8 +214,7 @@ class MainActivity : ComponentActivity() {
     private var progress by mutableFloatStateOf(0f)
     private var sendInProgress by mutableStateOf(false)
     private var sendJob: Job? = null
-    @Volatile private var activePreparedSendFile: File? = null
-    private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
+        private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
     private var incomingDeviceName by mutableStateOf<String?>(null)
     private var incomingApproval: CompletableDeferred<Boolean>? = null
     private var updateStatus by mutableStateOf("نسخه فعلی: " + BuildConfig.VERSION_NAME)
@@ -277,6 +276,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         DiagnosticLogger.initialize(this)
         cleanupInstalledUpdate(this)
+        downloadedApk = restorePendingUpdate(this)
         val appPreferences = getSharedPreferences("swift_share_settings", MODE_PRIVATE)
         language = appPreferences.getString("language", "fa") ?: "fa"
         AppLanguage.currentLanguage = language
@@ -987,38 +987,37 @@ class MainActivity : ComponentActivity() {
 
     private fun sendWifiFiles(uris: List<Uri>) {
         if (sendInProgress || uris.isEmpty()) return
-        DiagnosticLogger.info("Wi-Fi", "Outgoing transfer queue started. FileCount=${uris.size}")
+        val requestedUris = uris.toList()
+        pendingWifiUris = requestedUris
+        DiagnosticLogger.info("Wi-Fi", "Outgoing transfer queue started. FileCount=${requestedUris.size}")
         val target = wifiPeers.firstOrNull { it.host == selectedWifiHost } ?: run {
-            pendingWifiUris = uris
             wifiStatus = "فایل‌ها انتخاب شدند؛ لپ‌تاپ را به هات‌اسپات همین گوشی وصل کن و QR ویندوز را اسکن کن."
             return
         }
-        pendingWifiUris = uris
         sendJob = lifecycleScope.launch {
             sendInProgress = true
             var completed = 0
             var allSucceeded = true
             try {
-                for ((index, uri) in uris.withIndex()) {
+                for ((index, uri) in requestedUris.withIndex()) {
                     currentCoroutineContext().ensureActive()
-                    wifiStatus = "در حال ارسال فایل ${index + 1} از ${uris.size} به ${target.name}…"
-                    if (!sendWifiFileOnce(uri, target, index + 1, uris.size)) {
+                    wifiStatus = "در حال ارسال فایل ${index + 1} از ${requestedUris.size} به ${target.name}…"
+                    if (!sendWifiFileOnce(uri, target, index + 1, requestedUris.size)) {
                         allSucceeded = false
                         break
                     }
+                    // Retain only files not yet acknowledged by the receiver.
+                    pendingWifiUris = pendingWifiUris.drop(1)
                     completed++
                 }
                 if (completed > 1) {
                     wifiStatus = "${completed} فایل از طریق Wi-Fi ارسال و در مقصد تأیید شد."
                     history = "ارسال Wi-Fi به ${target.name}: ${completed} فایل"
                 }
-                if (allSucceeded && completed == uris.size) pendingWifiUris = emptyList()
             } catch (cancelled: CancellationException) {
                 wifiStatus = "ارسال لغو شد؛ ممکن است فایل جاری درست پیش از لغو در مقصد کامل شده باشد."
                 throw cancelled
             } finally {
-                activePreparedSendFile?.delete()
-                activePreparedSendFile = null
                 sendInProgress = false
                 sendJob = null
             }
@@ -1065,8 +1064,9 @@ class MainActivity : ComponentActivity() {
                 val output = DataOutputStream(BufferedOutputStream(session.output))
                 TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
                 val digest = MessageDigest.getInstance("SHA-256")
-                FileInputStream(preparedFile.file).use { input ->
-                    val buffer = ByteArray(64 * 1024)
+                contentResolver.openInputStream(preparedFile.uri).use { input ->
+                    requireNotNull(input) { "فایل برای ارسال دوباره قابل خواندن نیست؛ ممکن است دسترسی آن منقضی شده باشد." }
+                    val buffer = ByteArray(128 * 1024)
                     var sent = 0L
                     val limiter = ProgressUpdateLimiter()
                     while (true) {
@@ -1076,13 +1076,14 @@ class MainActivity : ComponentActivity() {
                         output.write(buffer, 0, count)
                         digest.update(buffer, 0, count)
                         sent += count
+                        check(sent <= preparedFile.size) { "اندازه فایل از زمان آماده‌سازی افزایش یافته است." }
                         val value = if (preparedFile.size == 0L) 1f
                             else (sent.toDouble() / preparedFile.size).toFloat().coerceIn(0f, 1f)
                         if (limiter.shouldUpdate(SystemClock.elapsedRealtime(), force = sent == preparedFile.size)) {
                             withContext(Dispatchers.Main) { progress = value }
                         }
                     }
-                    check(sent == preparedFile.size) { "اندازه فایل در زمان ارسال تغییر کرد." }
+                    check(sent == preparedFile.size) { "اندازه فایل از زمان آماده‌سازی تغییر کرده است." }
                 }
                 check(MessageDigest.isEqual(preparedFile.sha256, digest.digest())) {
                     "فایل موقت هنگام ارسال تغییر کرده است."
@@ -1109,8 +1110,6 @@ class MainActivity : ComponentActivity() {
             try { secureSession?.close() } catch (_: Exception) { }
             try { socket?.close() } catch (_: Exception) { }
             if (activeWifiSendSocket === socket) activeWifiSendSocket = null
-            prepared?.file?.delete()
-            if (activePreparedSendFile === prepared?.file) activePreparedSendFile = null
         }
     }
 
@@ -1122,7 +1121,6 @@ class MainActivity : ComponentActivity() {
         try { activeWifiSendSocket?.close() } catch (_: Exception) { }
 
         progress = 0f
-        activePreparedSendFile?.delete()
         val message = "درخواست لغو ارسال انجام شد…"
         wifiStatus = message
         status = message
@@ -1195,7 +1193,8 @@ class MainActivity : ComponentActivity() {
                 val server = requireNotNull(tcp)
                 while (isActive) {
                     val client = withContext(Dispatchers.IO) { server.accept() }
-                    client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
+                    // Bound pre-authentication reads so an unauthenticated peer cannot hold the accept loop for minutes.
+                    client.soTimeout = 10_000
                     activeWifiSocket = client
                     var secureSession: WifiSecureSession? = null
                     try {
@@ -1278,6 +1277,7 @@ class MainActivity : ComponentActivity() {
                             continue
                         }
                         wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
+                        client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
                         withContext(Dispatchers.IO) {
                             receiveOneFile(session.input, session.output)
                         }
@@ -1409,39 +1409,27 @@ class MainActivity : ComponentActivity() {
         }
 
         coroutineContext.ensureActive()
-        val temp = File.createTempFile("swift-share-send-", ".tmp", cacheDir)
-        activePreparedSendFile = temp
-        try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            var total = 0L
-            contentResolver.openInputStream(uri).use { input ->
-                requireNotNull(input) { "فایل قابل خواندن نیست." }
-                FileOutputStream(temp).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        require(total <= TransferProtocol.MAX_FILE_SIZE) { "اندازه فایل پشتیبانی نمی‌شود." }
-                        digest.update(buffer, 0, count)
-                        output.write(buffer, 0, count)
-                    }
-                    output.fd.sync()
-                }
+        val digest = MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input) { "فایل قابل خواندن نیست." }
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                coroutineContext.ensureActive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= TransferProtocol.MAX_FILE_SIZE) { "اندازه فایل پشتیبانی نمی‌شود." }
+                digest.update(buffer, 0, count)
             }
-            coroutineContext.ensureActive()
-            return PreparedTransferFile(
-                temp,
-                TransferProtocol.sanitizeFileName(name),
-                total,
-                digest.digest()
-            )
-        } catch (error: Exception) {
-            temp.delete()
-            if (activePreparedSendFile === temp) activePreparedSendFile = null
-            throw error
         }
+        coroutineContext.ensureActive()
+        return PreparedTransferFile(
+            uri,
+            TransferProtocol.sanitizeFileName(name),
+            total,
+            digest.digest()
+        )
     }
 
     @SuppressLint("MissingPermission")
@@ -1651,8 +1639,6 @@ class MainActivity : ComponentActivity() {
         sendJob?.cancel()
         try { activeWifiSocket?.close() } catch (_: Exception) { }
         try { activeWifiSendSocket?.close() } catch (_: Exception) { }
-        activePreparedSendFile?.delete()
-        activePreparedSendFile = null
         stopWifiReceiving()
         super.onDestroy()
     }

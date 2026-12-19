@@ -22,6 +22,7 @@ Peer identity, command bytes, filenames, file sizes, file contents, and acknowle
 - SHA-256 is still used to detect accidental file corruption and changes between preparation and sending. Since the digest is sent on the same unencrypted connection, it does not defend against an active attacker who can modify both digest and payload.
 - Pairing records and invitation tokens are stored as plain text in Android app preferences and the Windows user profile. Anyone with local access to those settings/files can read them.
 - The app still restricts discovery and transfer sockets to the selected Wi-Fi interface and subnet. Network-interface binding is not encryption or authentication.
+- The v4.1.1+ TCP Ping/Pong fallback checks an expected remembered device ID in plaintext on the selected subnet. It is not a cryptographic challenge and does not authenticate the peer.
 
 Neither the network stream nor the locally stored pairing records are encrypted in v4.1.0.
 

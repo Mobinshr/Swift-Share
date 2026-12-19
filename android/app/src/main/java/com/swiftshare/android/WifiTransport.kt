@@ -11,6 +11,9 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.SocketTimeoutException
+import java.net.Socket
+import java.net.Inet4Address
+import kotlinx.coroutines.CancellationException
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 
@@ -30,6 +33,8 @@ internal object WifiTransport {
     const val COMMAND_PAIR = 1
     const val COMMAND_PAIR_ACCEPTED = 2
     const val COMMAND_TRANSFER = 3
+    const val COMMAND_PING = 4
+    const val COMMAND_PONG = 5
     private const val REQUEST = "SWIFT-SHARE-DISCOVER/2"
     private const val RESPONSE_PREFIX = "SWIFT-SHARE-DEVICE/2"
     private const val INVITATION_PREFIX = "SWIFT-SHARE-CONNECT/2"
@@ -113,6 +118,86 @@ internal object WifiTransport {
         val name = try { decode(fields[2]).take(80).ifBlank { "Swift Share" } }
         catch (_: IllegalArgumentException) { throw SecurityException("نام دستگاه مقابل معتبر نیست.") }
         return WifiPeerIdentity(fields[1], name, pairingRequest)
+    }
+
+
+    fun writePingResponse(output: OutputStream, deviceId: String) {
+        require(isValidDeviceId(deviceId))
+        output.write(COMMAND_PONG)
+        output.write(deviceId.toByteArray(StandardCharsets.US_ASCII))
+        output.flush()
+    }
+
+    fun readPingResponse(input: InputStream, expectedDeviceId: String): Boolean {
+        require(isValidDeviceId(expectedDeviceId))
+        if (input.read() != COMMAND_PONG) return false
+        val response = ByteArray(32)
+        var offset = 0
+        while (offset < response.size) {
+            val count = input.read(response, offset, response.size - offset)
+            if (count < 0) return false
+            if (count == 0) continue
+            offset += count
+        }
+        return String(response, StandardCharsets.US_ASCII) == expectedDeviceId
+    }
+
+    /**
+     * Tests a previously paired peer through the currently selected Wi-Fi
+     * interface. This is a narrow TCP fallback for blocked UDP discovery;
+     * it never scans another adapter or probes a peer on another subnet.
+     */
+    suspend fun probePairedPeer(
+        bindAddress: String,
+        peer: WifiPeer,
+        localDeviceId: String,
+        localDeviceName: String,
+        context: Context?,
+        timeoutMillis: Int = 1_500
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!isValidDeviceId(peer.deviceId) || peer.pairingSecret?.size != 32 ||
+            !isUsableIpv4Address(peer.host))
+            return@withContext false
+
+        val localAddress = InetAddress.getByName(bindAddress) as? Inet4Address
+            ?: return@withContext false
+        val peerAddress = InetAddress.getByName(peer.host) as? Inet4Address
+            ?: return@withContext false
+        val network = NetworkInterface.getByInetAddress(localAddress)
+            ?: return@withContext false
+        val platformWifiNames = WifiNetworkAddressSelector.platformWifiInterfaceNames(context)
+        if (!network.isUp || !WifiNetworkAddressSelector.isWifiInterface(network.name, platformWifiNames))
+            return@withContext false
+
+        val interfaceAddress = network.interfaceAddresses.singleOrNull {
+            it.address == localAddress
+        } ?: return@withContext false
+        val prefixLength = interfaceAddress.networkPrefixLength.toInt()
+        if (!WifiNetworkAddressSelector.isSameIpv4Subnet(
+                localAddress.address, peerAddress.address, prefixLength))
+            return@withContext false
+
+        val socket = Socket()
+        try {
+            socket.keepAlive = true
+            socket.tcpNoDelay = true
+            socket.bind(InetSocketAddress(localAddress, 0))
+            socket.connect(InetSocketAddress(peerAddress, peer.port), timeoutMillis)
+            socket.soTimeout = timeoutMillis
+            val session = WifiPlainSession.open(socket)
+            session.use {
+                writePeerIdentity(it.output, localDeviceId, localDeviceName)
+                it.output.write(COMMAND_PING)
+                it.output.flush()
+                readPingResponse(it.input, peer.deviceId)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        } finally {
+            try { socket.close() } catch (_: Exception) { }
+        }
     }
 
     private fun isValidDeviceId(value: String): Boolean =

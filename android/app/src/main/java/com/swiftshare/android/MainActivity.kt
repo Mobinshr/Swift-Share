@@ -470,7 +470,7 @@ class MainActivity : ComponentActivity() {
     private fun chooseWifiFile() {
         // Resume the unacknowledged tail first; do not make the user reselect
         // files that were already queued when a previous transfer failed.
-        if (pendingWifiUris.isNotEmpty()) {
+        if (pendingWifiUris.isNotEmpty) {
             if (!sendInProgress) sendWifiFiles(pendingWifiUris.snapshot())
             return
         }
@@ -701,7 +701,7 @@ class MainActivity : ComponentActivity() {
                 wifiPeers.add(0, pairedPeer)
                 selectedWifiHost = pairedPeer.host
                 wifiStatus = "اتصال با \"${pairedPeer.name}\" جفت شد؛ از این به بعد هر دو دستگاه می‌توانند فایل بفرستند."
-                if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
+                if (pendingWifiUris.isNotEmpty && !sendInProgress) {
                     val queued = pendingWifiUris.snapshot()
                     sendWifiFiles(queued)
                 }
@@ -718,7 +718,7 @@ class MainActivity : ComponentActivity() {
 
     private fun selectWifiPeer(host: String) {
         selectedWifiHost = host
-        if (pendingWifiUris.isNotEmpty() && !sendInProgress) {
+        if (pendingWifiUris.isNotEmpty && !sendInProgress) {
             val queued = pendingWifiUris.snapshot()
             sendWifiFiles(queued)
         }
@@ -1034,7 +1034,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (completed > 1) {
                     // Do not overwrite the failure message for a later item in the queue.
-                    if (pendingWifiUris.isEmpty()) {
+                    if (pendingWifiUris.isEmpty) {
                         wifiStatus = "${completed} فایل از طریق Wi-Fi ارسال و در مقصد تأیید شد."
                     }
                     history = "ارسال Wi-Fi به ${target.name}: ${completed} فایل"

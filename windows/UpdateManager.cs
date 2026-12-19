@@ -805,14 +805,26 @@ internal static class UpdateManager
 
                 $targetDirectory = Split-Path -Parent $target
                 $backupDirectory = $targetDirectory + '.previous-update'
+                $backupStagingDirectory = $backupDirectory + '.staging'
                 New-Item -ItemType Directory -Path (Split-Path -Parent $targetDirectory) -Force | Out-Null
                 if (Test-Path -LiteralPath $backupDirectory) {
                     Remove-Item -LiteralPath $backupDirectory -Recurse -Force
                 }
+                if (Test-Path -LiteralPath $backupStagingDirectory) {
+                    Remove-Item -LiteralPath $backupStagingDirectory -Recurse -Force
+                }
                 $hadPreviousInstall = Test-Path -LiteralPath $targetDirectory -PathType Container
                 if ($hadPreviousInstall) {
-                    Copy-Item -LiteralPath $targetDirectory -Destination $backupDirectory -Recurse -Force
-                    Write-UpdateLog 'A full installation-directory backup was created.'
+                    New-Item -ItemType Directory -Path $backupStagingDirectory -Force | Out-Null
+                    Get-ChildItem -LiteralPath $targetDirectory -Force | ForEach-Object {
+                        Copy-Item -LiteralPath $_.FullName -Destination $backupStagingDirectory -Recurse -Force
+                    }
+                    $stagedExecutable = Join-Path $backupStagingDirectory 'SwiftShare.exe'
+                    if (!(Test-Path -LiteralPath $stagedExecutable -PathType Leaf)) {
+                        throw 'The full installation backup does not contain SwiftShare.exe.'
+                    }
+                    Move-Item -LiteralPath $backupStagingDirectory -Destination $backupDirectory
+                    Write-UpdateLog 'A verified full installation-directory backup was created.'
                 }
 
                 Write-UpdateLog 'Launching the per-user setup installer.'
@@ -867,6 +879,9 @@ internal static class UpdateManager
                 Show-UpdateError $failure
             }
             finally {
+                if (Test-Path -LiteralPath $backupStagingDirectory) {
+                    Remove-Item -LiteralPath $backupStagingDirectory -Recurse -Force -ErrorAction SilentlyContinue
+                }
                 if (Test-Path -LiteralPath $PSCommandPath) {
                     Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                 }

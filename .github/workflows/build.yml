@@ -58,21 +58,25 @@ jobs:
               raise SystemExit(f"The {heading} section must contain at least one bullet.")
           print(f"Validated changelog section for {version}.")
           PY
-      - name: Verify generated Android launcher icon
+      - name: Verify shared Android vector launcher icon
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import struct
+          import xml.etree.ElementTree as ET
           from pathlib import Path
 
-          icon = Path("android/app/src/main/res/drawable-nodpi/ic_launcher.png").read_bytes()
-          if icon[:8] != bytes([137, 80, 78, 71, 13, 10, 26, 10]) or icon[12:16] != b"IHDR":
-              raise SystemExit("Generated Android launcher icon is not a valid PNG.")
-          width, height = struct.unpack(">II", icon[16:24])
-          if (width, height) != (256, 256):
-              raise SystemExit(f"Expected a 256x256 Android launcher icon, got {width}x{height}.")
-          print(f"Verified Android launcher PNG: {width}x{height}.")
+          icon = ET.parse("android/app/src/main/res/drawable/ic_launcher.xml").getroot()
+          android = "{http://schemas.android.com/apk/res/android}"
+          if icon.tag != "vector":
+              raise SystemExit("Android launcher resource must be a VectorDrawable.")
+          if icon.attrib.get(android + "viewportWidth") != "256" or icon.attrib.get(android + "viewportHeight") != "256":
+              raise SystemExit("Expected a 256x256 Android launcher vector viewport.")
+          paths = icon.findall("path")
+          colors = {path.attrib.get(android + "fillColor") for path in paths}
+          if len(paths) < 7 or not {"#88D8FF", "#74E5C2"}.issubset(colors):
+              raise SystemExit("Android launcher vector is missing the shared four-dot brand colors.")
+          print("Verified Android four-dot VectorDrawable and brand colors.")
           PY
       - name: Upload Android debug APK
         uses: actions/upload-artifact@v6

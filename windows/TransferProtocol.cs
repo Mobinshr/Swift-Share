@@ -96,9 +96,18 @@ internal static class TransferProtocol
         };
         if (reserved.Contains(baseName)) safe = "_" + safe;
 
-        while (Encoding.UTF8.GetByteCount(safe) > MaximumNameBytes && safe.Length > 1)
-            safe = safe[..^1];
-        return safe;
+        // Enforce the protocol's UTF-8 byte limit while preserving complete Unicode scalars.
+        var bounded = new StringBuilder(safe.Length);
+        var byteCount = 0;
+        foreach (var rune in safe.EnumerateRunes())
+        {
+            if (byteCount + rune.Utf8SequenceLength > MaximumNameBytes)
+                break;
+            bounded.Append(rune.ToString());
+            byteCount += rune.Utf8SequenceLength;
+        }
+
+        return bounded.Length == 0 ? "received-file" : bounded.ToString();
     }
 
     internal static async Task SendFileAsync(

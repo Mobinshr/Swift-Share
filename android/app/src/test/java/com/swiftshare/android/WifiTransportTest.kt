@@ -15,6 +15,37 @@ class WifiTransportTest {
     private val secret = ByteArray(32)
 
     @Test
+    fun chatMessageUsesSharedBigEndianUtf8FrameAndAcknowledgement() {
+        val output = ByteArrayOutputStream()
+        WifiTransport.writeChatMessage(output, "Hello")
+        assertArrayEquals(
+            byteArrayOf(6, 0, 0, 0, 5, 72, 101, 108, 108, 111),
+            output.toByteArray()
+        )
+        val input = ByteArrayInputStream(output.toByteArray())
+        assertEquals(WifiTransport.COMMAND_CHAT_MESSAGE, input.read())
+        assertEquals("Hello", WifiTransport.readChatMessage(input))
+
+        val acknowledgement = ByteArrayOutputStream()
+        WifiTransport.writeChatMessageAcknowledgement(acknowledgement)
+        assertArrayEquals(byteArrayOf(7), acknowledgement.toByteArray())
+        assertTrue(WifiTransport.readChatMessageAcknowledgement(
+            ByteArrayInputStream(acknowledgement.toByteArray())
+        ))
+        assertFalse(WifiTransport.readChatMessageAcknowledgement(ByteArrayInputStream(byteArrayOf(6))))
+    }
+
+    @Test
+    fun chatMessageRejectsInvalidLengthAndMalformedUtf8() {
+        assertTrue(runCatching {
+            WifiTransport.readChatMessage(ByteArrayInputStream(byteArrayOf(0, 0, 0, 0)))
+        }.isFailure)
+        assertTrue(runCatching {
+            WifiTransport.readChatMessage(ByteArrayInputStream(byteArrayOf(0, 0, 0, 2, 0xC3.toByte(), 0x28)))
+        }.isFailure)
+    }
+
+    @Test
     fun discoveryResponsesRoundTripDeviceNamePortAndStableId() {
         val response = WifiTransport.createDiscoveryResponse("My Windows PC", deviceId)
         val peer = WifiTransport.parseResponse(response, response.size, "192.168.1.25")

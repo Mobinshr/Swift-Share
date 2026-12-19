@@ -318,20 +318,31 @@ private fun DiagnosticsPanel() {
             }) { Text("تازه‌سازی") }
             TextButton(onClick = {
                 try {
-                    val reportFile = DiagnosticLogger.exportToCache()
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", reportFile)
+                    val report = DiagnosticLogger.exportReportText()
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        putExtra(Intent.EXTRA_SUBJECT, "Swift Share diagnostic report")
+                        putExtra(Intent.EXTRA_TEXT, report)
                     }
-                    context.startActivity(Intent.createChooser(sendIntent, "خروجی گزارش Swift Share"))
-                    feedback = "گزارش آماده اشتراک‌گذاری است"
+                    context.startActivity(Intent.createChooser(sendIntent, "اشتراک گزارش Swift Share"))
+                    feedback = "گزارش به‌صورت متن آمادهٔ ارسال است"
                 } catch (error: Exception) {
-                    DiagnosticLogger.error("Diagnostics", "Could not export or share diagnostic text report.", error)
-                    feedback = "خروجی گزارش ناموفق بود"
+                    DiagnosticLogger.error("Diagnostics", "Could not share diagnostic text report.", error)
+                    feedback = "اشتراک گزارش ناموفق بود"
                 }
-            }) { Text("خروجی و اشتراک") }
+            }) { Text("اشتراک متن") }
+            TextButton(onClick = {
+                try {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(
+                        ClipData.newPlainText("Swift Share diagnostic report", DiagnosticLogger.exportReportText())
+                    )
+                    feedback = "گزارش کپی شد؛ آن را اینجا جای‌گذاری کن"
+                } catch (error: Exception) {
+                    DiagnosticLogger.error("Diagnostics", "Could not copy diagnostic report.", error)
+                    feedback = "کپی گزارش ناموفق بود"
+                }
+            }) { Text("کپی گزارش") }
             TextButton(onClick = { showClearConfirmation = true }) { Text("پاک کردن") }
         }
         if (feedback.isNotBlank()) {

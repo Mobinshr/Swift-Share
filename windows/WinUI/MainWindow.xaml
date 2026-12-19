@@ -269,7 +269,7 @@
                 </StackPanel>
 
                 <StackPanel x:Name="ConversationPanel" Grid.Row="1" Grid.Column="0"
-                            Grid.ColumnSpan="2" Spacing="12" Margin="4,8">
+                            Grid.ColumnSpan="2" Spacing="12" Margin="4,8" Visibility="Collapsed">
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />

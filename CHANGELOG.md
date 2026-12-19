@@ -1,5 +1,14 @@
 # Changelog
 
+## [4.1.1]
+
+- Debounce Windows Wi-Fi route-change notifications for 2.5 seconds, keep the current session when its exact route returns, and attempt a controlled rebind when the hotspot assigns a new address. A later network event retries recovery if the route was temporarily unavailable.
+- Keep Android UDP discovery alive after transient socket errors by closing and rebinding the discovery socket on the same selected hotspot IPv4 address, retrying every second while the receiver remains active.
+- Enable TCP keep-alive and TCP_NODELAY on accepted and outgoing transfer/pairing sockets on both platforms. Add a paired-device TCP Ping/Pong fallback that checks only the last-known peer IP on the selected Wi-Fi subnet when UDP discovery does not find it; continue to use subnet-directed UDP broadcast only.
+- Normalize Windows paired-peer addresses to stable IP addresses and migrate older saved IP:port endpoint strings for the TCP fallback.
+- Add an Android connected-device foreground service that owns the local-only hotspot reservation during active receiving, holds Wi-Fi and renewable one-hour partial wake locks, and displays an ongoing notification while Swift Share is backgrounded. The service reduces sleep-related interruptions but cannot prevent Android from stopping the hotspot or terminating the app.
+- Add Android and Windows regression tests for the Ping/Pong peer identifier and legacy saved-address parsing. Update transport, background-service, and security documentation. The v4.1.0 plaintext transport and its security warnings are unchanged.
+
 ## [4.1.0]
 
 - Remove the P-256 ECDH, HKDF-SHA-256, pairing-key HMAC, and AES-256-GCM record layer from Android and Windows Wi-Fi sessions. Both apps now exchange peer identity, commands, file headers, and file payloads directly over plaintext TCP for connection diagnosis. QR pairing UI, per-file receiver approval, and SHA-256 accidental-corruption checks remain. Pairing tokens are also stored locally as plain text; plaintext network traffic is visible and modifiable by devices with access to the hotspot. Existing encrypted pairing records are discarded, so pair both devices again. Do not send sensitive files and use only a private hotspot.

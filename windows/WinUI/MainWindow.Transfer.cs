@@ -125,6 +125,7 @@ public sealed partial class MainWindow
             {
                 try
                 {
+                    ConfigureTcpClient(client);
                     // Peer-identity reads must not stall the single receive loop.
                     client.ReceiveTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
                     client.SendTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
@@ -149,12 +150,19 @@ public sealed partial class MainWindow
                     AppDiagnostics.Info("Wi-Fi", "Plaintext TCP session ready; transfer idle timeout is 120 seconds.");
                     var command = plainSession.Stream.ReadByte();
 
+                    if (command == WifiTransport.PingCommand && isPaired)
+                    {
+                        WifiTransport.WritePingResponse(plainSession.Stream, _preferences.WifiDeviceId);
+                        continue;
+                    }
+
                     if (command == WifiTransport.PairCommand)
                     {
+                        var peerAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
                         WifiPairingStore.SavePeer(
                             identity.DeviceId,
                             identity.Name,
-                            client.Client.RemoteEndPoint?.ToString() ?? "",
+                            peerAddress,
                             pairingSecret);
                         plainSession.Stream.WriteByte(WifiTransport.PairAcceptedCommand);
                         plainSession.Stream.Flush();
@@ -251,6 +259,7 @@ public sealed partial class MainWindow
 
     private void StopWifiReceiving()
     {
+        CancelPendingRouteRecovery();
         var cancellation = _wifiCancellation;
         _wifiCancellation = null;
         try { cancellation?.Cancel(); } catch { }
@@ -354,6 +363,7 @@ public sealed partial class MainWindow
                 _activeSendWifiClient = client;
                 try
                 {
+                    ConfigureTcpClient(client);
                     var localWifiAddress = GetPreferredLocalIpv4Address();
                     client.Client.Bind(new IPEndPoint(localWifiAddress, 0));
                     using var connectionTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);

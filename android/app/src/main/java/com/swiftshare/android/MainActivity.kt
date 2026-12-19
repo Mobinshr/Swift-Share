@@ -121,6 +121,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -679,6 +681,8 @@ class MainActivity : ComponentActivity() {
                             "; HotspotReservationActive=" + (wifiHotspotReservation != null) + "."
                     )
                     Socket().use { socket ->
+                        socket.keepAlive = true
+                        socket.tcpNoDelay = true
                         socket.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
                         DiagnosticLogger.info(
                             "Group",
@@ -860,6 +864,7 @@ class MainActivity : ComponentActivity() {
                             wifiHotspotReservation?.close()
                             wifiHotspotReservation = null
                         } else {
+                            WifiHotspotService.offerReservation(reservation)
                             wifiHotspotStatus = "نقطه اتصال گوشی آماده است؛ لپ‌تاپ را به این شبکه وصل کن. اینترنت لازم نیست."
                         }
                     } catch (error: Exception) {
@@ -979,28 +984,71 @@ class MainActivity : ComponentActivity() {
 
                 // Discovery is sent only through the selected hotspot interface;
                 // unrelated Wi-Fi, Ethernet and cellular routes are not scanned.
-                val discovered = WifiTransport.discover(bindAddress, context = this@MainActivity)
+                val discovered = try {
+                    WifiTransport.discover(bindAddress, context = this@MainActivity)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // A broken UDP socket must not disable the independent TCP
+                    // last-known-peer fallback.
+                    DiagnosticLogger.warning(
+                        "Wi-Fi",
+                        "UDP discovery failed; trying paired-device TCP fallback: ${error.message}"
+                    )
+                    emptyList()
+                }
+                val storedPeers = withContext(Dispatchers.IO) {
+                    WifiPairingStore.all(this@MainActivity)
+                }
                 val paired = withContext(Dispatchers.IO) {
                     discovered.mapNotNull { candidate ->
                         val trusted = WifiPairingStore.find(this@MainActivity, candidate.deviceId)
                             ?: return@mapNotNull null
-                        candidate.copy(pairingSecret = trusted.pairingSecret)
+                        val refreshed = candidate.copy(pairingSecret = trusted.pairingSecret)
+                        // Save the current IP so a later UDP outage can recover this
+                        // already-paired device over its last known TCP address.
+                        WifiPairingStore.save(this@MainActivity, refreshed)
+                        refreshed
                     }
                 }
+                val pairedIds = paired.mapTo(mutableSetOf()) { it.deviceId }
+                val localDeviceId = WifiPairingStore.localDeviceId(this@MainActivity)
+                val localDeviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                val recovered = coroutineScope {
+                    storedPeers.asSequence()
+                        .filter { it.deviceId !in pairedIds }
+                        .take(12)
+                        .map { saved ->
+                            async {
+                                if (WifiTransport.probePairedPeer(
+                                        bindAddress,
+                                        saved,
+                                        localDeviceId,
+                                        localDeviceName,
+                                        this@MainActivity
+                                    )
+                                ) saved else null
+                            }
+                        }
+                        .toList()
+                        .awaitAll()
+                        .filterNotNull()
+                }
+                val allPaired = paired + recovered
                 wifiPeers.clear()
-                wifiPeers.addAll(paired)
+                wifiPeers.addAll(allPaired)
                 if (!silent) DiagnosticLogger.info(
                     "Wi-Fi",
-                    "Discovery completed on " + bindAddress + ". VisibleCount=" + discovered.size +
-                        "; PairedCount=" + paired.size + "."
+                    "Discovery completed on " + bindAddress + ". UDP visible=" + discovered.size +
+                        "; paired by UDP=" + paired.size + "; recovered by TCP=" + recovered.size + "."
                 )
-                if (paired.none { it.host == selectedWifiHost }) {
-                    selectedWifiHost = paired.firstOrNull()?.host.orEmpty()
+                if (allPaired.none { it.host == selectedWifiHost }) {
+                    selectedWifiHost = allPaired.firstOrNull()?.host.orEmpty()
                 }
                 if (!silent) {
-                    wifiStatus = if (paired.isEmpty())
+                    wifiStatus = if (allPaired.isEmpty())
                         "هنوز دستگاه جفت‌شده‌ای پیدا نشد؛ ابتدا لپ‌تاپ را به هات‌اسپات همین گوشی وصل کن و QR ویندوز را یک‌بار اسکن کن."
-                    else paired.size.toString() + " دستگاه جفت‌شده در هات‌اسپات گوشی آماده ارسال است."
+                    else allPaired.size.toString() + " دستگاه جفت‌شده در هات‌اسپات گوشی آماده ارسال است."
                 }
             } catch (error: Exception) {
                 if (!silent) DiagnosticLogger.error("Wi-Fi", "Device discovery failed.", error)
@@ -1073,6 +1121,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(targetHost = target.host, context = this@MainActivity)
                     ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ هات‌اسپات گوشی را بررسی کن.")
+                connected.keepAlive = true
+                connected.tcpNoDelay = true
                 connected.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
                 connected.connect(InetSocketAddress(target.host, target.port), 12_000)
                 connected.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
@@ -1190,33 +1240,86 @@ class MainActivity : ComponentActivity() {
                 }
                 wifiServerSocket = tcp
                 wifiDiscoverySocket = udp
+                startWifiHotspotServiceIfNeeded()
                 wifiStatus = "Wi-Fi آماده است؛ دریافت خودکار فعال است."
-                val discoverySocket = requireNotNull(udp)
+                val initialDiscoverySocket = requireNotNull(udp)
                 discoveryJob = launch(Dispatchers.IO) {
+                    var activeDiscoverySocket: DatagramSocket? = initialDiscoverySocket
                     val buffer = ByteArray(1500)
-                    while (isActive) {
-                        try {
-                            val request = DatagramPacket(buffer, buffer.size)
-                            discoverySocket.receive(request)
-                            if (WifiTransport.isDiscoveryRequest(request.data, request.length)) {
-                                val name = android.os.Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
-                                val response = WifiTransport.createDiscoveryResponse(
-                                    name, WifiPairingStore.localDeviceId(this@MainActivity)
-                                )
-                                discoverySocket.send(DatagramPacket(
-                                    response, response.size, request.address, request.port
-                                ))
+                    try {
+                        while (isActive && wifiMonitoringRequested) {
+                            var socket = activeDiscoverySocket
+                            if (socket == null || socket.isClosed) {
+                                try {
+                                    val replacement = withContext(Dispatchers.IO) {
+                                        DatagramSocket(null).apply {
+                                            reuseAddress = true
+                                            bind(InetSocketAddress(
+                                                java.net.InetAddress.getByName(bindAddress),
+                                                WifiTransport.DISCOVERY_PORT
+                                            ))
+                                        }
+                                    }
+                                    if (!isActive || !wifiMonitoringRequested ||
+                                        activeWifiBindAddress != bindAddress) {
+                                        replacement.close()
+                                        break
+                                    }
+                                    activeDiscoverySocket = replacement
+                                    wifiDiscoverySocket = replacement
+                                    socket = replacement
+                                    DiagnosticLogger.info(
+                                        "Wi-Fi",
+                                        "UDP discovery socket was rebound on the active hotspot address."
+                                    )
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    DiagnosticLogger.warning(
+                                        "Wi-Fi",
+                                        "UDP discovery rebind failed; retrying: ${error.message}"
+                                    )
+                                    delay(1_000L)
+                                    continue
+                                }
                             }
-                        } catch (error: SocketException) {
-                            if (isActive) wifiStatus = "جست‌وجوی شبکه متوقف شد: ${error.message}"
-                            break
+
+                            try {
+                                val request = DatagramPacket(buffer, buffer.size)
+                                requireNotNull(socket).receive(request)
+                                if (WifiTransport.isDiscoveryRequest(request.data, request.length)) {
+                                    val name = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                                    val response = WifiTransport.createDiscoveryResponse(
+                                        name, WifiPairingStore.localDeviceId(this@MainActivity)
+                                    )
+                                    requireNotNull(socket).send(DatagramPacket(
+                                        response, response.size, request.address, request.port
+                                    ))
+                                }
+                            } catch (error: java.io.IOException) {
+                                if (!isActive || !wifiMonitoringRequested) break
+                                val failedSocket = activeDiscoverySocket
+                                try { failedSocket?.close() } catch (_: Exception) { }
+                                if (wifiDiscoverySocket === failedSocket) wifiDiscoverySocket = null
+                                activeDiscoverySocket = null
+                                DiagnosticLogger.warning(
+                                    "Wi-Fi",
+                                    "UDP discovery socket failed; recreating it in one second: ${error.message}"
+                                )
+                                delay(1_000L)
+                            }
                         }
+                    } finally {
+                        try { activeDiscoverySocket?.close() } catch (_: Exception) { }
+                        if (wifiDiscoverySocket === activeDiscoverySocket) wifiDiscoverySocket = null
                     }
                 }
 
                 val server = requireNotNull(tcp)
                 while (isActive) {
                     val client = withContext(Dispatchers.IO) { server.accept() }
+                    client.keepAlive = true
+                    client.tcpNoDelay = true
                     // Bound the peer-identity read so an idle socket cannot hold the accept loop for minutes.
                     client.soTimeout = PRE_AUTH_SOCKET_TIMEOUT_MS
                     activeWifiSocket = client
@@ -1253,6 +1356,13 @@ class MainActivity : ComponentActivity() {
                         client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
                         DiagnosticLogger.info("Wi-Fi", "Plaintext incoming socket ready; transfer idle timeout is 120 seconds.")
                         val command = session.input.read()
+                        if (command == WifiTransport.COMMAND_PING && trustedPeer != null) {
+                            WifiTransport.writePingResponse(
+                                session.output,
+                                WifiPairingStore.localDeviceId(this@MainActivity)
+                            )
+                            continue
+                        }
                         if (command == WifiTransport.COMMAND_PAIR) {
                             if (trustedPeer == null && groupInviteSecret == null) {
                                 throw SecurityException("کد دعوت گروه منقضی شده است.")
@@ -1444,12 +1554,28 @@ class MainActivity : ComponentActivity() {
         wifiMulticastLock = null
     }
 
+    private fun startWifiHotspotServiceIfNeeded() {
+        try {
+            // The foreground service takes ownership of the LocalOnlyHotspot
+            // reservation and holds Wi-Fi/CPU locks while receiving is active.
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, WifiHotspotService::class.java)
+            )
+        } catch (error: Exception) {
+            DiagnosticLogger.warning(
+                "Wi-Fi",
+                "Foreground Wi-Fi service could not start; activity retains the hotspot reservation: ${error.message}"
+            )
+        }
+    }
+
     private fun stopWifiReceiving() {
         wifiMonitoringRequested = false
         wifiNetworkMonitorJob?.cancel()
         wifiNetworkMonitorJob = null
         stopWifiSocketServices()
-        try { wifiHotspotReservation?.close() } catch (_: Exception) { }
+        WifiHotspotService.release(this)
         wifiHotspotReservation = null
         wifiHotspotStartRequested = false
         wifiHotspotName = ""

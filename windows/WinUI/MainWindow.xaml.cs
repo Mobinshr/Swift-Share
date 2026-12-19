@@ -39,6 +39,7 @@ public sealed partial class MainWindow : Window
     private TcpClient? _activeWifiClient;
     private TcpClient? _activeSendWifiClient;
     private CancellationTokenSource? _wifiCancellation;
+    private CancellationTokenSource? _routeRecoveryCts;
     private CancellationTokenSource? _sendCancellation;
     private byte[]? _wifiInvitationSecret;
     private string _currentInvitation = "";

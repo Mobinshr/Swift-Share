@@ -314,28 +314,28 @@ internal static class WifiTransport
         CancellationToken cancellationToken,
         TimeSpan? timeout = null)
     {
-        ArgumentNullException.ThrowIfNull(localAddress);
-        if (localAddress.AddressFamily != AddressFamily.InterNetwork ||
-            !TryParseLastKnownIpv4Address(lastKnownAddress, out var peerAddress) ||
-            peerAddress is null ||
-            !IsOnSameLocalWifiSubnet(localAddress, peerAddress))
-            return false;
-
-        ValidateDeviceId(localDeviceId);
-        ValidateDeviceId(expectedPeerDeviceId);
-
-        using var client = new TcpClient(AddressFamily.InterNetwork)
-        {
-            NoDelay = true
-        };
-        client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
-        client.Client.Bind(new IPEndPoint(localAddress, 0));
-
-        using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        probeTimeout.CancelAfter(timeout ?? TimeSpan.FromMilliseconds(1500));
-
         try
         {
+            ArgumentNullException.ThrowIfNull(localAddress);
+            if (localAddress.AddressFamily != AddressFamily.InterNetwork ||
+                !TryParseLastKnownIpv4Address(lastKnownAddress, out var peerAddress) ||
+                peerAddress is null ||
+                !IsOnSameLocalWifiSubnet(localAddress, peerAddress))
+                return false;
+
+            ValidateDeviceId(localDeviceId);
+            ValidateDeviceId(expectedPeerDeviceId);
+
+            using var client = new TcpClient(AddressFamily.InterNetwork)
+            {
+                NoDelay = true
+            };
+            client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+            client.Client.Bind(new IPEndPoint(localAddress, 0));
+
+            using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            probeTimeout.CancelAfter(timeout ?? TimeSpan.FromMilliseconds(1500));
+
             await client.ConnectAsync(peerAddress, TcpPort, probeTimeout.Token);
             using var stream = client.GetStream();
             WritePeerIdentity(stream, localDeviceId, localDeviceName);
@@ -344,10 +344,6 @@ internal static class WifiTransport
             return await ReadPingResponseAsync(stream, expectedPeerDeviceId, probeTimeout.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return false;
-        }
-        catch (SocketException)
         {
             return false;
         }

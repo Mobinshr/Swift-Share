@@ -33,6 +33,19 @@ class TransferProtocolTest {
     }
 
     @Test
+    fun longUnicodeFilenameIsLimitedByUtf8BytesWithoutSplittingCharacters() {
+        val longName = "م".repeat(140) + ".pdf"
+        val safeName = TransferProtocol.sanitizeFileName(longName)
+        assertTrue(safeName.toByteArray(Charsets.UTF_8).size <= 255)
+        assertEquals(safeName, String(safeName.toByteArray(Charsets.UTF_8), Charsets.UTF_8))
+
+        val bytes = ByteArrayOutputStream()
+        TransferProtocol.writeHeader(DataOutputStream(bytes), longName, 0L, ByteArray(32))
+        val decoded = TransferProtocol.readHeader(DataInputStream(ByteArrayInputStream(bytes.toByteArray())))
+        assertEquals(safeName, decoded.fileName)
+    }
+
+    @Test
     fun unsupportedProtocolVersionIsRejected() {
         val bytes = ByteArrayOutputStream()
         val output = DataOutputStream(bytes)

@@ -109,6 +109,20 @@ class WifiTransportTest {
         assertTrue(parsed.pairingRequest)
     }
 
+
+    @Test
+    fun tcpProbePongIncludesTheStablePeerId() {
+        val output = ByteArrayOutputStream()
+        WifiTransport.writePingResponse(output, deviceId)
+
+        assertTrue(
+            WifiTransport.readPingResponse(ByteArrayInputStream(output.toByteArray()), deviceId)
+        )
+        assertFalse(
+            WifiTransport.readPingResponse(ByteArrayInputStream(output.toByteArray()), "ffffffffffffffffffffffffffffffff")
+        )
+    }
+
     @Test
     fun malformedDiscoveryResponsesAreIgnored() {
         val malformed = "SWIFT-SHARE-DEVICE/2|not-a-port|$deviceId|???".toByteArray()

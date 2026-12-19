@@ -218,8 +218,8 @@ public sealed partial class MainWindow : Window
         IncomingShareCountText.Text = english ? $"{_incomingShares.Count} files" : $"{_incomingShares.Count} فایل";
         SecurityTitleText.Text = english ? "Connection warning" : "هشدار امنیت اتصال";
         SecurityDetailsText.Text = english
-            ? "Wi-Fi filenames and file contents are sent in plaintext. Other devices on the hotspot may inspect or alter the traffic. Use only a private hotspot and do not send sensitive files."
-            : "نام و محتوای فایل‌ها روی Wi-Fi بدون رمزنگاری ارسال می‌شود. دستگاه‌های دیگر روی هات‌اسپات ممکن است ترافیک را ببینند یا تغییر دهند. فقط از هات‌اسپات خصوصی استفاده کن و فایل حساس نفرست.";
+            ? "Wi-Fi filenames and file contents are sent in plaintext. Other devices on the hotspot may inspect or alter the traffic. Pairing records are also stored unencrypted locally. Use only a private hotspot and do not send sensitive files."
+            : "نام و محتوای فایل‌ها روی Wi-Fi بدون رمزنگاری ارسال می‌شود. دستگاه‌های دیگر روی هات‌اسپات ممکن است ترافیک را ببینند یا تغییر دهند. اطلاعات جفت‌شده نیز روی دستگاه رمزنگاری نمی‌شود؛ فقط از هات‌اسپات خصوصی استفاده کن و فایل حساس نفرست.";
         IntegrityDetailsText.Text = english
             ? "Files are committed on the receiver only after full SHA-256 verification."
             : "فایل فقط پس از بررسی کامل SHA-256 در مقصد ثبت می‌شود.";

@@ -71,6 +71,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1.08*" />
@@ -265,6 +266,65 @@
                                            Foreground="#83E3C5" TextWrapping="Wrap" FontSize="12" />
                             </Border>
                         </StackPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="ConversationPanel" Grid.Row="1" Grid.Column="0"
+                            Grid.ColumnSpan="2" Spacing="12" Margin="4,8" Visibility="Collapsed">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="3">
+                            <TextBlock x:Name="ConversationTitleText" Text="مکالمهٔ اشتراک‌گذاری"
+                                       FontSize="20" FontWeight="Bold" Foreground="#F3F7FC" />
+                            <TextBlock x:Name="ConversationSubtitleText"
+                                       Text="فایل‌هایی که دستگاه مقابل می‌فرستد اینجا نمایش داده می‌شوند."
+                                       FontSize="12" Foreground="#91A7C0" />
+                        </StackPanel>
+                        <Border Grid.Column="1" Padding="10,6" CornerRadius="10"
+                                Background="#173D3B" VerticalAlignment="Center">
+                            <TextBlock x:Name="IncomingShareCountText" Text="۰ فایل"
+                                       Foreground="#83E3C5" FontSize="12" FontWeight="SemiBold" />
+                        </Border>
+                    </Grid>
+                    <TextBlock x:Name="ConversationEmptyText"
+                               Text="هنوز فایلی دریافت نشده است. پس از ارسال طرف مقابل، پیام فایل اینجا ظاهر می‌شود."
+                               Foreground="#91A7C0" TextWrapping="Wrap" Margin="6,14" />
+                    <ListView x:Name="IncomingShareList" MaxHeight="360"
+                              IsItemClickEnabled="True" ItemClick="IncomingShareList_ItemClick"
+                              SelectionMode="None" Background="Transparent" BorderThickness="0">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="#12243A" BorderBrush="#2B4561"
+                                        BorderThickness="1" CornerRadius="16"
+                                        Padding="13" Margin="0,0,0,8">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="46" Height="46" CornerRadius="13"
+                                                Background="#1B3B50" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Glyph}" FontSize="25"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                                       Foreground="#F3F7FC" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Kind}" FontSize="11"
+                                                       Foreground="#88D8FF" />
+                                            <TextBlock Text="{Binding Details}" FontSize="11"
+                                                       Foreground="#91A7C0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <FontIcon Grid.Column="2" Glyph="&#xE8A7;" FontSize="17"
+                                                  Foreground="#83E3C5" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
                 </StackPanel>
             </Grid>
         </ScrollViewer>

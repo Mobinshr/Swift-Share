@@ -199,6 +199,8 @@ internal fun MainScreen(
     onSend: () -> Unit,
     onAcceptIncoming: () -> Unit,
     onRejectIncoming: () -> Unit,
+    receivedItems: List<ReceivedShareItem>,
+    onOpenReceivedItem: (ReceivedShareItem) -> Unit,
     wifiDevices: List<WifiPeer>,
     selectedWifiHost: String,
     wifiStatus: String,
@@ -256,6 +258,7 @@ internal fun MainScreen(
                     onSelectWifi = onSelectWifi, onSend = onSend, onCancelSend = onCancelSend
                 )
             }
+            item { ShareConversationSection(receivedItems, onOpenReceivedItem) }
         }
         item { SecurityAssuranceCard() }
         if (!wifiHotspotStatus.isBlank() && connected) {
@@ -474,6 +477,102 @@ private fun ConnectedDashboard(
             Text(wifiStatus, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+@androidx.compose.runtime.Composable
+private fun ShareConversationSection(
+    items: List<ReceivedShareItem>,
+    onOpen: (ReceivedShareItem) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().animateContentSize()
+            .background(SharePalette.Surface, RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("مکالمهٔ اشتراک‌گذاری", color = SharePalette.Text,
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("فایل‌هایی که دستگاه مقابل می‌فرستد اینجا نمایش داده می‌شوند.",
+                    color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            Surface(shape = RoundedCornerShape(10.dp), color = SharePalette.Primary.copy(alpha = 0.12f)) {
+                Text("${items.size} فایل", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    color = SharePalette.Primary, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+        if (items.isEmpty()) {
+            Text("هنوز فایلی دریافت نشده است. پس از ارسال طرف مقابل، پیام فایل اینجا ظاهر می‌شود.",
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                color = SharePalette.Muted, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            items.take(40).forEach { item ->
+                val (kind, glyph) = receivedFileKind(item)
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { onOpen(item) },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = SharePalette.SurfaceRaised)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(46.dp),
+                            shape = RoundedCornerShape(13.dp),
+                            color = SharePalette.Primary.copy(alpha = 0.12f)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(glyph, style = MaterialTheme.typography.headlineSmall)
+                            }
+                        }
+                        Spacer(Modifier.width(11.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(item.name, color = SharePalette.Text, fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMedium, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis)
+                            Text("$kind · ${formatShareSize(item.sizeBytes)}",
+                                color = SharePalette.Primary, style = MaterialTheme.typography.labelSmall)
+                            Text("از ${item.senderName} · ${item.receivedAt}",
+                                color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        TextButton(onClick = { onOpen(item) }) { Text("باز کردن") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun receivedFileKind(item: ReceivedShareItem): Pair<String, String> {
+    val extension = item.name.substringAfterLast('.', "").lowercase()
+    return when {
+        item.mimeType.startsWith("image/") || extension in setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "bmp") ->
+            "عکس" to "🖼️"
+        item.mimeType.startsWith("video/") || extension in setOf("mp4", "mkv", "mov", "avi", "webm", "3gp", "m4v") ->
+            "ویدیو" to "🎬"
+        item.mimeType.startsWith("audio/") || extension in setOf("mp3", "wav", "aac", "flac", "ogg", "m4a") ->
+            "صوت" to "🎵"
+        extension in setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf") ->
+            "سند" to "📄"
+        extension in setOf("zip", "rar", "7z", "tar", "gz") ->
+            "فایل فشرده" to "🗜️"
+        else -> "فایل" to "📦"
+    }
+}
+
+private fun formatShareSize(bytes: Long): String {
+    if (bytes < 1024L) return "$bytes بایت"
+    val units = arrayOf("کیلوبایت", "مگابایت", "گیگابایت")
+    var value = bytes.toDouble()
+    var unit = -1
+    do {
+        value /= 1024.0
+        unit++
+    } while (value >= 1024.0 && unit < units.lastIndex)
+    return "${"%.1f".format(value)} ${units[unit]}"
 }
 
 @androidx.compose.runtime.Composable

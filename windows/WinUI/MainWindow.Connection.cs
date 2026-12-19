@@ -117,6 +117,7 @@ public sealed partial class MainWindow
         _preferences.Save();
 
         using var client = new TcpClient();
+        ConfigureTcpClient(client);
         var localWifiAddress = GetPreferredLocalIpv4Address();
         client.Client.Bind(new IPEndPoint(localWifiAddress, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -194,13 +195,48 @@ public sealed partial class MainWindow
         {
             AppDiagnostics.Verbose("Wi-Fi", "Starting paired-device discovery.");
             var bindAddress = GetPreferredLocalIpv4Address();
+            var cancellationToken = _wifiCancellation?.Token ?? CancellationToken.None;
             var found = await WifiTransport.DiscoverAsync(
                 bindAddress,
                 TimeSpan.FromSeconds(3),
-                _wifiCancellation?.Token ?? CancellationToken.None);
-            var trusted = found
-                .Where(peer => WifiPairingStore.GetSecret(peer.DeviceId) is not null)
+                cancellationToken);
+
+            // Refresh the saved peer address whenever subnet-directed UDP discovery works.
+            // If UDP discovery is blocked or loses a response, probe the last known
+            // same-subnet address over the paired TCP listener instead.
+            var trusted = new List<WifiPeer>();
+            foreach (var peer in found)
+            {
+                var secret = WifiPairingStore.GetSecret(peer.DeviceId);
+                if (secret is null) continue;
+                WifiPairingStore.SavePeer(peer.DeviceId, peer.Name, peer.AddressText, secret);
+                trusted.Add(peer with { PairingSecret = secret });
+            }
+
+            var knownPeers = WifiPairingStore.GetPeers()
+                .Where(saved => trusted.All(peer => peer.DeviceId != saved.DeviceId))
+                .Take(12)
                 .ToArray();
+            var recoveredPeers = await Task.WhenAll(knownPeers.Select(async saved =>
+            {
+                var secret = WifiPairingStore.GetSecret(saved.DeviceId);
+                if (secret is null ||
+                    !WifiTransport.TryParseLastKnownIpv4Address(saved.Host, out var address) ||
+                    address is null)
+                    return null;
+
+                var reachable = await WifiTransport.ProbePairedPeerAsync(
+                    bindAddress,
+                    saved.Host,
+                    _preferences.WifiDeviceId,
+                    Environment.MachineName,
+                    saved.DeviceId,
+                    cancellationToken);
+                return reachable
+                    ? new WifiPeer(saved.Name, address, WifiTransport.TcpPort, saved.DeviceId, secret)
+                    : null;
+            }));
+            trusted.AddRange(recoveredPeers.OfType<WifiPeer>());
 
             var selectedId = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId;
             _wifiDevices.Clear();
@@ -216,9 +252,9 @@ public sealed partial class MainWindow
             GroupDevicesList.SelectedItem = selected;
             UpdateDeviceUi();
 
-            if (trusted.Length > 0)
+            if (trusted.Count > 0)
             {
-                GroupConnectionStatus.Text = trusted.Length + AppLocalization.T(
+                GroupConnectionStatus.Text = trusted.Count + AppLocalization.T(
                     " دستگاه جفت‌شده آماده انتقال است.",
                     " paired device(s) ready for transfer.");
                 if (_pendingWifiFiles.Length > 0 && _sendCancellation is null && !_sendQueuePausedByUser)
@@ -231,7 +267,7 @@ public sealed partial class MainWindow
                     "Connect this PC to the phone hotspot and scan the QR code once.");
             }
 
-            AppDiagnostics.Info("Wi-Fi", $"Discovery completed. Visible={found.Count}; Paired={trusted.Length}");
+            AppDiagnostics.Info("Wi-Fi", $"Discovery completed. UDP visible={found.Count}; paired including TCP fallback={trusted.Count}.");
         }
         catch (OperationCanceledException) when (_wifiCancellation?.IsCancellationRequested == true)
         {
@@ -435,31 +471,106 @@ public sealed partial class MainWindow
         }
     }
 
+    private static void ConfigureTcpClient(TcpClient client)
+    {
+        client.NoDelay = true;
+        client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+    }
+
+    private void CancelPendingRouteRecovery()
+    {
+        var pending = _routeRecoveryCts;
+        _routeRecoveryCts = null;
+        try { pending?.Cancel(); } catch { }
+        pending?.Dispose();
+    }
+
     private void OnNetworkAddressChanged(object? sender, EventArgs e)
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            // Windows can raise this event for VPN, Ethernet, or another adapter.
-            // Keep the session when the exact bound Wi-Fi route is still healthy.
+            // Ignore route events when the user has not explicitly started a session.
+            if (!_wifiConnectionRequested)
+            {
+                CancelPendingRouteRecovery();
+                return;
+            }
+
+            // Events from VPN, Ethernet, or another adapter must not disturb a
+            // still-healthy binding to the phone hotspot.
             if (!WifiRouteChangePolicy.ShouldStopServicesOnAddressChange(
                     AreWifiServicesReady,
                     IsBoundWifiRouteAvailable()))
+            {
+                CancelPendingRouteRecovery();
+                return;
+            }
+
+            CancelPendingRouteRecovery();
+            _routeRecoveryCts = new CancellationTokenSource();
+            _ = RecoverWifiServicesAsync(_routeRecoveryCts.Token);
+        });
+    }
+
+    private async Task RecoverWifiServicesAsync(CancellationToken token, int delayMilliseconds = 2500)
+    {
+        try
+        {
+            await Task.Delay(delayMilliseconds, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (token.IsCancellationRequested) return;
+        DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (token.IsCancellationRequested || !_wifiConnectionRequested)
                 return;
 
-            _wifiConnectionRequested = false;
-            _showGroupInvitation = false;
+            // Re-check the exact original interface after the DHCP/hotspot handoff
+            // grace period. A transient address notification should not tear down
+            // a route that has already recovered.
+            if (AreWifiServicesReady && IsBoundWifiRouteAvailable())
+            {
+                CancelPendingRouteRecovery();
+                return;
+            }
+
+            if (_startingWifiServices)
+            {
+                _ = RecoverWifiServicesAsync(token, 250);
+                return;
+            }
+
+            const string faMessage =
+                "مسیر هات‌اسپات تغییر کرده؛ در حال بازیابی خودکار اتصال Wi-Fi…";
+            const string enMessage =
+                "The hotspot route changed. Recovering the Wi-Fi session automatically…";
+            GroupConnectionStatus.Text = AppLocalization.T(faMessage, enMessage);
+            WifiStatusText.Text = GroupConnectionStatus.Text;
+            AppDiagnostics.Warning("Wi-Fi", "The original bound route was unavailable after the recovery grace period; attempting a controlled rebind.");
+
             CancelActiveSend();
             StopWifiReceiving();
             GroupQrPanel.Visibility = Visibility.Collapsed;
-            GroupActionsPanel.Visibility = Visibility.Visible;
 
-            const string faMessage =
-                "مسیر Wi-Fi انتخاب‌شده تغییر کرد؛ اتصال برای جلوگیری از ادامهٔ انتقال روی مسیر نامعتبر متوقف شد. به هات‌اسپات گوشی وصل شو و دوباره اتصال را آغاز کن.";
-            const string enMessage =
-                "The selected Wi-Fi route changed. The session was stopped rather than continuing on a stale network path. Reconnect to the phone hotspot and start again.";
-            GroupConnectionStatus.Text = AppLocalization.T(faMessage, enMessage);
-            WifiStatusText.Text = GroupConnectionStatus.Text;
-            AppDiagnostics.Warning("Wi-Fi", "The bound Wi-Fi interface or address is no longer available. Services and pending transfers were stopped.");
+            var restarted = await EnsureWifiServicesStartedAsync();
+            if (!restarted)
+            {
+                GroupActionsPanel.Visibility = Visibility.Visible;
+                const string faFailure =
+                    "بازیابی خودکار انجام نشد؛ به هات‌اسپات گوشی وصل شو و دوباره «ایجاد گروه» یا «جست‌وجو» را بزن.";
+                const string enFailure =
+                    "Automatic recovery failed. Reconnect to the phone hotspot and choose Create group or Search again.";
+                GroupConnectionStatus.Text = AppLocalization.T(faFailure, enFailure);
+                WifiStatusText.Text = GroupConnectionStatus.Text;
+            }
+            else
+            {
+                AppDiagnostics.Info("Wi-Fi", "Wi-Fi services were rebound successfully after the route-change grace period.");
+            }
         });
     }
 

@@ -187,6 +187,25 @@ private fun cleanupInstalledUpdate(context: Context) {
     }
 }
 
+private fun restorePendingUpdate(context: Context): File? {
+    val preferences = context.getSharedPreferences(UPDATE_PREFS, Context.MODE_PRIVATE)
+    val pendingVersion = preferences.getString(PENDING_UPDATE_VERSION, null)
+    val apk = File(context.cacheDir, UPDATE_APK_FILE)
+    if (pendingVersion.isNullOrBlank()) {
+        apk.delete()
+        return null
+    }
+    if (pendingVersion == BuildConfig.VERSION_NAME ||
+        !isNewerVersion(pendingVersion, BuildConfig.VERSION_NAME) ||
+        !apk.isFile || apk.length() <= 0L
+    ) {
+        apk.delete()
+        preferences.edit().remove(PENDING_UPDATE_VERSION).apply()
+        return null
+    }
+    return apk
+}
+
 class UpdateCleanupReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {

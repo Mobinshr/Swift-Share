@@ -146,7 +146,7 @@ public sealed partial class MainWindow
                         () => WifiPlainSession.Open(networkStream), token);
                     client.ReceiveTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
                     client.SendTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
-                    AppDiagnostics.Info("Wi-Fi", "Authenticated incoming session; transfer idle timeout is 120 seconds.");
+                    AppDiagnostics.Info("Wi-Fi", "Plaintext incoming socket ready; transfer idle timeout is 120 seconds.");
                     var command = plainSession.Stream.ReadByte();
 
                     if (command == WifiTransport.PairCommand)

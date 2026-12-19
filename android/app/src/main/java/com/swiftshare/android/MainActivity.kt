@@ -1026,7 +1026,10 @@ class MainActivity : ComponentActivity() {
                     completed++
                 }
                 if (completed > 1) {
-                    wifiStatus = "${completed} فایل از طریق Wi-Fi ارسال و در مقصد تأیید شد."
+                    // Do not overwrite the failure message for a later item in the queue.
+                    if (pendingWifiUris.isEmpty()) {
+                        wifiStatus = "${completed} فایل از طریق Wi-Fi ارسال و در مقصد تأیید شد."
+                    }
                     history = "ارسال Wi-Fi به ${target.name}: ${completed} فایل"
                 }
             } catch (cancelled: CancellationException) {

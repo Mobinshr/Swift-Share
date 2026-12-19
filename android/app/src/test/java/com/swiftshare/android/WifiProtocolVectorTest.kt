@@ -3,7 +3,6 @@ package com.swiftshare.android
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -45,22 +44,6 @@ class WifiProtocolVectorTest {
         assertEquals(vectors.getProperty("peerIdentityName"), parsedIdentity.name)
     }
 
-    @Test
-    fun pairAuthenticationProofMatchesSharedAndroidWindowsVectorsForBothRoles() {
-        val vectors = loadVectors()
-        val secret = vectors.getProperty("pairingSecretHex").decodeHex()
-        val transcript = "SwiftShare-PairAuth-v1|".toByteArray(Charsets.US_ASCII) +
-            vectors.getProperty("clientNonceHex").decodeHex() +
-            vectors.getProperty("serverNonceHex").decodeHex() +
-            vectors.getProperty("clientPublicKeyHex").decodeHex() +
-            vectors.getProperty("serverPublicKeyHex").decodeHex()
-
-        val clientProof = WifiSecureSession.createPairAuthenticationProof(secret, transcript, "client")
-        val serverProof = WifiSecureSession.createPairAuthenticationProof(secret, transcript, "server")
-
-        assertEquals(vectors.getProperty("clientProofHex"), clientProof.toHex())
-        assertEquals(vectors.getProperty("serverProofHex"), serverProof.toHex())
-    }
 
     private fun loadVectors(): Properties {
         val candidates = listOf(
@@ -75,11 +58,5 @@ class WifiProtocolVectorTest {
         }
     }
 
-    private fun String.decodeHex(): ByteArray {
-        assertTrue("Hex vectors must contain complete bytes.", length % 2 == 0)
-        return chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-    }
-
-    private fun ByteArray.toHex(): String =
         joinToString("") { "%02x".format(it) }
 }

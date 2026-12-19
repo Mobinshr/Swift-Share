@@ -290,7 +290,7 @@
                     </Grid>
                     <TextBlock x:Name="ConversationEmptyText"
                                Text="هنوز فایلی دریافت نشده است. پس از ارسال طرف مقابل، پیام فایل اینجا ظاهر می‌شود."
-                               Foreground="#91A7C0" TextWrapping="Wrap" Padding="6,14" />
+                               Foreground="#91A7C0" TextWrapping="Wrap" Margin="6,14" />
                     <ListView x:Name="IncomingShareList" MaxHeight="360"
                               IsItemClickEnabled="True" ItemClick="IncomingShareList_ItemClick"
                               SelectionMode="None" Background="Transparent" BorderThickness="0">

@@ -166,7 +166,7 @@ internal fun PermissionsIntroDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("برای کارکرد کامل Swift Share، دسترسی‌های زیر لازم‌اند:")
-                Text("• دوربین: اسکن کد QR و جفت‌سازی امن")
+                Text("• دوربین: اسکن کد QR و جفت‌سازی QR")
                 Text("• شبکه Wi-Fi: ایجاد هات‌اسپات یا پیوستن به گروه دستگاه دیگر")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     Text("• دستگاه‌های Wi-Fi نزدیک: راه‌اندازی اتصال مستقیم")
@@ -403,7 +403,7 @@ private fun ConnectionHeroCard(onCreateGroup: () -> Unit, onJoinGroup: () -> Uni
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Wifi, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(25.dp)) }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("انتقال مستقیم و امن", color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("انتقال مستقیم بدون رمزنگاری", color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("بدون کابل، مودم یا اینترنت؛ گوشی میزبان اتصال است.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -585,15 +585,15 @@ private fun SecurityAssuranceCard() {
         Surface(
             modifier = Modifier.size(38.dp),
             shape = RoundedCornerShape(12.dp),
-            color = SharePalette.Mint.copy(alpha = 0.10f)
+            color = Color(0xFFFFC27A).copy(alpha = 0.10f)
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Info, contentDescription = null, tint = SharePalette.Mint, modifier = Modifier.size(19.dp))
+                Icon(Icons.Rounded.Info, contentDescription = null, tint = Color(0xFFFFC27A), modifier = Modifier.size(19.dp))
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("انتقال رمزنگاری‌شده", color = SharePalette.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text("جفت‌سازی QR، تأیید دریافت و بررسی صحت فایل با SHA-256", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+            Text("انتقال بدون رمزنگاری", color = Color(0xFFFFC27A), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text("نام و محتوای فایل‌ها روی Wi-Fi قابل مشاهده است؛ فقط از هات‌اسپات خصوصی استفاده کن.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

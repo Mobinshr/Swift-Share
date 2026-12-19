@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.0.7]
+
+- Add a polished Windows in-app update panel with a live download progress bar, percentage, and clear download, verification, and installation stages in Persian and English.
+- Allow users to cancel an in-progress Windows update download; the incomplete temporary download is removed safely and the update remains available to retry.
+
 ## [4.0.6]
 
 - Replace the Windows upgrade-test dependency on a hard-coded v4.0.3 installer with the newest published stable release below the build version, validating the prior release's own GitHub SHA-256 digest.

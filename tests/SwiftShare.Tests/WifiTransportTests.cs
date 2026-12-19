@@ -10,6 +10,37 @@ public sealed class WifiTransportTests
     private const string DeviceId = "0123456789abcdef0123456789abcdef";
 
     [Fact]
+    public void ChatMessageUsesSharedBigEndianUtf8FrameAndAcknowledgement()
+    {
+        using var output = new MemoryStream();
+        WifiTransport.WriteChatMessage(output, "Hello");
+        Assert.Equal(
+            new byte[] { 6, 0, 0, 0, 5, 72, 101, 108, 108, 111 },
+            output.ToArray());
+
+        output.Position = 0;
+        Assert.Equal(WifiTransport.ChatMessageCommand, output.ReadByte());
+        Assert.Equal("Hello", WifiTransport.ReadChatMessage(output));
+
+        using var acknowledgement = new MemoryStream();
+        WifiTransport.WriteChatMessageAcknowledgement(acknowledgement);
+        Assert.Equal(new byte[] { 7 }, acknowledgement.ToArray());
+        acknowledgement.Position = 0;
+        Assert.True(WifiTransport.ReadChatMessageAcknowledgement(acknowledgement));
+        using var invalidAcknowledgement = new MemoryStream(new byte[] { 6 });
+        Assert.False(WifiTransport.ReadChatMessageAcknowledgement(invalidAcknowledgement));
+    }
+
+    [Fact]
+    public void ChatMessageRejectsInvalidLengthsAndMalformedUtf8()
+    {
+        using var zeroLength = new MemoryStream(new byte[] { 0, 0, 0, 0 });
+        Assert.Throws<InvalidDataException>(() => WifiTransport.ReadChatMessage(zeroLength));
+        using var malformedUtf8 = new MemoryStream(new byte[] { 0, 0, 0, 2, 0xC3, 0x28 });
+        Assert.Throws<InvalidDataException>(() => WifiTransport.ReadChatMessage(malformedUtf8));
+    }
+
+    [Fact]
     public void DiscoveryResponsesRoundTripDeviceNamePortAndStableId()
     {
         var response = WifiTransport.CreateDiscoveryResponse("My Android Phone", DeviceId);

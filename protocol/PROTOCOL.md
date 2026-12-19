@@ -14,7 +14,7 @@ The encrypted session layer has been removed. After TCP connects, the client sen
 
 There is no P-256 ECDH exchange, HKDF derivation, HMAC peer proof, AES-GCM record framing, network confidentiality, or cryptographic authentication of the remote device. The QR invitation still carries pairing information and the apps remember paired device IDs locally, but these application-level checks are not a secure network identity proof. A device with access to the hotspot may spoof a remembered device ID or inspect/modify traffic.
 
-Android continues to protect its local pairing store using Android Keystore. Windows continues to protect its local pairing store using current-user DPAPI. These protect stored data on each device only; they do not encrypt the network stream.
+Pairing records and their invitation tokens are also stored as plain text in Android app preferences and the Windows user profile. Existing encrypted pairing records from v4.0.9 are not read by this diagnostic version; both devices must be paired again with a fresh QR invitation.
 
 The receiving app still asks the user to approve every incoming file. This is a consent step, not cryptographic authentication.
 

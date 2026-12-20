@@ -89,7 +89,7 @@ public sealed partial class MainWindow
         };
         var copyReport = new Button
         {
-            Content = AppLocalization.T("کپی گزارش برای ارسال در چت", "Copy report to paste into chat"),
+            Content = AppLocalization.T("کپی گزارش", "Copy report"),
             HorizontalAlignment = HorizontalAlignment.Left,
             MinHeight = 40,
             Padding = new Thickness(15, 8, 15, 8),
@@ -105,8 +105,8 @@ public sealed partial class MainWindow
             package.SetText(AppDiagnostics.BuildReportText());
             Clipboard.SetContent(package);
             reportFeedback.Text = AppLocalization.T(
-                "گزارش کپی شد؛ آن را در پیام یا چت جای‌گذاری کن.",
-                "Report copied. Paste it into your message or chat.");
+                "گزارش کپی شد.",
+                "Report copied.");
         };
 
         var panel = new StackPanel { Spacing = 13, MinWidth = 420, Margin = new Thickness(4, 2, 4, 4) };

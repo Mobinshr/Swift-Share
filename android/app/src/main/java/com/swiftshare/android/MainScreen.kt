@@ -165,16 +165,15 @@ internal fun PermissionsIntroDialog(
         onDismissRequest = onDismiss,
         title = { Text("مجوزهای لازم") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("برای کارکرد کامل Swift Share، دسترسی‌های زیر لازم‌اند:")
-                Text("• دوربین: اسکن کد QR و جفت‌سازی QR")
-                Text("• شبکه Wi-Fi: ایجاد هات‌اسپات یا پیوستن به گروه دستگاه دیگر")
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("برای اتصال و انتقال فایل، این مجوزها لازم‌اند:")
+                Text("• دوربین: اسکن QR")
+                Text("• Wi-Fi: ایجاد یا پیوستن به هات‌اسپات")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    Text("• دستگاه‌های Wi-Fi نزدیک: راه‌اندازی اتصال مستقیم")
+                    Text("• دستگاه‌های Wi-Fi نزدیک: اتصال مستقیم")
                 } else {
-                    Text("• مکان‌یابی در Android 10 تا 12: الزام خود اندروید برای راه‌اندازی هات‌اسپات؛ برنامه مختصات GPS را نمی‌خواند.")
+                    Text("• مکان‌یابی: الزام Android 10 تا 12 برای راه‌اندازی هات‌اسپات")
                 }
-                Text("پس از ادامه، پنجره‌های رسمی اندروید برای تأیید هر گروه مجوز نمایش داده می‌شوند. می‌توانی هر مجوز را جداگانه رد کنی؛ قابلیت مربوط به آن مجوز در دسترس نخواهد بود.")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = dontShowAgain, onCheckedChange = onDontShowAgainChange)
                     Text("دیگر نشان داده نشود", color = SharePalette.Text)
@@ -279,7 +278,7 @@ internal fun MainScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        "ابتدا رایانه را به شبکهٔ هات‌اسپات گوشی وصل کنید؛ سپس در ویندوز «پیوستن به گروه» را بزنید و کد دعوت را وارد کنید.",
+                        "لپ‌تاپ را به هات‌اسپات وصل کن و کد دعوت را در ویندوز وارد کن.",
                         color = SharePalette.Muted,
                         style = MaterialTheme.typography.bodyMedium
                     )
@@ -293,14 +292,14 @@ internal fun MainScreen(
                         )
                     } else {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text("در انتظار آماده‌شدن هات‌اسپات و نشانی شبکه…", color = SharePalette.Muted)
+                        Text("در حال آماده‌سازی اتصال…", color = SharePalette.Muted)
                     }
                     if (wifiHotspotName.isNotBlank()) {
                         Text("نام شبکه: $wifiHotspotName", color = SharePalette.Text, fontWeight = FontWeight.SemiBold)
                         Text("رمز شبکه: $wifiHotspotPassword", color = SharePalette.Muted)
                     }
                     if (groupInvitation.isNotBlank()) {
-                        Text("کد دعوت (برای واردکردن در ویندوز):", color = SharePalette.Muted)
+                        Text("کد دعوت", color = SharePalette.Muted)
                         Text(
                             groupInvitation,
                             color = SharePalette.Primary,
@@ -383,7 +382,6 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
             }
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text("Swift Share", color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("مستقیم • خصوصی • سریع", color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall, letterSpacing = 0.3.sp)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -424,48 +422,16 @@ private fun ConnectionHeroCard(onCreateGroup: () -> Unit, onJoinGroup: () -> Uni
             Surface(modifier = Modifier.size(48.dp), shape = RoundedCornerShape(16.dp), color = SharePalette.Primary.copy(alpha = 0.14f)) {
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Wifi, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(25.dp)) }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("انتقال مستقیم بدون رمزنگاری", color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("بدون کابل، مودم یا اینترنت؛ گوشی میزبان اتصال است.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Surface(shape = RoundedCornerShape(12.dp), color = SharePalette.Mint.copy(alpha = 0.10f), border = BorderStroke(1.dp, SharePalette.Mint.copy(alpha = 0.18f))) {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(7.dp).background(SharePalette.Mint, CircleShape))
-                Text("آماده برای ایجاد اتصال", color = SharePalette.Mint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("اتصال مستقیم", color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             ActionButton(modifier = Modifier.fillMaxWidth(), label = "ایجاد گروه", icon = Icons.Rounded.Wifi, accent = SharePalette.Primary, onClick = onCreateGroup)
             ActionButton(modifier = Modifier.fillMaxWidth(), label = "پیوستن به گروه", icon = Icons.Rounded.QrCodeScanner, accent = SharePalette.SurfaceRaised, contentColor = SharePalette.Text, onClick = onJoinGroup)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.weight(1f)) { ConnectionStepChip("۱  هات‌اسپات") }
-            Box(Modifier.weight(1f)) { ConnectionStepChip("۲  اسکن QR") }
-            Box(Modifier.weight(1f)) { ConnectionStepChip("۳  ارسال فایل") }
-        }
     }
 }
-
-@androidx.compose.runtime.Composable
-private fun ConnectionStepChip(label: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            label,
-            color = SharePalette.Muted,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
 
 @androidx.compose.runtime.Composable
 private fun ConnectedDashboard(
@@ -483,15 +449,10 @@ private fun ConnectedDashboard(
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("گروه متصل است", color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("دستگاه‌های مورداعتماد آمادهٔ انتقال هستند", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-            }
-            Surface(shape = RoundedCornerShape(10.dp), color = SharePalette.Mint.copy(alpha = 0.12f)) {
-                Text("آنلاین", modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), color = SharePalette.Mint, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             }
         }
         Text("دستگاه‌های جفت‌شده", color = SharePalette.Muted, style = MaterialTheme.typography.labelLarge)
         wifiDevices.forEach { peer -> DeviceItem(name = peer.name, detail = peer.host, selected = selectedWifiHost == peer.host, icon = Icons.Rounded.Devices, onClick = { onSelectWifi(peer.host) }) }
-        Text("هر دو دستگاه می‌توانند فایل ارسال و دریافت کنند.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
         ActionButton(modifier = Modifier.fillMaxWidth(), label = if (sending) "در حال ارسال…" else "انتخاب فایل و ارسال", icon = Icons.Rounded.Send, accent = SharePalette.Primary, enabled = !sending, onClick = onSend)
         if (sending || progress > 0f) ConnectionCard(wifiReceiving, wifiStatus, progress, sending, onCancelSend)
         else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -516,8 +477,6 @@ private fun ShareConversationSection(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("مکالمهٔ اشتراک‌گذاری", color = SharePalette.Text,
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("فایل‌هایی که دستگاه مقابل می‌فرستد اینجا نمایش داده می‌شوند.",
-                    color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
             }
             Surface(shape = RoundedCornerShape(10.dp), color = SharePalette.Primary.copy(alpha = 0.12f)) {
                 Text("${items.size} فایل", modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -525,7 +484,7 @@ private fun ShareConversationSection(
             }
         }
         if (items.isEmpty()) {
-            Text("هنوز فایلی دریافت نشده است. پس از ارسال طرف مقابل، پیام فایل اینجا ظاهر می‌شود.",
+            Text("هنوز فایلی دریافت نشده است.",
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                 color = SharePalette.Muted, style = MaterialTheme.typography.bodyMedium)
         } else {
@@ -614,8 +573,8 @@ private fun SecurityAssuranceCard() {
             }
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("انتقال بدون رمزنگاری", color = Color(0xFFFFC27A), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text("فایل‌ها روی Wi-Fi قابل مشاهده‌اند و اطلاعات جفت‌شده هم بدون رمز ذخیره می‌شود؛ فقط از هات‌اسپات خصوصی استفاده کن.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+            Text("هشدار امنیت", color = Color(0xFFFFC27A), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text("انتقال Wi-Fi رمزنگاری نمی‌شود؛ فقط از هات‌اسپات خصوصی استفاده کن.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -659,7 +618,6 @@ private fun HotspotInfoCard(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text("نقطه اتصال گوشی", color = SharePalette.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("شبکهٔ مستقیم برای ارتباط با رایانه", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
         Text(status, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
@@ -678,11 +636,6 @@ private fun HotspotInfoCard(
                     TextButton(onClick = onCopyPassword) { Text("کپی رمز") }
                 }
             }
-            Text(
-                "لپ‌تاپ را به این شبکه وصل کن؛ سپس QR ویندوز را با گوشی اسکن کن. اینترنت لازم نیست.",
-                color = SharePalette.Muted,
-                style = MaterialTheme.typography.bodySmall
-            )
         } else {
             ActionButton(
                 modifier = Modifier.fillMaxWidth(),
@@ -753,24 +706,14 @@ private fun ConnectionCard(
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(accent, CircleShape))
-                Spacer(Modifier.size(7.dp))
-                Text(
-                    if (sending) "ارسال فعال" else if (receiving) "اتصال فعال" else "آماده",
-                    color = Color(0xFFD4E0EF),
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Spacer(Modifier.weight(1f))
-                if (sending || progress > 0f) {
+            if (sending || progress > 0f) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Text(
                         (animatedProgress * 100).toInt().toString() + "٪",
                         color = SharePalette.Text,
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
-            }
-            if (sending || progress > 0f) {
                 LinearProgressIndicator(
                     progress = animatedProgress,
                     modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
@@ -981,12 +924,12 @@ internal fun UpdatePromptDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "نسخهٔ فعلی: " + currentVersion + " (کد " + currentVersionCode + ")",
+                    "نسخهٔ فعلی: " + currentVersion,
                     color = SharePalette.Muted,
                     style = MaterialTheme.typography.labelMedium
                 )
                 Text(
-                    "نسخهٔ جدید: " + info.version + " (کد " + info.versionCode + ")",
+                    "نسخهٔ جدید: " + info.version,
                     color = SharePalette.Primary,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold

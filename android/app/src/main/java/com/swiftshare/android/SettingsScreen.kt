@@ -225,8 +225,8 @@ internal fun SettingsScreen(
         item {
             SettingsInfoPanel("امنیت", Icons.Rounded.CheckCircle) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("رمزنگاری Wi-Fi · AES-GCM", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-                    Text("تأیید درخواست پیش از دریافت", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("انتقال Wi-Fi بدون رمزنگاری", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("تأیید دریافت فایل", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

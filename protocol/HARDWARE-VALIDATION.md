@@ -24,6 +24,9 @@ Use this checklist before describing a release as hardware-validated.
 - Test insufficient destination space and verify no partial file is left behind.
 - Test paired reconnect and QR re-pair after the saved peer key is stale or no longer matches.
 
+
+- From Windows, initiate an incoming file transfer while the Android app is showing the Conversation page and while Settings is open. In both cases, the Android approval dialog must appear above the current screen; accept the request and verify the file and SHA-256 acknowledgement complete.
+
 ## Record each run
 
 Record the app version, device model, Android/Windows build, Wi-Fi adapter, hotspot type (automatic local-only or manual), file size, direction, result, and diagnostic log. Redact invitation payloads and pairing material before sharing logs.

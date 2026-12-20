@@ -361,7 +361,6 @@ class MainActivity : ComponentActivity() {
                                 if (availableUpdate != null) showUpdateDialog = true
                                 else checkForUpdates(showFeedback = true)
                             },
-                            incomingDeviceName = incomingDeviceName,
                             wifiDevices = wifiPeers,
                             selectedWifiHost = selectedWifiHost,
                             wifiStatus = wifiStatus,
@@ -391,10 +390,15 @@ class MainActivity : ComponentActivity() {
                             showGroupInvitationDialog = showGroupInvitationDialog,
                             onDismissGroupInvitation = { showGroupInvitationDialog = false },
                             onCopyGroupInvitation = { copyGroupInvitation() },
-                            onAcceptIncoming = { answerIncoming(true) },
-                            onRejectIncoming = { answerIncoming(false) },
                             receivedItems = receivedShareItems,
                             onOpenReceivedItem = { openReceivedItem(it) },
+                        )
+                    }
+                    incomingDeviceName?.let { deviceName ->
+                        IncomingTransferDialog(
+                            deviceName = deviceName,
+                            onAccept = { answerIncoming(true) },
+                            onReject = { answerIncoming(false) }
                         )
                     }
                     if (showUpdateDialog && availableUpdate != null) {

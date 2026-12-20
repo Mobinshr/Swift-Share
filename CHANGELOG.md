@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.2.3]
+
+- Remove repeated explanatory text and decorative captions across Android and Windows screens.
+- Shorten connection, conversation, permission, and diagnostics copy while keeping essential actions and transfer statuses.
+- Correct the Android settings security label to reflect the current unencrypted Wi-Fi transport.
+
 ## [4.2.2]
 
 - Move the Android Conversation shortcut into the top app bar, matching the Windows client and removing the separate home-screen conversation card.

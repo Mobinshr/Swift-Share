@@ -195,10 +195,7 @@ internal fun MainScreen(
     history: String,
     updateAvailable: Boolean,
     onOpenUpdates: () -> Unit,
-    incomingDeviceName: String?,
     onSend: () -> Unit,
-    onAcceptIncoming: () -> Unit,
-    onRejectIncoming: () -> Unit,
     receivedItems: List<ReceivedShareItem>,
     onOpenReceivedItem: (ReceivedShareItem) -> Unit,
     wifiDevices: List<WifiPeer>,
@@ -335,31 +332,39 @@ internal fun MainScreen(
         )
     }
 
-    if (incomingDeviceName != null) {
-        AlertDialog(
-            onDismissRequest = onRejectIncoming,
-            title = { Text("درخواست دریافت فایل") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(incomingDeviceName)
-                    Text("درخواست ارسال فایل دارد.", color = SharePalette.Muted)
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = onAcceptIncoming,
-                    modifier = Modifier.height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SharePalette.Mint,
-                        contentColor = SharePalette.Background
-                    )
-                ) { Text("تأیید") }
-            },
-            dismissButton = { TextButton(onClick = onRejectIncoming) { Text("رد") } }
-        )
-    }
 }
+
+
+@androidx.compose.runtime.Composable
+internal fun IncomingTransferDialog(
+    deviceName: String,
+    onAccept: () -> Unit,
+    onReject: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onReject,
+        title = { Text("درخواست دریافت فایل") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(deviceName)
+                Text("درخواست ارسال فایل دارد.", color = SharePalette.Muted)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onAccept,
+                modifier = Modifier.height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SharePalette.Mint,
+                    contentColor = SharePalette.Background
+                )
+            ) { Text("تأیید") }
+        },
+        dismissButton = { TextButton(onClick = onReject) { Text("رد") } }
+    )
+}
+
 
 
 @androidx.compose.runtime.Composable

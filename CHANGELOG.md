@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.2.2]
+
+- Move the Android Conversation shortcut into the top app bar, matching the Windows client and removing the separate home-screen conversation card.
+
 ## [4.2.1]
 
 - Keep the Android incoming-file approval dialog visible over the Conversation and Settings screens, so a Windows-to-Android transfer can be approved without returning to Home.

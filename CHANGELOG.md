@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.2.1]
+
+- Keep the Android incoming-file approval dialog visible over the Conversation and Settings screens, so a Windows-to-Android transfer can be approved without returning to Home.
+
 ## [4.2.0]
 
 - Add a dedicated conversation page on Android and Windows with two-way text messaging between paired devices, message bubbles, timestamps, connection status, and a message composer.

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Close
@@ -239,8 +240,7 @@ internal fun MainScreen(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings) }
-        item { ChatEntryCard(connected = connected, onOpenChat = onOpenChat) }
+        item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings, onOpenChat) }
         if (!connected) {
             item { ConnectionHeroCard(onCreateGroup = onCreateGroup, onJoinGroup = onJoinGroup) }
             item {
@@ -368,52 +368,7 @@ internal fun IncomingTransferDialog(
 
 
 @androidx.compose.runtime.Composable
-private fun ChatEntryCard(connected: Boolean, onOpenChat: () -> Unit) {
-    val english = AppLanguage.currentLanguage == "en"
-    Button(
-        onClick = onOpenChat,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = SharePalette.SurfaceRaised,
-            contentColor = SharePalette.Text
-        )
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(13.dp)
-        ) {
-            Box(
-                modifier = Modifier.size(44.dp)
-                    .background(Color(0xFF173D3B), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
-            ) { Text("💬", fontSize = 21.sp) }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    if (english) "Conversation" else "گفت‌وگو",
-                    color = SharePalette.Text,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    if (connected) {
-                        if (english) "Send messages and files to the paired device" else "پیام متنی و فایل را با دستگاه جفت‌شده ردوبدل کن"
-                    } else {
-                        if (english) "Pair a device to start chatting" else "برای شروع گفت‌وگو، ابتدا یک دستگاه را جفت کن"
-                    },
-                    color = SharePalette.Muted,
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Text("‹", color = SharePalette.Primary, fontSize = 26.sp)
-        }
-    }
-}
-
-@androidx.compose.runtime.Composable
-private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOpenSettings: () -> Unit) {
+private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOpenSettings: () -> Unit, onOpenChat: () -> Unit) {
     val updateTransition = rememberInfiniteTransition(label = "update-indicator")
     val updatePulse by updateTransition.animateFloat(
         initialValue = 1f,
@@ -432,6 +387,21 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenChat),
+                shape = CircleShape,
+                color = SharePalette.SurfaceRaised,
+                border = BorderStroke(1.dp, Color(0xFF2C455E))
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChatBubbleOutline,
+                        contentDescription = if (AppLanguage.currentLanguage == "en") "Open conversation" else "گفت‌وگو",
+                        tint = Color(0xFF88D8FF),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
             Surface(modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenUpdates), shape = CircleShape, color = SharePalette.SurfaceRaised) {
                 Box(contentAlignment = Alignment.Center) {
                     if (updateAvailable) Box(Modifier.size(26.dp).graphicsLayer { alpha = updatePulse * 0.30f }.background(SharePalette.Mint, CircleShape))

@@ -119,11 +119,13 @@ internal fun ChatScreen(
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleLarge
                     )
-                    Text(
-                        peerName ?: if (english) "No paired device" else "دستگاه جفت‌شده‌ای نیست",
-                        color = SharePalette.Muted,
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                    if (!peerName.isNullOrBlank()) {
+                        Text(
+                            peerName,
+                            color = SharePalette.Muted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier.size(10.dp).background(
@@ -148,7 +150,6 @@ internal fun ChatScreen(
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.labelMedium
             )
-            Text("• $status", color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall)
         }
 
         LazyColumn(
@@ -169,16 +170,10 @@ internal fun ChatScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("💬", fontSize = 30.sp)
                             Text(
-                                if (english) "Your conversation starts here" else "گفت‌وگوی شما از اینجا شروع می‌شود",
-                                color = SharePalette.Text,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                if (english) "Send a text message or attach a file." else "یک پیام بنویس یا فایلی را پیوست کن.",
+                                if (english) "No messages yet" else "هنوز پیامی نیست",
                                 color = SharePalette.Muted,
-                                style = MaterialTheme.typography.bodySmall
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }

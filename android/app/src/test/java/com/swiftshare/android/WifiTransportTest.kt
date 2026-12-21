@@ -277,6 +277,31 @@ class WifiTransportTest {
     }
 
     @Test
+    fun discoverySubnetFilterAcceptsOnlyTheActiveHotspotSubnet() {
+        assertTrue(
+            WifiNetworkAddressSelector.isSameIpv4Subnet(
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 1),
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 23),
+                24
+            )
+        )
+        assertFalse(
+            WifiNetworkAddressSelector.isSameIpv4Subnet(
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 1),
+                byteArrayOf(192.toByte(), 168.toByte(), 50, 23),
+                24
+            )
+        )
+        assertFalse(
+            WifiNetworkAddressSelector.isSameIpv4Subnet(
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 1),
+                byteArrayOf(192.toByte(), 168.toByte(), 49, 23),
+                0
+            )
+        )
+    }
+
+    @Test
     fun platformReportedWifiInterfaceIsAcceptedEvenWhenItsNameIsVendorSpecific() {
         assertTrue(WifiNetworkAddressSelector.isWifiInterface("vendor_ap_bridge", setOf("vendor_ap_bridge")))
         assertFalse(WifiNetworkAddressSelector.isWifiInterface("eth0", emptySet()))

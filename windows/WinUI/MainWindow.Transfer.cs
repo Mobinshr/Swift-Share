@@ -350,11 +350,29 @@ public sealed partial class MainWindow
         {
             _pendingWifiFiles = files;
             GroupConnectionStatus.Text = AppLocalization.T(
-                "فایل‌ها در صف هستند؛ ابتدا گوشی را جفت کن.",
-                "Files are queued. Pair the phone first.");
+                "در حال جست‌وجوی گوشی جفت‌شده…",
+                "Searching for the paired phone…");
             StatusText.Text = AppLocalization.T(
-                "فایل‌ها پس از پیدا شدن مقصد ارسال می‌شوند.",
-                "Files will be sent when a destination is available.");
+                "فایل‌ها در صف می‌مانند تا مقصد پیدا شود.",
+                "Files will stay queued until a destination is found.");
+
+            if (userInitiated)
+            {
+                var ready = await EnsureWifiConnectionForUserActionAsync();
+                if (!ready)
+                {
+                    GroupConnectionStatus.Text = WifiStatusText.Text;
+                    StatusText.Text = AppLocalization.T(
+                        "پس از اتصال رایانه به هات‌اسپات گوشی، دوباره ارسال را بزن.",
+                        "Connect this PC to the phone hotspot, then try sending again.");
+                }
+                else if (_wifiDevices.Count == 0)
+                {
+                    GroupConnectionStatus.Text = AppLocalization.T(
+                        "گوشی جفت‌شده پیدا نشد؛ اتصال و جفت‌سازی را بررسی کن.",
+                        "No paired phone was found. Check the connection and pairing.");
+                }
+            }
             return;
         }
 

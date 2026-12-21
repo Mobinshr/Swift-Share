@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.2.4]
+
+- Fix Windows paired-phone discovery when opening the conversation or sending files, and keep queued files while the app searches for the paired phone.
+- Keep Wi-Fi service activation tied to an explicit user action; no automatic listener startup at app launch.
+
 ## [4.2.3]
 
 - Remove repeated explanatory text and decorative captions across Android and Windows screens.

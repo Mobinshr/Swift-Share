@@ -151,6 +151,14 @@ public sealed partial class MainWindow
                     AppDiagnostics.Info("Wi-Fi", "Plaintext TCP session ready; transfer idle timeout is 120 seconds.");
                     var command = plainSession.Stream.ReadByte();
 
+                    if (isPaired && storedSecret is not null &&
+                        (command == WifiTransport.PingCommand ||
+                         command == WifiTransport.ChatMessageCommand ||
+                         command == WifiTransport.TransferCommand))
+                    {
+                        UpdatePairedPeerFromIncomingConnection(identity, client, storedSecret);
+                    }
+
                     if (command == WifiTransport.PingCommand && isPaired)
                     {
                         WifiTransport.WritePingResponse(plainSession.Stream, _preferences.WifiDeviceId);
@@ -201,23 +209,6 @@ public sealed partial class MainWindow
 
                     if (!isPaired || command != WifiTransport.TransferCommand)
                         throw new CryptographicException(AppLocalization.T("درخواست از دستگاه جفت‌شده معتبر نیست.", "The incoming request is not from a paired device."));
-
-                    {
-                        var peerAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
-                        if (peerAddress is not null && WifiTransport.IsUsableIpv4Address(peerAddress))
-                        {
-                            var existingSecret = WifiPairingStore.GetSecret(identity.DeviceId);
-                            if (existingSecret is not null)
-                            {
-                                WifiPairingStore.SavePeer(
-                                    identity.DeviceId,
-                                    identity.Name,
-                                    peerAddress.ToString(),
-                                    existingSecret);
-                            }
-                            _ = DiscoverPairedWifiPeersAsync();
-                        }
-                    }
 
                     AppDiagnostics.Info("Wi-Fi", "Incoming transfer request received; awaiting user approval.");
                     var approved = await ConfirmIncomingTransferAsync(identity.Name);
@@ -527,5 +518,73 @@ public sealed partial class MainWindow
         await dialog.ShowAsync();
     }
 
+
+
+    private void UpdatePairedPeerFromIncomingConnection(
+        WifiPeerIdentity identity,
+        TcpClient client,
+        byte[] storedSecret)
+    {
+        var peerAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+        var localAddress = _activeWifiBindAddress;
+        var interfaceId = _activeWifiInterfaceId;
+        if (peerAddress is null || localAddress is null ||
+            string.IsNullOrWhiteSpace(interfaceId) ||
+            !WifiTransport.IsUsableIpv4Address(peerAddress))
+            return;
+
+        try
+        {
+            var network = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(candidate =>
+                string.Equals(candidate.Id, interfaceId, StringComparison.Ordinal));
+            if (network is null || network.OperationalStatus != OperationalStatus.Up)
+                return;
+
+            var unicast = network.GetIPProperties().UnicastAddresses.FirstOrDefault(entry =>
+                entry.Address.Equals(localAddress));
+            if (unicast?.IPv4Mask is null ||
+                !WifiNetworkAddressSelector.IsInSameSubnet(localAddress, unicast.IPv4Mask, peerAddress))
+                return;
+        }
+        catch (NetworkInformationException)
+        {
+            return;
+        }
+
+        // The socket is bound to the selected Wi-Fi route. Only accept address
+        // changes from a usable IPv4 peer on that same subnet.
+        try
+        {
+            WifiPairingStore.SavePeer(
+                identity.DeviceId,
+                identity.Name,
+                peerAddress.ToString(),
+                storedSecret);
+        }
+        catch (Exception error)
+        {
+            // A disk-write failure must not break an otherwise valid incoming
+            // ping, chat message, or transfer on the active Wi-Fi connection.
+            AppDiagnostics.Warning("Wi-Fi", "Could not persist the latest paired-peer address: " + error.Message);
+        }
+
+        var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == identity.DeviceId);
+        var updated = new WifiPeer(
+            identity.Name, peerAddress, WifiTransport.TcpPort, identity.DeviceId, storedSecret);
+        if (existing is null)
+            _wifiDevices.Add(updated);
+        else
+            _wifiDevices[_wifiDevices.IndexOf(existing)] = updated;
+
+        if (GroupDevicesList.SelectedItem is not WifiPeer selected ||
+            selected.DeviceId == identity.DeviceId)
+            GroupDevicesList.SelectedItem = updated;
+
+        UpdateDeviceUi();
+        UpdateChatConnectionHeader();
+        AppDiagnostics.Info(
+            "Wi-Fi",
+            "Updated the saved address for an already-paired device from a valid incoming local Wi-Fi connection.");
+    }
 
 }

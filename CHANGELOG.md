@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.2.5]
+
+- Listen for Android UDP discovery on a wildcard socket while responding only to requests from the active Wi-Fi subnet.
+- Refresh the Windows paired-phone address from valid incoming ping, chat, and file-transfer traffic on the selected Wi-Fi subnet.
+- Add Android and Windows subnet-validation tests for the revised discovery and address-refresh behavior.
+
 ## [4.2.4]
 
 - Fix Windows paired-phone discovery when opening the conversation or sending files, and keep queued files while the app searches for the paired phone.

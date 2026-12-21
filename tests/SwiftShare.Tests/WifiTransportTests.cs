@@ -176,6 +176,20 @@ public sealed class WifiTransportTests
     }
 
     [Fact]
+    public void IncomingPeerAddressMustBeOnTheBoundWifiSubnet()
+    {
+        var local = IPAddress.Parse("192.168.49.1");
+        var mask = IPAddress.Parse("255.255.255.0");
+
+        Assert.True(WifiNetworkAddressSelector.IsInSameSubnet(
+            local, mask, IPAddress.Parse("192.168.49.23")));
+        Assert.False(WifiNetworkAddressSelector.IsInSameSubnet(
+            local, mask, IPAddress.Parse("192.168.50.23")));
+        Assert.False(WifiNetworkAddressSelector.IsInSameSubnet(
+            local, mask, IPAddress.Loopback));
+    }
+
+    [Fact]
     public void DiscoveryRequestMustMatchExactly()
     {
         var request = Encoding.UTF8.GetBytes("SWIFT-SHARE-DISCOVER/2");

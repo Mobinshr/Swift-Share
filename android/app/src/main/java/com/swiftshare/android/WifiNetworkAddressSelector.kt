@@ -42,6 +42,32 @@ internal object WifiNetworkAddressSelector {
         }
     }
 
+    /**
+     * Accept discovery requests only when their source belongs to the exact
+     * Wi-Fi subnet on which the TCP/UDP services were started.
+     */
+    internal fun isOnSameWifiSubnet(
+        localAddress: String,
+        remoteAddress: InetAddress,
+        context: Context? = null
+    ): Boolean {
+        return try {
+            val local = InetAddress.getByName(localAddress) as? Inet4Address ?: return false
+            val remote = remoteAddress as? Inet4Address ?: return false
+            if (!isUsableIpv4(local.address) || !isUsableIpv4(remote.address)) return false
+
+            val network = NetworkInterface.getByInetAddress(local) ?: return false
+            if (!network.isUp || network.isLoopback || network.isVirtual ||
+                !isWifiInterface(network.name, platformWifiInterfaceNames(context))
+            ) return false
+
+            val entry = network.interfaceAddresses.firstOrNull { it.address == local } ?: return false
+            isSameIpv4Subnet(local.address, remote.address, entry.networkPrefixLength.toInt())
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     internal fun containsWifiAddress(
         candidates: Iterable<WifiIpv4AddressCandidate>,
         address: ByteArray

@@ -553,11 +553,20 @@ public sealed partial class MainWindow
 
         // The socket is bound to the selected Wi-Fi route. Only accept address
         // changes from a usable IPv4 peer on that same subnet.
-        WifiPairingStore.SavePeer(
-            identity.DeviceId,
-            identity.Name,
-            peerAddress.ToString(),
-            storedSecret);
+        try
+        {
+            WifiPairingStore.SavePeer(
+                identity.DeviceId,
+                identity.Name,
+                peerAddress.ToString(),
+                storedSecret);
+        }
+        catch (Exception error)
+        {
+            // A disk-write failure must not break an otherwise valid incoming
+            // ping, chat message, or transfer on the active Wi-Fi connection.
+            AppDiagnostics.Warning("Wi-Fi", "Could not persist the latest paired-peer address: " + error.Message);
+        }
 
         var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == identity.DeviceId);
         var updated = new WifiPeer(

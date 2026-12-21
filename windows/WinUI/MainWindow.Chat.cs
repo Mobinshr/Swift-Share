@@ -25,12 +25,26 @@ public sealed partial class MainWindow
         GroupDevicesList.SelectedItem as WifiPeer ??
         (_wifiDevices.Count == 1 ? _wifiDevices[0] : null);
 
-    private void OpenChat_Click(object sender, RoutedEventArgs e)
+    private async void OpenChat_Click(object sender, RoutedEventArgs e)
     {
         ChatPage.Visibility = Visibility.Visible;
         UpdateChatConnectionHeader();
         RenderChatMessages();
         ChatInputText.Focus(FocusState.Programmatic);
+
+        if (GetChatTarget() is null)
+        {
+            ChatStatusText.Text = AppLocalization.T(
+                "در حال جست‌وجوی گوشی جفت‌شده…",
+                "Searching for the paired phone…");
+            var ready = await EnsureWifiConnectionForUserActionAsync();
+            if (!ready || GetChatTarget() is null)
+            {
+                ChatStatusText.Text = AppLocalization.T(
+                    "گوشی جفت‌شده پیدا نشد؛ اتصال هات‌اسپات و جفت‌سازی را بررسی کن.",
+                    "No paired phone was found. Check the hotspot connection and pairing.");
+            }
+        }
     }
 
     private void CloseChat_Click(object sender, RoutedEventArgs e) =>
@@ -61,10 +75,18 @@ public sealed partial class MainWindow
         if (target is null)
         {
             ChatStatusText.Text = AppLocalization.T(
-                "برای ارسال پیام، ابتدا گوشی را جفت کن.",
-                "Pair a phone before sending a message.");
-            UpdateChatConnectionHeader();
-            return;
+                "در حال جست‌وجوی گوشی جفت‌شده…",
+                "Searching for the paired phone…");
+            var ready = await EnsureWifiConnectionForUserActionAsync();
+            target = GetChatTarget();
+            if (!ready || target is null)
+            {
+                ChatStatusText.Text = AppLocalization.T(
+                    "گوشی جفت‌شده پیدا نشد؛ اتصال هات‌اسپات و جفت‌سازی را بررسی کن.",
+                    "No paired phone was found. Check the hotspot connection and pairing.");
+                UpdateChatConnectionHeader();
+                return;
+            }
         }
         if (WifiPairingStore.GetSecret(target.DeviceId) is null)
         {

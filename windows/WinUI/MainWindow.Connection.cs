@@ -167,6 +167,31 @@ public sealed partial class MainWindow
             return;
         }
         await DiscoverPairedWifiPeersAsync();
+        UpdateChatConnectionHeader();
+    }
+
+    /// <summary>
+    /// Starts Wi-Fi services and discovers saved peers in response to a deliberate
+    /// user action such as opening chat or choosing files to send. Services remain
+    /// stopped at application startup.
+    /// </summary>
+    private async Task<bool> EnsureWifiConnectionForUserActionAsync()
+    {
+        _wifiConnectionRequested = true;
+        var servicesWereReady = AreWifiServicesReady;
+        if (!await EnsureWifiServicesStartedAsync())
+        {
+            UpdateChatConnectionHeader();
+            return false;
+        }
+
+        // Initial startup already performs discovery. Refresh here only when
+        // the listeners were active before this explicit user action.
+        if (servicesWereReady)
+            await DiscoverPairedWifiPeersAsync();
+
+        UpdateChatConnectionHeader();
+        return true;
     }
 
     private void GroupDevicesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -266,6 +291,7 @@ public sealed partial class MainWindow
                 ?? _wifiDevices.FirstOrDefault();
             GroupDevicesList.SelectedItem = selected;
             UpdateDeviceUi();
+            UpdateChatConnectionHeader();
 
             if (trusted.Count > 0)
             {

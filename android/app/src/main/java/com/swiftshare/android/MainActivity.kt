@@ -1349,7 +1349,7 @@ class MainActivity : ComponentActivity() {
                 udp = withContext(Dispatchers.IO) {
                     DatagramSocket(null).apply {
                         reuseAddress = true
-                        bind(InetSocketAddress(java.net.InetAddress.getByName(bindAddress), WifiTransport.DISCOVERY_PORT))
+                        bind(InetSocketAddress(java.net.InetAddress.getByName("0.0.0.0"), WifiTransport.DISCOVERY_PORT))
                     }
                 }
                 listenerBinding = false
@@ -1370,7 +1370,7 @@ class MainActivity : ComponentActivity() {
                                         DatagramSocket(null).apply {
                                             reuseAddress = true
                                             bind(InetSocketAddress(
-                                                java.net.InetAddress.getByName(bindAddress),
+                                                java.net.InetAddress.getByName("0.0.0.0"),
                                                 WifiTransport.DISCOVERY_PORT
                                             ))
                                         }
@@ -1402,7 +1402,11 @@ class MainActivity : ComponentActivity() {
                             try {
                                 val request = DatagramPacket(buffer, buffer.size)
                                 requireNotNull(socket).receive(request)
-                                if (WifiTransport.isDiscoveryRequest(request.data, request.length)) {
+                                if (WifiTransport.isDiscoveryRequest(request.data, request.length) &&
+                                    WifiNetworkAddressSelector.isOnSameWifiSubnet(
+                                        bindAddress, request.address, applicationContext
+                                    )
+                                ) {
                                     val name = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                                     val response = WifiTransport.createDiscoveryResponse(
                                         name, WifiPairingStore.localDeviceId(this@MainActivity)

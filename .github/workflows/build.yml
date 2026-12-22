@@ -737,6 +737,10 @@ jobs:
           while IFS=$'\t' read -r branch sha; do
             [[ -n "$branch" ]] || continue
             [[ "$branch" == "main" ]] && continue
+            if [[ "$branch" == "stable/v4.2.5" ]]; then
+              echo "Keeping protected golden baseline branch: $branch"
+              continue
+            fi
 
             if jq -e --arg name "$branch" --arg repo "$repository" \
               'any(.[]; .head.ref == $name and .head.repo.full_name == $repo)' \
@@ -798,6 +802,7 @@ jobs:
               | sort_by(.published_at)
               | reverse
               | .[5:]
+              | map(select(.tag_name != "v4.2.5"))
               | .[].tag_name
             ' <<< "$releases"
           )
@@ -808,5 +813,5 @@ jobs:
             gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
           done
 
-          echo "Release cleanup complete. Kept the five newest stable releases."
+          echo "Release cleanup complete. Kept the five newest stable releases plus protected v4.2.5."
 

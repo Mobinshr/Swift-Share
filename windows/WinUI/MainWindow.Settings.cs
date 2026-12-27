@@ -25,27 +25,29 @@ public sealed partial class MainWindow
 {
     private async void Settings_Click(object sender, RoutedEventArgs e)
     {
-        var language = new ComboBox { Width = 300, MinHeight = 40, FontSize = 13 };
+        var language = new ComboBox { Width = 300, MinHeight = 40, FontSize = 13, FlowDirection = FlowDirection.RightToLeft };
         language.Items.Add("فارسی");
-        language.Items.Add("English");
+        language.Items.Add("انگلیسی");
         language.SelectedIndex = _preferences.Language == "en" ? 1 : 0;
 
-        var saveFolder = new TextBox { Text = _preferences.SaveFolder, Width = 390, MinHeight = 40, FontSize = 13, Padding = new Thickness(12, 7, 12, 7) };
+        var saveFolder = new TextBox { Text = _preferences.SaveFolder, Width = 390, MinHeight = 40, FontSize = 13, Padding = new Thickness(12, 7, 12, 7), FlowDirection = FlowDirection.LeftToRight, TextAlignment = TextAlignment.Left };
         var autoUpdates = new CheckBox
         {
-            Content = AppLocalization.T("بررسی خودکار بروزرسانی", "Check for updates automatically"),
-            IsChecked = _preferences.AutoCheckUpdates
+            Content = "بررسی خودکار به‌روزرسانی",
+            IsChecked = _preferences.AutoCheckUpdates,
+            FlowDirection = FlowDirection.RightToLeft
         };
         var diagnostics = new CheckBox
         {
-            Content = AppLocalization.T("ثبت گزارش عیب‌یابی", "Enable diagnostics"),
-            IsChecked = _preferences.DiagnosticsEnabled
+            Content = "ثبت گزارش عیب‌یابی",
+            IsChecked = _preferences.DiagnosticsEnabled,
+            FlowDirection = FlowDirection.RightToLeft
         };
-        var level = new ComboBox { Width = 300, MinHeight = 40, FontSize = 13 };
-        level.Items.Add("VERBOSE");
-        level.Items.Add("INFO");
-        level.Items.Add("WARNING");
-        level.Items.Add("ERROR");
+        var level = new ComboBox { Width = 300, MinHeight = 40, FontSize = 13, FlowDirection = FlowDirection.RightToLeft };
+        level.Items.Add("جزئیات کامل");
+        level.Items.Add("اطلاعات");
+        level.Items.Add("هشدار");
+        level.Items.Add("خطا");
         level.SelectedIndex = _preferences.DiagnosticsLevel switch
         {
             "VERBOSE" => 0,
@@ -65,12 +67,14 @@ public sealed partial class MainWindow
             FontSize = 12,
             Padding = new Thickness(11, 9, 11, 9),
             FontFamily = new FontFamily("Consolas"),
-            IsSpellCheckEnabled = false
+            IsSpellCheckEnabled = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            TextAlignment = TextAlignment.Left
         };
         var export = new Button
         {
-            Content = AppLocalization.T("خروجی گزارش متنی", "Export text report"),
-            HorizontalAlignment = HorizontalAlignment.Left,
+            Content = "خروجی گزارش متنی",
+            HorizontalAlignment = HorizontalAlignment.Right,
             MinHeight = 40,
             Padding = new Thickness(15, 8, 15, 8),
             Background = new SolidColorBrush(ColorHelper.FromArgb(255, 27, 48, 71)),
@@ -85,12 +89,13 @@ public sealed partial class MainWindow
         {
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 131, 227, 197)),
             FontSize = 12,
-            TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap
+            TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Right
         };
         var copyReport = new Button
         {
-            Content = AppLocalization.T("کپی گزارش", "Copy report"),
-            HorizontalAlignment = HorizontalAlignment.Left,
+            Content = "کپی گزارش",
+            HorizontalAlignment = HorizontalAlignment.Right,
             MinHeight = 40,
             Padding = new Thickness(15, 8, 15, 8),
             Background = new SolidColorBrush(ColorHelper.FromArgb(255, 27, 48, 71)),
@@ -104,22 +109,21 @@ public sealed partial class MainWindow
             var package = new DataPackage();
             package.SetText(AppDiagnostics.BuildReportText());
             Clipboard.SetContent(package);
-            reportFeedback.Text = AppLocalization.T(
-                "گزارش کپی شد.",
-                "Report copied.");
+            reportFeedback.Text = "گزارش کپی شد."; 
         };
 
-        var panel = new StackPanel { Spacing = 13, MinWidth = 420, Margin = new Thickness(4, 2, 4, 4) };
+        var panel = new StackPanel { Spacing = 13, MinWidth = 420, Margin = new Thickness(4, 2, 4, 4), FlowDirection = FlowDirection.RightToLeft, HorizontalAlignment = HorizontalAlignment.Stretch };
         panel.Children.Add(new TextBlock
         {
-            Text = AppLocalization.T("عمومی", "General"),
+            Text = "عمومی",
+            TextAlignment = TextAlignment.Right,
             FontSize = 14,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
         });
-        panel.Children.Add(new TextBlock { Text = AppLocalization.T("زبان برنامه", "App language"), FontSize = 12 });
+        panel.Children.Add(new TextBlock { Text = "زبان برنامه", FontSize = 12, TextAlignment = TextAlignment.Right });
         panel.Children.Add(language);
         panel.Children.Add(autoUpdates);
-        panel.Children.Add(new TextBlock { Text = AppLocalization.T("پوشه ذخیره فایل‌ها", "File save folder"), FontSize = 12 });
+        panel.Children.Add(new TextBlock { Text = "پوشهٔ ذخیرهٔ فایل‌ها", FontSize = 12, TextAlignment = TextAlignment.Right });
         panel.Children.Add(saveFolder);
         panel.Children.Add(new Border
         {
@@ -129,14 +133,15 @@ public sealed partial class MainWindow
         });
         panel.Children.Add(new TextBlock
         {
-            Text = AppLocalization.T("عیب‌یابی", "Diagnostics"),
+            Text = "عیب‌یابی",
+            TextAlignment = TextAlignment.Right,
             FontSize = 14,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
         });
         panel.Children.Add(diagnostics);
-        panel.Children.Add(new TextBlock { Text = AppLocalization.T("سطح گزارش", "Diagnostic level"), FontSize = 12 });
+        panel.Children.Add(new TextBlock { Text = "سطح گزارش", FontSize = 12, TextAlignment = TextAlignment.Right });
         panel.Children.Add(level);
-        panel.Children.Add(new TextBlock { Text = AppLocalization.T("گزارش‌های اخیر", "Recent diagnostics"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 12 });
+        panel.Children.Add(new TextBlock { Text = "گزارش‌های اخیر", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 12, TextAlignment = TextAlignment.Right });
         panel.Children.Add(logs);
         panel.Children.Add(copyReport);
         panel.Children.Add(reportFeedback);
@@ -144,10 +149,11 @@ public sealed partial class MainWindow
 
         var dialog = new ContentDialog
         {
-            Title = AppLocalization.T("تنظیمات Swift Share", "Swift Share settings"),
-            Content = new ScrollViewer { Content = panel, MaxHeight = 560, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
-            PrimaryButtonText = AppLocalization.T("ذخیره", "Save"),
-            CloseButtonText = AppLocalization.T("بستن", "Close"),
+            Title = "تنظیمات",
+            FlowDirection = FlowDirection.RightToLeft,
+            Content = new ScrollViewer { Content = panel, MaxHeight = 560, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, FlowDirection = FlowDirection.RightToLeft },
+            PrimaryButtonText = "ذخیره",
+            CloseButtonText = "بستن",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = RootGrid.XamlRoot
         };
@@ -157,7 +163,13 @@ public sealed partial class MainWindow
         _preferences.Language = language.SelectedIndex == 1 ? "en" : "fa";
         _preferences.AutoCheckUpdates = autoUpdates.IsChecked == true;
         _preferences.DiagnosticsEnabled = diagnostics.IsChecked == true;
-        _preferences.DiagnosticsLevel = level.SelectedItem?.ToString() ?? "INFO";
+        _preferences.DiagnosticsLevel = level.SelectedIndex switch
+        {
+            0 => "VERBOSE",
+            2 => "WARNING",
+            3 => "ERROR",
+            _ => "INFO"
+        };
         if (!string.IsNullOrWhiteSpace(saveFolder.Text))
             _preferences.SaveFolder = saveFolder.Text.Trim();
         Directory.CreateDirectory(_preferences.SaveFolder);
@@ -175,7 +187,7 @@ public sealed partial class MainWindow
             SuggestedFileName = "Swift-Share-diagnostics.txt"
         };
         picker.FileTypeChoices.Add(
-            AppLocalization.T("گزارش متنی", "Text report"),
+            "گزارش متنی",
             new List<string> { ".txt" });
         WinRT.Interop.InitializeWithWindow.Initialize(
             picker, WinRT.Interop.WindowNative.GetWindowHandle(this));

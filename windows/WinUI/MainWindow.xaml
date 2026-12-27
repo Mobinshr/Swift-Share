@@ -38,7 +38,10 @@
                             Width="42" Height="42" Padding="0"
                             Background="#16283C" BorderBrush="#2C455E" BorderThickness="1"
                             CornerRadius="21" ToolTipService.ToolTip="گفت‌وگو">
-                        <FontIcon Glyph="&#xE8BD;" FontSize="20" Foreground="#88D8FF" />
+                        <Grid Width="28" Height="28">
+                            <Ellipse x:Name="ChatUnreadHalo" Width="26" Height="26" Fill="#74E5C2" Opacity="0" />
+                            <FontIcon Glyph="&#xE8BD;" FontSize="20" Foreground="#88D8FF" />
+                        </Grid>
                     </Button>
                     <Button x:Name="UpdateIndicatorButton" Click="UpdateIndicator_Click"
                             Width="42" Height="42" Padding="0"
@@ -103,16 +106,16 @@
                                 <Border Grid.Column="2" Padding="10,6" CornerRadius="10"
                                         Background="#173D3B" BorderBrush="#2D6960" BorderThickness="1"
                                         VerticalAlignment="Center">
-                                    <TextBlock Text="WI-FI" Foreground="#83E3C5" FontSize="10" FontWeight="Bold" />
+                                    <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                        <TextBlock Text="WI-FI" Foreground="#83E3C5" FontSize="10" FontWeight="Bold" TextAlignment="Center" />
+                                        <TextBlock x:Name="DeviceCountText" Text="۰ دستگاه" Foreground="#B8DCCF" FontSize="10" FontWeight="SemiBold" TextAlignment="Center" />
+                                    </StackPanel>
                                 </Border>
                             </Grid>
                             <Border Background="Transparent" BorderThickness="0" Padding="3,5">
                                 <StackPanel Spacing="5">
                                     <TextBlock x:Name="GroupConnectionStatus" Text="در حال آماده‌سازی سرویس انتقال…"
                                                TextWrapping="Wrap" Foreground="#86DCC3" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="ConnectionHintText"
-                                               Text="برای اتصال، ابتدا گوشی باید هات‌اسپات را میزبانی کند."
-                                               Foreground="#8FA5BE" FontSize="12" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
                             <Grid x:Name="GroupActionsPanel" ColumnSpacing="10">
@@ -127,6 +130,27 @@
                                         Click="JoinGroup_Click" Style="{StaticResource SecondaryButtonStyle}"
                                         HorizontalAlignment="Stretch" MinWidth="0" Padding="12,11" />
                             </Grid>
+
+                            <Border Height="1" Background="#2B4561" Margin="0,2" />
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="DevicesTitleText" Text="دستگاه‌های جفت‌شده"
+                                           FontSize="14" FontWeight="SemiBold" Foreground="#D9E5F2"
+                                           VerticalAlignment="Center" />
+                                <Button x:Name="RefreshDevicesButton" Grid.Column="1" Content="جست‌وجوی دوباره"
+                                        Click="RefreshDevices_Click" MinWidth="124" Padding="12,8"
+                                        Style="{StaticResource SecondaryButtonStyle}" />
+                            </Grid>
+                            <TextBlock x:Name="EmptyWifiDevicesText"
+                                       Text="پس از جفت‌سازی، دستگاه مقصد اینجا نمایش داده می‌شود."
+                                       Foreground="#91A7C0" TextWrapping="Wrap" FontSize="12" />
+                            <ListView x:Name="GroupDevicesList" DisplayMemberPath="Name"
+                                      SelectionMode="Single" MaxHeight="156"
+                                      Background="#0B1928" BorderBrush="#2B4561" BorderThickness="1"
+                                      CornerRadius="13" SelectionChanged="GroupDevicesList_SelectionChanged" />
                             <StackPanel x:Name="GroupQrPanel" Visibility="Collapsed" Spacing="10">
                                 <Border Background="#FFFFFF" CornerRadius="16" Padding="12" HorizontalAlignment="Center">
                                     <Image x:Name="GroupQrImage" Width="216" Height="216" Stretch="Uniform" />
@@ -142,33 +166,6 @@
                         </StackPanel>
                     </Border>
 
-                    <StackPanel Spacing="12" Margin="4,2">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="2">
-                                    <TextBlock x:Name="DevicesTitleText" Text="دستگاه‌های جفت‌شده"
-                                               FontSize="18" FontWeight="Bold" Foreground="#F3F7FC" />
-                                </StackPanel>
-                                <Border Grid.Column="1" Padding="10,6" CornerRadius="10"
-                                        Background="#1A3045" VerticalAlignment="Center">
-                                    <TextBlock x:Name="DeviceCountText" Text="۰ دستگاه"
-                                               Foreground="#A8C4DE" FontWeight="SemiBold" FontSize="12" />
-                                </Border>
-                            </Grid>
-                            <TextBlock x:Name="EmptyWifiDevicesText"
-                                       Text="پس از جفت‌سازی، دستگاه مقصد اینجا نمایش داده می‌شود."
-                                       Foreground="#91A7C0" TextWrapping="Wrap" />
-                            <ListView x:Name="GroupDevicesList" DisplayMemberPath="Name"
-                                      SelectionMode="Single" MaxHeight="190"
-                                      Background="#0B1928" BorderBrush="#2B4561" BorderThickness="1"
-                                      CornerRadius="13" SelectionChanged="GroupDevicesList_SelectionChanged" />
-                            <Button x:Name="RefreshDevicesButton" Content="جست‌وجوی دوباره"
-                                    Click="RefreshDevices_Click" HorizontalAlignment="Stretch"
-                                    Padding="13,9" Style="{StaticResource SecondaryButtonStyle}" />
-                        </StackPanel>
                 </StackPanel>
 
                 <StackPanel x:Name="TransferPanel" Grid.Row="0" Grid.Column="1" Spacing="16">

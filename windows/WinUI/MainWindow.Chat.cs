@@ -28,6 +28,7 @@ public sealed partial class MainWindow
     private async void OpenChat_Click(object sender, RoutedEventArgs e)
     {
         ChatPage.Visibility = Visibility.Visible;
+        SetChatUnreadState(false);
         UpdateChatConnectionHeader();
         RenderChatMessages();
         ChatInputText.Focus(FocusState.Programmatic);
@@ -142,6 +143,8 @@ public sealed partial class MainWindow
     {
         _chatMessages.Add(new ChatConversationMessage(
             senderName, DateTime.Now.ToString("HH:mm"), outgoing, Text: text));
+        if (!outgoing && ChatPage.Visibility != Visibility.Visible)
+            SetChatUnreadState(true);
         TrimChatHistory();
         if (ChatPage.Visibility == Visibility.Visible) RenderChatMessages();
     }
@@ -159,8 +162,26 @@ public sealed partial class MainWindow
             FileKind: kind,
             FileSizeBytes: file.Length,
             FilePath: path));
+        if (!outgoing && ChatPage.Visibility != Visibility.Visible)
+            SetChatUnreadState(true);
         TrimChatHistory();
         if (ChatPage.Visibility == Visibility.Visible) RenderChatMessages();
+    }
+
+    private void SetChatUnreadState(bool hasUnread)
+    {
+        _hasUnreadChatMessages = hasUnread;
+        if (hasUnread)
+        {
+            _chatBlinkPhase = false;
+            ChatUnreadHalo.Opacity = 0.48;
+            _chatBlinkTimer.Start();
+            return;
+        }
+
+        _chatBlinkTimer.Stop();
+        _chatBlinkPhase = false;
+        ChatUnreadHalo.Opacity = 0;
     }
 
     private void TrimChatHistory()

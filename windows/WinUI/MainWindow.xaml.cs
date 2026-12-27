@@ -54,6 +54,14 @@ public sealed partial class MainWindow : Window
     private bool _wifiConnectionRequested;
     private IPAddress? _activeWifiBindAddress;
     private string? _activeWifiInterfaceId;
+    private readonly Dictionary<string, RecentWifiPeerObservation> _recentlyConfirmedWifiPeers =
+        new(StringComparer.Ordinal);
+    private static readonly TimeSpan RecentlyConfirmedWifiPeerLifetime = TimeSpan.FromSeconds(90);
+
+    private sealed record RecentWifiPeerObservation(
+        WifiPeer Peer,
+        IPAddress LocalAddress,
+        DateTime LastSeenUtc);
     private bool _isStarted;
     private bool _updateAvailable;
     private bool _chatSending;

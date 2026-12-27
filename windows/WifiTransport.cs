@@ -372,14 +372,31 @@ internal static class WifiTransport
         CancellationToken cancellationToken,
         TimeSpan? timeout = null)
     {
+        var peerSuffix = expectedPeerDeviceId.Length >= 6
+            ? expectedPeerDeviceId[^6..]
+            : "invalid";
         try
         {
             ArgumentNullException.ThrowIfNull(localAddress);
             if (localAddress.AddressFamily != AddressFamily.InterNetwork ||
                 !TryParseLastKnownIpv4Address(lastKnownAddress, out var peerAddress) ||
-                peerAddress is null ||
-                !IsOnSameLocalWifiSubnet(localAddress, peerAddress))
+                peerAddress is null)
+            {
+                AppDiagnostics.Verbose(
+                    "Wi-Fi",
+                    "TCP paired-peer probe skipped because the saved address is not a usable IPv4 address. DeviceIdSuffix=" +
+                    peerSuffix + ".");
                 return false;
+            }
+
+            if (!IsOnSameLocalWifiSubnet(localAddress, peerAddress))
+            {
+                AppDiagnostics.Verbose(
+                    "Wi-Fi",
+                    "TCP paired-peer probe skipped because the saved address is not on the active Wi-Fi subnet. DeviceIdSuffix=" +
+                    peerSuffix + ".");
+                return false;
+            }
 
             ValidateDeviceId(localDeviceId);
             ValidateDeviceId(expectedPeerDeviceId);
@@ -399,14 +416,30 @@ internal static class WifiTransport
             WritePeerIdentity(stream, localDeviceId, localDeviceName);
             stream.WriteByte(PingCommand);
             stream.Flush();
-            return await ReadPingResponseAsync(stream, expectedPeerDeviceId, probeTimeout.Token);
+            var matched = await ReadPingResponseAsync(stream, expectedPeerDeviceId, probeTimeout.Token);
+            if (!matched)
+            {
+                AppDiagnostics.Verbose(
+                    "Wi-Fi",
+                    "TCP paired-peer probe connected but received no matching PONG identity. DeviceIdSuffix=" +
+                    peerSuffix + ".");
+            }
+            return matched;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            AppDiagnostics.Verbose(
+                "Wi-Fi",
+                "TCP paired-peer probe timed out before the phone confirmed its identity. DeviceIdSuffix=" +
+                peerSuffix + ".");
             return false;
         }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
         {
+            AppDiagnostics.Verbose(
+                "Wi-Fi",
+                "TCP paired-peer probe failed. DeviceIdSuffix=" + peerSuffix + "; " +
+                error.GetType().Name + ": " + error.Message);
             return false;
         }
     }

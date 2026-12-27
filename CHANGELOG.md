@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.3.0]
+
+- Refine the Windows direct-connection screen by moving paired-device discovery into the connection card and removing redundant hotspot guidance.
+- Rework the Windows settings dialog as a Persian, right-to-left interface with Persian labels and the shorter title «تنظیمات».
+- Add a blinking Windows conversation indicator for incoming messages and shared files; clear it when the conversation is opened.
+
 ## [4.2.5]
 
 - Listen for Android UDP discovery on a wildcard socket while responding only to requests from the active Wi-Fi subnet.

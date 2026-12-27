@@ -30,8 +30,11 @@ public sealed partial class MainWindow : Window
     private readonly AppPreferences _preferences;
     private readonly DispatcherQueueTimer _updateTimer;
     private readonly DispatcherQueueTimer _updateBlinkTimer;
+    private readonly DispatcherQueueTimer _chatBlinkTimer;
     private readonly DispatcherQueueTimer _wifiDiscoveryTimer;
     private bool _updateBlinkPhase;
+    private bool _chatBlinkPhase;
+    private bool _hasUnreadChatMessages;
 
     private string[] _pendingWifiFiles = Array.Empty<string>();
     private bool _sendQueuePausedByUser;
@@ -107,6 +110,16 @@ public sealed partial class MainWindow : Window
                 ? 0
                 : _updateBlinkPhase ? 0.42 : 0.06;
         };
+        _chatBlinkTimer = DispatcherQueue.CreateTimer();
+        _chatBlinkTimer.Interval = TimeSpan.FromMilliseconds(620);
+        _chatBlinkTimer.IsRepeating = true;
+        _chatBlinkTimer.Tick += (_, _) =>
+        {
+            _chatBlinkPhase = !_chatBlinkPhase;
+            ChatUnreadHalo.Opacity = !_hasUnreadChatMessages
+                ? 0
+                : _chatBlinkPhase ? 0.48 : 0.04;
+        };
         ApplyLanguageToUi();
 
         _updateTimer.Tick += async (_, _) =>
@@ -141,6 +154,7 @@ public sealed partial class MainWindow : Window
             _wifiDiscoveryTimer.Stop();
             _updateTimer.Stop();
             _updateBlinkTimer.Stop();
+            _chatBlinkTimer.Stop();
             _wifiConnectionRequested = false;
             CancelActiveSend();
             StopWifiReceiving();
@@ -187,9 +201,6 @@ public sealed partial class MainWindow : Window
         ChatSendButton.Content = english ? "Send" : "ارسال";
         ChatAttachButton.Content = "📎";
         ConnectionTitleText.Text = english ? "Direct connection" : "اتصال مستقیم";
-        ConnectionHintText.Text = english
-            ? "The phone must host the Wi-Fi hotspot for transfers."
-            : "برای اتصال، ابتدا گوشی باید هات‌اسپات را میزبانی کند.";
         TransferStateLabelText.Text = english ? "Transfer status" : "وضعیت انتقال";
         EncryptedBadgeText.Text = english ? "Unencrypted" : "بدون رمزنگاری";
         CreateGroupButton.Content = english ? "Create group" : "ایجاد گروه";

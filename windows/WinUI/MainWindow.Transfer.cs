@@ -571,6 +571,7 @@ public sealed partial class MainWindow
         var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == identity.DeviceId);
         var updated = new WifiPeer(
             identity.Name, peerAddress, WifiTransport.TcpPort, identity.DeviceId, storedSecret);
+        RememberConfirmedWifiPeer(updated, storedSecret, localAddress);
         if (existing is null)
             _wifiDevices.Add(updated);
         else

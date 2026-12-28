@@ -43,6 +43,33 @@ internal object WifiNetworkAddressSelector {
     }
 
     /**
+     * Accept a TCP peer only when its source belongs to at least one currently
+     * assigned, live Wi-Fi IPv4 subnet. This deliberately checks every Wi-Fi
+     * interface, not cellular, Ethernet, VPN, loopback, or virtual adapters.
+     */
+    internal fun isOnAnyWifiSubnet(
+        remoteAddress: InetAddress,
+        context: Context? = null
+    ): Boolean {
+        val remote = remoteAddress as? Inet4Address ?: return false
+        return isOnAnyWifiSubnet(collectCandidates(context), remote.address)
+    }
+
+    internal fun isOnAnyWifiSubnet(
+        candidates: Iterable<WifiIpv4AddressCandidate>,
+        remoteAddress: ByteArray
+    ): Boolean {
+        if (remoteAddress.size != 4 || !isUsableIpv4(remoteAddress)) return false
+        return candidates.any { candidate ->
+            candidate.isWifi &&
+                candidate.address.size == 4 &&
+                candidate.prefixLength in 1..30 &&
+                isUsableIpv4(candidate.address) &&
+                isSameIpv4Subnet(candidate.address, remoteAddress, candidate.prefixLength)
+        }
+    }
+
+    /**
      * Accept discovery requests only when their source belongs to the exact
      * Wi-Fi subnet on which the TCP/UDP services were started.
      */
@@ -199,7 +226,7 @@ internal object WifiNetworkAddressSelector {
             normalized.startsWith("p2p")
     }
 
-    private fun isUsableIpv4(bytes: ByteArray): Boolean {
+    internal fun isUsableIpv4(bytes: ByteArray): Boolean {
         if (bytes.size != 4) return false
         val first = bytes[0].toInt() and 0xff
         val second = bytes[1].toInt() and 0xff

@@ -102,9 +102,6 @@ public sealed partial class MainWindow
 
     private async Task ReceiveWifiLoopAsync(TcpListener listener, CancellationToken token)
     {
-        var progress = new ProgressUpdateThrottle(new Progress<double>(value =>
-            DispatcherQueue.TryEnqueue(() => SetTransferProgress(value))));
-
         while (!token.IsCancellationRequested)
         {
             TcpClient client;
@@ -121,103 +118,114 @@ public sealed partial class MainWindow
                 break;
             }
 
-            _activeWifiClient = client;
-            using (client)
+            ConfigureTcpClient(client);
+            _incomingWifiClients.TryAdd(client, 0);
+            _ = Task.Run(() => ProcessIncomingWifiClientAsync(client, token));
+        }
+    }
+
+    private async Task ProcessIncomingWifiClientAsync(TcpClient client, CancellationToken token)
+    {
+        using (client)
+        {
+            try
             {
+                client.ReceiveTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
+                client.SendTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
+                using var networkStream = client.GetStream();
+                var identity = WifiTransport.ReadPeerIdentity(networkStream);
+                var storedSecret = WifiPairingStore.GetSecret(identity.DeviceId);
+                var isPaired = storedSecret is not null;
+                AppDiagnostics.Info(
+                    "Wi-Fi",
+                    $"Incoming peer identity received. PairingRequest={identity.PairingRequest}; PreviouslyPaired={isPaired}.");
+
+                var pairingSecret = identity.PairingRequest
+                    ? _wifiInvitationSecret?.ToArray()
+                        ?? throw new CryptographicException("No active pairing invitation is available.")
+                    : storedSecret ?? _wifiInvitationSecret?.ToArray()
+                        ?? throw new CryptographicException("This device is not paired.");
+
+                using var plainSession = await Task.Run(
+                    () => WifiPlainSession.Open(networkStream), token);
+                client.ReceiveTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
+                client.SendTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
+                var command = plainSession.Stream.ReadByte();
+
+                if (isPaired && storedSecret is not null &&
+                    (command == WifiTransport.PingCommand ||
+                     command == WifiTransport.ChatMessageCommand ||
+                     command == WifiTransport.TransferCommand))
+                {
+                    DispatcherQueue.TryEnqueue(() =>
+                        UpdatePairedPeerFromIncomingConnection(identity, client, storedSecret));
+                }
+
+                if (command == WifiTransport.PingCommand && isPaired)
+                {
+                    WifiTransport.WritePingResponse(plainSession.Stream, _preferences.WifiDeviceId);
+                    return;
+                }
+
+                if (command == WifiTransport.PairCommand)
+                {
+                    var peerAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
+                    WifiPairingStore.SavePeer(
+                        identity.DeviceId, identity.Name, peerAddress, pairingSecret);
+                    plainSession.Stream.WriteByte(WifiTransport.PairAcceptedCommand);
+                    plainSession.Stream.Flush();
+
+                    if (identity.PairingRequest || !isPaired)
+                    {
+                        _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
+                        DispatcherQueue.TryEnqueue(async () => await ShowWifiConnectionQrAsync());
+                    }
+
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        GroupConnectionStatus.Text = AppLocalization.T("دستگاه «", "Paired with ") +
+                            identity.Name + AppLocalization.T("»؛ انتقال دوطرفه فعال است.", ". Two-way transfer is ready.");
+                        StatusText.Text = AppLocalization.T("جفت‌سازی کامل شد (بدون رمزنگاری).", "Pairing completed (unencrypted transport).");
+                        _ = DiscoverPairedWifiPeersAsync();
+                    });
+                    return;
+                }
+
+                if (isPaired && command == WifiTransport.ChatMessageCommand)
+                {
+                    var message = WifiTransport.ReadChatMessage(plainSession.Stream);
+                    WifiTransport.WriteChatMessageAcknowledgement(plainSession.Stream);
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        AddChatTextMessage(message, identity.Name, outgoing: false);
+                        ChatStatusText.Text = AppLocalization.T(
+                            "پیام جدید از " + identity.Name,
+                            "New message from " + identity.Name);
+                    });
+                    AppDiagnostics.Info("Chat", "Incoming text message accepted from a paired device.");
+                    return;
+                }
+
+                if (!isPaired || command != WifiTransport.TransferCommand)
+                    throw new CryptographicException(AppLocalization.T(
+                        "درخواست از دستگاه جفت‌شده معتبر نیست.",
+                        "The incoming request is not from a paired device."));
+
+                await _incomingTransferSemaphore.WaitAsync(token);
                 try
                 {
-                    ConfigureTcpClient(client);
-                    // Peer-identity reads must not stall the single receive loop.
-                    client.ReceiveTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
-                    client.SendTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
-                    using var networkStream = client.GetStream();
-                    var identity = WifiTransport.ReadPeerIdentity(networkStream);
-                    var storedSecret = WifiPairingStore.GetSecret(identity.DeviceId);
-                    var isPaired = storedSecret is not null;
-                    AppDiagnostics.Info(
-                        "Wi-Fi",
-                        $"Incoming peer identity received. PairingRequest={identity.PairingRequest}; PreviouslyPaired={isPaired}.");
-
-                    var pairingSecret = identity.PairingRequest
-                        ? _wifiInvitationSecret?.ToArray()
-                            ?? throw new CryptographicException("No active pairing invitation is available.")
-                        : storedSecret ?? _wifiInvitationSecret?.ToArray()
-                            ?? throw new CryptographicException("This device is not paired.");
-
-                    using var plainSession = await Task.Run(
-                        () => WifiPlainSession.Open(networkStream), token);
-                    client.ReceiveTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
-                    client.SendTimeout = TransferProtocol.TransferIdleTimeoutSeconds * 1000;
-                    AppDiagnostics.Info("Wi-Fi", "Plaintext TCP session ready; transfer idle timeout is 120 seconds.");
-                    var command = plainSession.Stream.ReadByte();
-
-                    if (isPaired && storedSecret is not null &&
-                        (command == WifiTransport.PingCommand ||
-                         command == WifiTransport.ChatMessageCommand ||
-                         command == WifiTransport.TransferCommand))
-                    {
-                        UpdatePairedPeerFromIncomingConnection(identity, client, storedSecret);
-                    }
-
-                    if (command == WifiTransport.PingCommand && isPaired)
-                    {
-                        WifiTransport.WritePingResponse(plainSession.Stream, _preferences.WifiDeviceId);
-                        continue;
-                    }
-
-                    if (command == WifiTransport.PairCommand)
-                    {
-                        var peerAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
-                        WifiPairingStore.SavePeer(
-                            identity.DeviceId,
-                            identity.Name,
-                            peerAddress,
-                            pairingSecret);
-                        plainSession.Stream.WriteByte(WifiTransport.PairAcceptedCommand);
-                        plainSession.Stream.Flush();
-
-                        if (identity.PairingRequest || !isPaired)
-                        {
-                            _wifiInvitationSecret = RandomNumberGenerator.GetBytes(32);
-                            DispatcherQueue.TryEnqueue(async () => await ShowWifiConnectionQrAsync());
-                        }
-
-                        DispatcherQueue.TryEnqueue(() =>
-                        {
-                            GroupConnectionStatus.Text = AppLocalization.T("دستگاه «", "Paired with ") +
-                                identity.Name + AppLocalization.T("»؛ انتقال دوطرفه فعال است.", ". Two-way transfer is ready.");
-                            StatusText.Text = AppLocalization.T("جفت‌سازی کامل شد (بدون رمزنگاری).", "Pairing completed (unencrypted transport).");
-                        });
-                        _ = DiscoverPairedWifiPeersAsync();
-                        continue;
-                    }
-
-                    if (isPaired && command == WifiTransport.ChatMessageCommand)
-                    {
-                        var message = WifiTransport.ReadChatMessage(plainSession.Stream);
-                        WifiTransport.WriteChatMessageAcknowledgement(plainSession.Stream);
-                        DispatcherQueue.TryEnqueue(() =>
-                        {
-                            AddChatTextMessage(message, identity.Name, outgoing: false);
-                            ChatStatusText.Text = AppLocalization.T(
-                                "پیام جدید از " + identity.Name,
-                                "New message from " + identity.Name);
-                        });
-                        AppDiagnostics.Info("Chat", "Incoming text message accepted from a paired device.");
-                        continue;
-                    }
-
-                    if (!isPaired || command != WifiTransport.TransferCommand)
-                        throw new CryptographicException(AppLocalization.T("درخواست از دستگاه جفت‌شده معتبر نیست.", "The incoming request is not from a paired device."));
-
+                    using var approvalTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    approvalTimeout.CancelAfter(TimeSpan.FromSeconds(60));
                     AppDiagnostics.Info("Wi-Fi", "Incoming transfer request received; awaiting user approval.");
-                    var approved = await ConfirmIncomingTransferAsync(identity.Name);
+                    var approved = await ConfirmIncomingTransferAsync(identity.Name, approvalTimeout.Token);
                     if (!approved)
                     {
-                        AppDiagnostics.Warning("Wi-Fi", "Incoming transfer was declined.");
+                        AppDiagnostics.Warning("Wi-Fi", "Incoming transfer was declined or the approval prompt expired.");
                         DispatcherQueue.TryEnqueue(() =>
-                            WifiStatusText.Text = AppLocalization.T("درخواست دریافت رد شد.", "Incoming transfer declined."));
-                        continue;
+                            WifiStatusText.Text = AppLocalization.T(
+                                "درخواست دریافت رد شد یا منقضی شد.",
+                                "Incoming transfer was declined or expired."));
+                        return;
                     }
 
                     AppDiagnostics.Info("Wi-Fi", "Incoming transfer approved; starting plaintext receive.");
@@ -233,6 +241,8 @@ public sealed partial class MainWindow
                         SetTransferProgress(0);
                     });
 
+                    var progress = new ProgressUpdateThrottle(new Progress<double>(value =>
+                        DispatcherQueue.TryEnqueue(() => SetTransferProgress(value))));
                     var path = await Task.Run(
                         () => TransferProtocol.ReceiveFileAsync(
                             plainSession.Stream, progress, token, _preferences.SaveFolder), token);
@@ -248,37 +258,93 @@ public sealed partial class MainWindow
                         SetTransferProgress(1);
                     });
                 }
-                catch (OperationCanceledException) when (token.IsCancellationRequested)
-                {
-                    break;
-                }
-                catch (Exception error) when (!token.IsCancellationRequested)
-                {
-                    AppDiagnostics.Error("Wi-Fi", "Incoming file transfer failed.", error);
-                    DispatcherQueue.TryEnqueue(() =>
-                        WifiStatusText.Text = AppLocalization.T("دریافت ناموفق بود: ", "Receive failed: ") + error.Message);
-                }
                 finally
                 {
-                    _activeWifiClient = null;
+                    _incomingTransferSemaphore.Release();
                 }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+            }
+            catch (OperationCanceledException)
+            {
+                AppDiagnostics.Warning("Wi-Fi", "Incoming connection timed out or its approval expired.");
+            }
+            catch (Exception error) when (!token.IsCancellationRequested)
+            {
+                AppDiagnostics.Error("Wi-Fi", "Incoming file transfer or peer request failed.", error);
+                DispatcherQueue.TryEnqueue(() =>
+                    WifiStatusText.Text = AppLocalization.T("دریافت ناموفق بود: ", "Receive failed: ") + error.Message);
+            }
+            finally
+            {
+                _incomingWifiClients.TryRemove(client, out _);
             }
         }
     }
 
-    private async Task<bool> ConfirmIncomingTransferAsync(string deviceName)
+    private async Task<bool> ConfirmIncomingTransferAsync(string deviceName, CancellationToken cancellationToken)
     {
-        var dialog = new ContentDialog
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ContentDialog? dialog = null;
+
+        using var registration = cancellationToken.Register(() =>
         {
-            Title = AppLocalization.T("درخواست دریافت", "Incoming transfer"),
-            Content = AppLocalization.T("دستگاه «", "Device “") + deviceName +
-                AppLocalization.T("» می‌خواهد فایلی ارسال کند. دریافت را تأیید می‌کنی؟", "” wants to send a file. Accept it?"),
-            PrimaryButtonText = AppLocalization.T("دریافت", "Accept"),
-            CloseButtonText = AppLocalization.T("رد", "Decline"),
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = RootGrid.XamlRoot
-        };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+            completion.TrySetResult(false);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                try { dialog?.Hide(); }
+                catch (System.Runtime.InteropServices.COMException) { }
+            });
+        });
+
+        if (!DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                completion.TrySetResult(false);
+                return;
+            }
+
+            dialog = new ContentDialog
+            {
+                Title = AppLocalization.T("درخواست دریافت", "Incoming transfer"),
+                Content = AppLocalization.T("دستگاه «", "Device “") + deviceName +
+                    AppLocalization.T("» می‌خواهد فایلی ارسال کند. دریافت را تأیید می‌کنی؟", "” wants to send a file. Accept it?"),
+                PrimaryButtonText = AppLocalization.T("دریافت", "Accept"),
+                CloseButtonText = AppLocalization.T("رد", "Decline"),
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = RootGrid.XamlRoot
+            };
+
+            try
+            {
+                var result = await dialog.ShowAsync();
+                completion.TrySetResult(result == ContentDialogResult.Primary);
+            }
+            catch (System.Runtime.InteropServices.COMException error)
+            {
+                AppDiagnostics.Warning(
+                    "Wi-Fi",
+                    "Incoming approval dialog could not be shown (another ContentDialog may already be open): " +
+                    error.HResult.ToString("X8"));
+                completion.TrySetResult(false);
+            }
+            catch (Exception error)
+            {
+                completion.TrySetException(error);
+            }
+        }))
+            return false;
+
+        try
+        {
+            return await completion.Task.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
     }
 
     private void StopWifiReceiving()
@@ -287,8 +353,11 @@ public sealed partial class MainWindow
         var cancellation = _wifiCancellation;
         _wifiCancellation = null;
         try { cancellation?.Cancel(); } catch { }
-        try { _activeWifiClient?.Close(); } catch { }
-        _activeWifiClient = null;
+        foreach (var client in _incomingWifiClients.Keys)
+        {
+            try { client.Close(); } catch { }
+        }
+        _incomingWifiClients.Clear();
         try { _wifiListener?.Stop(); } catch { }
         _wifiListener = null;
         try { _wifiDiscoveryServer?.Dispose(); } catch { }

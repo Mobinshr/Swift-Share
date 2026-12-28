@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,10 +19,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,8 +39,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
@@ -93,89 +105,93 @@ internal fun ChatScreen(
     val english = AppLanguage.currentLanguage == "en"
     var draft by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val canSend = connected && !sending && draft.isNotBlank()
+
+    val submitMessage: () -> Unit = {
+        val value = draft.trim()
+        if (value.isNotEmpty() && connected && !sending) {
+            onSendMessage(value)
+            draft = ""
+        }
+    }
+
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
 
     Column(modifier = Modifier.fillMaxSize().background(SharePalette.Background)) {
-        Surface(color = SharePalette.Surface, tonalElevation = 2.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+        // Compact header: back icon, conversation title, peer and connection indicator.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
             ) {
-                Button(
-                    onClick = onBack,
-                    contentPadding = PaddingValues(horizontal = 15.dp, vertical = 10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SharePalette.SurfaceRaised,
-                        contentColor = SharePalette.Text
-                    )
-                ) { Text(if (english) "Back" else "بازگشت") }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        if (english) "Conversation" else "گفت‌وگو",
-                        color = SharePalette.Text,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    if (!peerName.isNullOrBlank()) {
-                        Text(
-                            peerName,
-                            color = SharePalette.Muted,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier.size(10.dp).background(
-                        if (connected) SharePalette.Mint else Color(0xFF7B8795), CircleShape
-                    )
+                Icon(
+                    Icons.Rounded.ArrowBack,
+                    contentDescription = if (english) "Back" else "بازگشت",
+                    tint = SharePalette.Text,
+                    modifier = Modifier.size(23.dp)
                 )
             }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    if (english) "Conversation" else "گفت‌وگو",
+                    color = SharePalette.Text,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(7.dp).background(
+                            if (connected) SharePalette.Mint else Color(0xFF7B8795),
+                            CircleShape
+                        )
+                    )
+                    Text(
+                        peerName?.takeIf { it.isNotBlank() }
+                            ?: if (connected) {
+                                if (english) "Connected" else "متصل"
+                            } else {
+                                if (english) "Waiting for pairing" else "در انتظار جفت‌سازی"
+                            },
+                        color = SharePalette.Muted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                if (connected) {
-                    if (english) "Connected" else "متصل"
-                } else {
-                    if (english) "Waiting for pairing" else "در انتظار جفت‌سازی"
-                },
-                color = if (connected) SharePalette.Mint else SharePalette.Muted,
-                fontWeight = FontWeight.SemiBold,
-                style = MaterialTheme.typography.labelMedium
-            )
-        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).size(height = 1.dp, width = 1000.dp).background(SharePalette.SurfaceSoft))
 
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (messages.isEmpty()) {
                 item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
-                        color = SharePalette.Surface,
-                        shape = RoundedCornerShape(18.dp)
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(top = 42.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                if (english) "No messages yet" else "هنوز پیامی نیست",
-                                color = SharePalette.Muted,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                        Text(
+                            if (english) "No messages yet" else "هنوز پیامی نیست",
+                            color = SharePalette.Muted,
+                            fontWeight = FontWeight.Medium,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                     }
                 }
             }
@@ -191,39 +207,53 @@ internal fun ChatScreen(
                         ),
                         color = if (message.outgoing) Color(0xFF17463F) else SharePalette.SurfaceRaised,
                         shape = RoundedCornerShape(
-                            topStart = 18.dp,
-                            topEnd = 18.dp,
-                            bottomEnd = if (message.outgoing) 5.dp else 18.dp,
-                            bottomStart = if (message.outgoing) 18.dp else 5.dp
-                        ),
-                        border = BorderStroke(
-                            1.dp,
-                            if (message.outgoing) Color(0xFF2E776A) else Color(0xFF2B4561)
+                            topStart = 17.dp,
+                            topEnd = 17.dp,
+                            bottomEnd = if (message.outgoing) 5.dp else 17.dp,
+                            bottomStart = if (message.outgoing) 17.dp else 5.dp
                         )
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                if (message.outgoing) {
-                                    if (english) "You" else "شما"
-                                } else message.senderName,
-                                color = if (message.outgoing) SharePalette.Mint else SharePalette.Primary,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            if (!message.outgoing) {
+                                Text(
+                                    message.senderName,
+                                    color = SharePalette.Primary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             message.text?.let {
-                                Text(it, color = SharePalette.Text, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    it,
+                                    color = SharePalette.Text,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
                             }
                             if (message.fileName != null) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text("📎", fontSize = 22.sp)
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(message.fileName, color = SharePalette.Text, fontWeight = FontWeight.SemiBold)
+                                    Icon(
+                                        Icons.Rounded.InsertDriveFile,
+                                        contentDescription = null,
+                                        tint = if (message.outgoing) SharePalette.Mint else SharePalette.Primary,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        Text(
+                                            message.fileName,
+                                            color = SharePalette.Text,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         Text(
                                             listOfNotNull(
                                                 message.fileKind,
@@ -239,7 +269,8 @@ internal fun ChatScreen(
                                 message.timestamp,
                                 modifier = Modifier.align(Alignment.End),
                                 color = SharePalette.Muted,
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp
                             )
                         }
                     }
@@ -247,54 +278,86 @@ internal fun ChatScreen(
             }
         }
 
-        Surface(color = SharePalette.Surface) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+        // One compact composer: attachment, text input and arrow send action share one surface.
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = SharePalette.SurfaceRaised,
+                shape = RoundedCornerShape(25.dp),
+                border = BorderStroke(1.dp, Color(0xFF2B4561))
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Button(
-                        onClick = onAttachFile,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SharePalette.SurfaceRaised,
-                            contentColor = SharePalette.Primary
+                    Box(
+                        modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onAttachFile),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.AttachFile,
+                            contentDescription = if (english) "Attach file" else "پیوست فایل",
+                            tint = SharePalette.Primary,
+                            modifier = Modifier.size(21.dp)
                         )
-                    ) { Text("📎") }
-                    OutlinedTextField(
+                    }
+                    BasicTextField(
                         value = draft,
                         onValueChange = { draft = it.take(WifiTransport.MAX_CHAT_MESSAGE_BYTES) },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text(if (english) "Write a message…" else "پیامت را بنویس…") },
+                        modifier = Modifier.weight(1f).padding(horizontal = 5.dp, vertical = 8.dp),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = SharePalette.Text),
+                        cursorBrush = SolidColor(SharePalette.Primary),
                         maxLines = 4,
-                        shape = RoundedCornerShape(18.dp)
-                    )
-                    Button(
-                        onClick = {
-                            val value = draft.trim()
-                            if (value.isNotEmpty()) {
-                                onSendMessage(value)
-                                draft = ""
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Send
+                        ),
+                        keyboardActions = KeyboardActions(onSend = { submitMessage() }),
+                        decorationBox = { innerTextField ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (draft.isBlank()) {
+                                    Text(
+                                        if (english) "Write a message…" else "پیامت را بنویس…",
+                                        color = SharePalette.Muted,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                innerTextField()
                             }
-                        },
-                        enabled = connected && !sending && draft.isNotBlank(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SharePalette.Mint,
-                            contentColor = SharePalette.Background
+                        }
+                    )
+                    Box(
+                        modifier = Modifier.size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (canSend) SharePalette.Mint else SharePalette.SurfaceSoft)
+                            .clickable(enabled = canSend, onClick = submitMessage),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.ArrowUpward,
+                            contentDescription = if (english) "Send message" else "ارسال پیام",
+                            tint = if (canSend) SharePalette.Background else SharePalette.Muted,
+                            modifier = Modifier.size(21.dp)
                         )
-                    ) { Text(if (english) "Send" else "ارسال") }
+                    }
                 }
+            }
+            if (sending || (status.isNotBlank() && !status.startsWith("گفت‌وگو با "))) {
                 Text(
                     if (sending) {
                         if (english) "Sending message…" else "در حال ارسال پیام…"
                     } else status,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp),
                     color = SharePalette.Muted,
-                    style = MaterialTheme.typography.labelSmall
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

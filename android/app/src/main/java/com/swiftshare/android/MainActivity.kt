@@ -1263,7 +1263,6 @@ class MainActivity : ComponentActivity() {
         queueIndex: Int,
         queueSize: Int
     ): Boolean {
-        progress = 0f
         outgoingProgress = 0f
         transferStartedAtElapsedMs = 0L
         transferFileName = ""
@@ -1325,7 +1324,6 @@ class MainActivity : ComponentActivity() {
                             else (sent.toDouble() / preparedFile.size).toFloat().coerceIn(0f, 1f)
                         if (limiter.shouldUpdate(SystemClock.elapsedRealtime(), force = sent == preparedFile.size)) {
                             withContext(Dispatchers.Main) {
-                                progress = value
                                 outgoingProgress = value
                             }
                         }
@@ -1358,7 +1356,7 @@ class MainActivity : ComponentActivity() {
                     outgoing = true
                 )
             )
-            progress = 1f
+            outgoingProgress = 1f
             DiagnosticLogger.info("Wi-Fi", "Outgoing file transfer completed over plaintext TCP. QueueItem=$queueIndex/$queueSize; Bytes=${preparedFile.size}")
             wifiStatus = "فایل ${queueIndex} از ${queueSize} با Wi-Fi ارسال و در مقصد تأیید شد."
             history = "ارسال Wi-Fi به ${target.name}: ${preparedFile.name}"
@@ -1384,7 +1382,6 @@ class MainActivity : ComponentActivity() {
         job.cancel()
         try { activeWifiSendSocket?.close() } catch (_: Exception) { }
 
-        progress = 0f
         outgoingProgress = 0f
         transferStartedAtElapsedMs = 0L
         val message = "درخواست لغو ارسال انجام شد…"

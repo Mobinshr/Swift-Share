@@ -156,8 +156,6 @@ import com.google.zxing.qrcode.QRCodeWriter
 @androidx.compose.runtime.Composable
 internal fun SettingsScreen(
     language: String,
-    version: String,
-    updateStatus: String,
     updateBusy: Boolean,
     retryAvailable: Boolean,
     updateProgress: Float,
@@ -223,17 +221,7 @@ internal fun SettingsScreen(
             }
         }
         item {
-            SettingsInfoPanel("امنیت", Icons.Rounded.CheckCircle) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("انتقال Wi-Fi بدون رمزنگاری", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-                    Text("تأیید دریافت فایل", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-        item {
             UpdatePanel(
-                version = version,
-                status = updateStatus,
                 busy = updateBusy,
                 retryAvailable = retryAvailable,
                 progress = updateProgress,
@@ -395,8 +383,6 @@ private fun SettingsInfoPanel(
 
 @androidx.compose.runtime.Composable
 private fun UpdatePanel(
-    version: String,
-    status: String,
     busy: Boolean,
     retryAvailable: Boolean,
     progress: Float,
@@ -406,29 +392,56 @@ private fun UpdatePanel(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                modifier = Modifier.size(40.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = SharePalette.Primary.copy(alpha = 0.13f)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Update, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(20.dp))
-                }
+                Icon(
+                    Icons.Rounded.Update,
+                    contentDescription = null,
+                    tint = SharePalette.Primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    "به‌روزرسانی",
+                    color = SharePalette.Text,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
             }
-            Spacer(Modifier.size(10.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("به‌روزرسانی برنامه", color = SharePalette.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("نسخهٔ " + version, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+            TextButton(
+                onClick = { if (hasDownloadedUpdate) onInstall() else onCheck() },
+                enabled = !busy,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
+            ) {
+                Icon(
+                    if (hasDownloadedUpdate) Icons.Rounded.CheckCircle else Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.size(5.dp))
+                Text(
+                    when {
+                        hasDownloadedUpdate -> "نصب"
+                        retryAvailable -> "تلاش دوباره"
+                        else -> "بررسی"
+                    },
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
             }
         }
-        Text(status, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (busy) {
             if (progress < 0f) {
                 LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                     color = SharePalette.Primary,
                     trackColor = SharePalette.SurfaceSoft
                 )
@@ -436,22 +449,19 @@ private fun UpdatePanel(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LinearProgressIndicator(
                         progress = progress.coerceIn(0f, 1f),
-                        modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape),
+                        modifier = Modifier.weight(1f).height(4.dp).clip(CircleShape),
                         color = SharePalette.Primary,
                         trackColor = SharePalette.SurfaceSoft
                     )
-                    Spacer(Modifier.size(9.dp))
-                    Text((progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪", color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        (progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪",
+                        color = SharePalette.Muted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
         }
-        ActionButton(
-            modifier = Modifier.fillMaxWidth(),
-            label = if (hasDownloadedUpdate) "نصب" else if (busy) "در حال بررسی…" else if (retryAvailable) "تلاش دوباره" else "بررسی",
-            icon = if (hasDownloadedUpdate) Icons.Rounded.CheckCircle else Icons.Rounded.Refresh,
-            accent = if (hasDownloadedUpdate) SharePalette.Mint else SharePalette.Primary,
-            enabled = !busy,
-            onClick = if (hasDownloadedUpdate) onInstall else onCheck
-        )
     }
 }
+

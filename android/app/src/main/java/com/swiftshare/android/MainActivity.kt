@@ -333,8 +333,6 @@ class MainActivity : ComponentActivity() {
                     if (showSettings) {
                         SettingsScreen(
                             language = language,
-                            version = BuildConfig.VERSION_NAME,
-                            updateStatus = updateStatus,
                             updateBusy = updateBusy,
                             retryAvailable = updateRetryAvailable,
                             updateProgress = updateProgress,
@@ -362,7 +360,6 @@ class MainActivity : ComponentActivity() {
                             progress = progress,
                             sending = sendInProgress,
                             onCancelSend = { cancelSend() },
-                            history = history,
                             updateAvailable = availableUpdate != null,
                             onOpenUpdates = {
                                 if (availableUpdate != null) showUpdateDialog = true
@@ -375,9 +372,6 @@ class MainActivity : ComponentActivity() {
                             wifiHotspotName = wifiHotspotName,
                             wifiHotspotPassword = wifiHotspotPassword,
                             wifiHotspotStatus = wifiHotspotStatus,
-                            wifiLocationRequired = wifiLocationRequired,
-                            onCopyHotspotPassword = { copyHotspotPassword() },
-                            onRetryHotspot = { openHotspotLocationSettings() },
                             onManualHotspotSetup = { openManualHotspotSettings() },
                             onSend = { chooseWifiFile() },
                             onSelectWifi = { selectWifiPeer(it) },

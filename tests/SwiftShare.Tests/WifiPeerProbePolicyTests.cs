@@ -11,14 +11,17 @@ public sealed class WifiPeerProbePolicyTests
     private static readonly IPAddress Mask = IPAddress.Parse("255.255.255.0");
 
     [Theory]
-    [InlineData(true, WifiPeerProbeStatus.Reachable)]
-    [InlineData(false, WifiPeerProbeStatus.NotOnSubnet)]
+    [InlineData(true, -1)]
+    [InlineData(false, (int)WifiPeerProbeStatus.NotOnSubnet)]
     public void CandidateAddressMustBeUsableAndOnTheSelectedSubnet(
         bool sameSubnet,
-        WifiPeerProbeStatus? expected)
+        int expectedCode)
     {
+        WifiPeerProbeStatus? expected = expectedCode < 0
+            ? null
+            : (WifiPeerProbeStatus)expectedCode;
         Assert.Equal(
-            expected == WifiPeerProbeStatus.Reachable ? null : expected,
+            expected,
             WifiPeerProbePolicy.ClassifyCandidateAddress(
                 Local, IPAddress.Parse("192.168.49.1"), sameSubnet));
     }
@@ -37,14 +40,14 @@ public sealed class WifiPeerProbePolicyTests
     }
 
     [Theory]
-    [InlineData(SocketError.ConnectionRefused, WifiPeerProbeStatus.ConnectionRefused)]
-    [InlineData(SocketError.TimedOut, WifiPeerProbeStatus.ConnectTimeout)]
-    [InlineData(SocketError.NetworkUnreachable, WifiPeerProbeStatus.ConnectTimeout)]
-    public void SocketErrorsAreClassified(
-        SocketError error,
-        WifiPeerProbeStatus expected)
+    [InlineData(SocketError.ConnectionRefused, (int)WifiPeerProbeStatus.ConnectionRefused)]
+    [InlineData(SocketError.TimedOut, (int)WifiPeerProbeStatus.ConnectTimeout)]
+    [InlineData(SocketError.NetworkUnreachable, (int)WifiPeerProbeStatus.ConnectTimeout)]
+    public void SocketErrorsAreClassified(SocketError error, int expectedCode)
     {
-        Assert.Equal(expected, WifiPeerProbePolicy.ClassifyConnectionFailure(error));
+        Assert.Equal(
+            (WifiPeerProbeStatus)expectedCode,
+            WifiPeerProbePolicy.ClassifyConnectionFailure(error));
     }
 
     [Fact]
@@ -77,17 +80,17 @@ public sealed class WifiPeerProbePolicyTests
     }
 
     [Theory]
-    [InlineData((byte)5, "0123456789abcdef0123456789abcdef", WifiPeerProbeStatus.Reachable)]
-    [InlineData((byte)5, "ffffffffffffffffffffffffffffffff", WifiPeerProbeStatus.WrongIdentity)]
-    [InlineData((byte)4, "0123456789abcdef0123456789abcdef", WifiPeerProbeStatus.NoPong)]
-    [InlineData(null, null, WifiPeerProbeStatus.NoPong)]
+    [InlineData((byte)5, "0123456789abcdef0123456789abcdef", (int)WifiPeerProbeStatus.Reachable)]
+    [InlineData((byte)5, "ffffffffffffffffffffffffffffffff", (int)WifiPeerProbeStatus.WrongIdentity)]
+    [InlineData((byte)4, "0123456789abcdef0123456789abcdef", (int)WifiPeerProbeStatus.NoPong)]
+    [InlineData(null, null, (int)WifiPeerProbeStatus.NoPong)]
     public void PongResponsesAreClassified(
         byte? command,
         string? responseId,
-        WifiPeerProbeStatus expected)
+        int expectedCode)
     {
         Assert.Equal(
-            expected,
+            (WifiPeerProbeStatus)expectedCode,
             WifiPeerProbePolicy.ClassifyPongResponse(
                 command, responseId, "0123456789abcdef0123456789abcdef"));
     }

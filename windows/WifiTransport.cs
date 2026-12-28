@@ -394,6 +394,7 @@ internal static class WifiTransport
             return new WifiPeerProbeResult(invalidStatus, addressKind, candidateAddress);
         }
 
+        var peerAddress = candidateAddress!;
         ValidateDeviceId(localDeviceId);
         ValidateDeviceId(expectedPeerDeviceId);
         var peerSuffix = expectedPeerDeviceId.Length >= 6
@@ -409,7 +410,7 @@ internal static class WifiTransport
         connectCts.CancelAfter(probeTimeout);
         try
         {
-            await client.ConnectAsync(candidateAddress, TcpPort, connectCts.Token);
+            await client.ConnectAsync(peerAddress, TcpPort, connectCts.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -449,8 +450,11 @@ internal static class WifiTransport
             if (await stream.ReadAsync(command.AsMemory(), pongCts.Token) != 1 ||
                 command[0] != PongCommand)
             {
+                AppDiagnostics.Verbose(
+                    "Wi-Fi",
+                    $"Outbound paired-peer probe: candidate={addressKind}; result=NoPong; DeviceIdSuffix={peerSuffix}.");
                 return new WifiPeerProbeResult(
-                    WifiPeerProbeStatus.NoPong, addressKind, candidateAddress);
+                    WifiPeerProbeStatus.NoPong, addressKind, peerAddress);
             }
 
             var identity = new byte[32];

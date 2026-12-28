@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.3.3]
+
+- Simplify the Android home screen by removing redundant brand, hotspot-information, security-warning, and recent-activity sections; keep the Settings, Updates, and Conversation shortcuts free of button containers.
+- Streamline Android Settings by removing the Security section and presenting update checking or installation as a compact inline action while preserving updater behavior and diagnostics.
+- Refine Android conversations with a compact header, tighter message bubbles, less repeated sender text, and a unified attachment, message-input, and icon-only send bar with keyboard Send support.
+- Classify common shared-file types from provider MIME metadata when available, with filename-extension fallback for images, videos, audio, documents, and archives; show matching type labels and icons, and keep unknown files generic.
+- Add unit tests for MIME-first classification, extension fallback, document and archive types, and unknown files.
+
 ## [4.3.2]
 
 - Probe the selected phone-hotspot gateway, saved peer address, and UDP-discovered address with TCP Ping/Pong; classify timeout, refusal, wrong identity, missing Pong, subnet mismatch, and invalid candidates without logging raw IP addresses.

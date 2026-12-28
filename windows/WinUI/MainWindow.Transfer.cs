@@ -157,8 +157,23 @@ public sealed partial class MainWindow
                      command == WifiTransport.ChatMessageCommand ||
                      command == WifiTransport.TransferCommand))
                 {
-                    DispatcherQueue.TryEnqueue(() =>
-                        UpdatePairedPeerFromIncomingConnection(identity, client, storedSecret));
+                    // Capture endpoints before the connection is disposed. The
+                    // queued UI callback must never read a closed TcpClient.
+                    var remotePeerAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+                    var localPeerAddress = (client.Client.LocalEndPoint as IPEndPoint)?.Address;
+                    var peerInterfaceId = _activeWifiInterfaceId;
+                    if (remotePeerAddress is not null &&
+                        localPeerAddress is not null &&
+                        !string.IsNullOrWhiteSpace(peerInterfaceId))
+                    {
+                        DispatcherQueue.TryEnqueue(() =>
+                            UpdatePairedPeerFromIncomingConnection(
+                                identity,
+                                remotePeerAddress,
+                                localPeerAddress,
+                                peerInterfaceId,
+                                storedSecret));
+                    }
                 }
 
                 if (command == WifiTransport.PingCommand && isPaired)
@@ -676,15 +691,14 @@ public sealed partial class MainWindow
 
     private void UpdatePairedPeerFromIncomingConnection(
         WifiPeerIdentity identity,
-        TcpClient client,
+        IPAddress peerAddress,
+        IPAddress localAddress,
+        string interfaceId,
         byte[] storedSecret)
     {
-        var peerAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
-        var localAddress = _activeWifiBindAddress;
-        var interfaceId = _activeWifiInterfaceId;
-        if (peerAddress is null || localAddress is null ||
-            string.IsNullOrWhiteSpace(interfaceId) ||
-            !WifiTransport.IsUsableIpv4Address(peerAddress))
+        if (!WifiTransport.IsUsableIpv4Address(peerAddress) ||
+            !WifiTransport.IsUsableIpv4Address(localAddress) ||
+            string.IsNullOrWhiteSpace(interfaceId))
             return;
 
         try

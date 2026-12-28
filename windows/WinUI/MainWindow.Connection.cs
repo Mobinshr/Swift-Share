@@ -694,8 +694,8 @@ public sealed partial class MainWindow
                         network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211,
                         network.Id));
 
-                    foreach (var gateway in matchingGateways)
-                        routeCandidates.Add((candidate, network.Id, gateway, mask));
+                    foreach (var gatewayAddress in matchingGateways)
+                        routeCandidates.Add((candidate, network.Id, gatewayAddress, mask));
                 }
             }
             catch (NetworkInformationException)

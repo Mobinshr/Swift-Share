@@ -49,6 +49,33 @@ class WifiReceiverPolicyTest {
     }
 
     @Test
+    fun acceptedTcpPeerMustArriveOnWifiLocalAddressAndSameSubnet() {
+        val wifi = WifiIpv4AddressCandidate(
+            "swlan0", byteArrayOf(172.toByte(), 20, 10, 1), 24, true
+        )
+        val ethernet = WifiIpv4AddressCandidate(
+            "eth0", byteArrayOf(172.toByte(), 20, 10, 1), 24, false
+        )
+        val candidates = listOf(wifi, ethernet)
+
+        assertTrue(WifiNetworkAddressSelector.isAcceptedWifiPeer(
+            candidates,
+            byteArrayOf(172.toByte(), 20, 10, 25),
+            byteArrayOf(172.toByte(), 20, 10, 1)
+        ))
+        assertFalse(WifiNetworkAddressSelector.isAcceptedWifiPeer(
+            candidates,
+            byteArrayOf(172.toByte(), 20, 10, 25),
+            byteArrayOf(10, 0, 0, 8)
+        ))
+        assertFalse(WifiNetworkAddressSelector.isAcceptedWifiPeer(
+            candidates,
+            byteArrayOf(172.toByte(), 21, 10, 25),
+            byteArrayOf(172.toByte(), 20, 10, 1)
+        ))
+    }
+
+    @Test
     fun wildcardReceiverAddressSelectionWorksWithMultipleWifiInterfaces() {
         val selected = WifiNetworkAddressSelector.selectAnyAddress(
             listOf(

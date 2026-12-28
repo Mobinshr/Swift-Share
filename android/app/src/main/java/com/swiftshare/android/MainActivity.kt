@@ -1480,8 +1480,10 @@ class MainActivity : ComponentActivity() {
                     client.keepAlive = true
                     client.tcpNoDelay = true
                     val allowedWifiSource = withContext(Dispatchers.IO) {
-                        WifiNetworkAddressSelector.isOnAnyWifiSubnet(
-                            client.inetAddress, applicationContext
+                        WifiNetworkAddressSelector.isAcceptedWifiPeer(
+                            client.inetAddress,
+                            client.localAddress,
+                            applicationContext
                         )
                     }
                     if (!allowedWifiSource) {

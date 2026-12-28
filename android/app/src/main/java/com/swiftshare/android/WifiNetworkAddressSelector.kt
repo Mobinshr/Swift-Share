@@ -67,6 +67,39 @@ internal object WifiNetworkAddressSelector {
         }
     }
 
+    internal fun isAcceptedWifiPeer(
+        remoteAddress: InetAddress,
+        localAddress: InetAddress,
+        context: Context? = null
+    ): Boolean {
+        return try {
+            val remote = remoteAddress as? Inet4Address ?: return false
+            val local = localAddress as? Inet4Address ?: return false
+            isAcceptedWifiPeer(collectCandidates(context), remote.address, local.address)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    internal fun isAcceptedWifiPeer(
+        candidates: Iterable<WifiIpv4AddressCandidate>,
+        remoteAddress: ByteArray,
+        localAddress: ByteArray
+    ): Boolean {
+        if (remoteAddress.size != 4 || localAddress.size != 4 ||
+            !isUsableIpv4(remoteAddress) || !isUsableIpv4(localAddress)
+        ) return false
+
+        return candidates.any { candidate ->
+            candidate.isWifi &&
+                candidate.address.size == 4 &&
+                candidate.prefixLength in 1..30 &&
+                isUsableIpv4(candidate.address) &&
+                candidate.address.contentEquals(localAddress) &&
+                isSameIpv4Subnet(candidate.address, remoteAddress, candidate.prefixLength)
+        }
+    }
+
     internal fun isOnAnyWifiSubnet(
         candidates: Iterable<WifiIpv4AddressCandidate>,
         remoteAddress: ByteArray

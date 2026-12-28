@@ -130,6 +130,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
@@ -148,6 +150,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 import java.security.MessageDigest
 import kotlin.coroutines.resume
 import com.google.zxing.BarcodeFormat
@@ -254,6 +257,10 @@ class MainActivity : ComponentActivity() {
     private var wifiDiscoverySocket: DatagramSocket? = null
     private var activeWifiSocket: Socket? = null
     private var activeWifiSendSocket: Socket? = null
+    private val activeWifiSockets = ConcurrentHashMap.newKeySet<Socket>()
+    private val incomingTransferMutex = Mutex()
+    private var lastInboundPeerAtMillis: Long? = null
+    private var lastReceiverMonitorState = ""
     private var wifiReceiveJob: Job? = null
     private var activeWifiBindAddress: String? = null
     private var wifiNetworkMonitorJob: Job? = null
@@ -1313,14 +1320,24 @@ class MainActivity : ComponentActivity() {
         status = message
     }
 
-    private fun startWifiReceiving(bindAddress: String) {
+
+    private fun startWifiReceiving(
+        bindAddress: String,
+        reason: String = "user request"
+    ) {
         if (wifiReceiveJob?.isActive == true && activeWifiBindAddress == bindAddress) return
         if (wifiReceiveJob?.isActive == true || activeWifiBindAddress != null) {
             stopWifiSocketServices()
         }
+
         wifiMonitoringRequested = true
         activeWifiBindAddress = bindAddress
-        DiagnosticLogger.info("Wi-Fi", "Starting Wi-Fi receive and discovery services on " + bindAddress + ".")
+        lastReceiverMonitorState = ""
+        DiagnosticLogger.info(
+            "Wi-Fi",
+            "Receiver start: reason=$reason; TCP bind=wildcard; UDP bind=wildcard; " +
+                WifiNetworkAddressSelector.describeInterfaces(applicationContext)
+        )
         try {
             val manager = applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager
             if (manager != null && wifiMulticastLock?.isHeld != true) {
@@ -1332,8 +1349,9 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             // Wi-Fi transport continues; some vendors do not expose multicast lock support.
         }
+
         wifiReceiving = true
-        wifiStatus = "آماده دریافت روی $bindAddress:${WifiTransport.TCP_PORT}"
+        wifiStatus = "آماده دریافت روی شبکهٔ Wi-Fi"
         wifiReceiveJob = lifecycleScope.launch {
             var tcp: ServerSocket? = null
             var udp: DatagramSocket? = null
@@ -1343,20 +1361,25 @@ class MainActivity : ComponentActivity() {
                 tcp = withContext(Dispatchers.IO) {
                     ServerSocket().apply {
                         reuseAddress = true
-                        bind(InetSocketAddress(java.net.InetAddress.getByName(bindAddress), WifiTransport.TCP_PORT))
+                        // Bind all local interfaces; accepted peers are restricted
+                        // below to currently assigned Wi-Fi IPv4 subnets only.
+                        bind(InetSocketAddress("0.0.0.0", WifiTransport.TCP_PORT))
                     }
                 }
                 udp = withContext(Dispatchers.IO) {
                     DatagramSocket(null).apply {
                         reuseAddress = true
-                        bind(InetSocketAddress(java.net.InetAddress.getByName("0.0.0.0"), WifiTransport.DISCOVERY_PORT))
+                        bind(InetSocketAddress("0.0.0.0", WifiTransport.DISCOVERY_PORT))
+                        soTimeout = 500
                     }
                 }
                 listenerBinding = false
                 wifiServerSocket = tcp
                 wifiDiscoverySocket = udp
                 startWifiHotspotServiceIfNeeded()
-                wifiStatus = "آماده دریافت روی $bindAddress:${WifiTransport.TCP_PORT}"
+                wifiStatus = "آماده دریافت روی شبکهٔ Wi-Fi"
+                logWifiConnectivitySnapshot("receiver-start")
+
                 val initialDiscoverySocket = requireNotNull(udp)
                 discoveryJob = launch(Dispatchers.IO) {
                     var activeDiscoverySocket: DatagramSocket? = initialDiscoverySocket
@@ -1370,9 +1393,10 @@ class MainActivity : ComponentActivity() {
                                         DatagramSocket(null).apply {
                                             reuseAddress = true
                                             bind(InetSocketAddress(
-                                                java.net.InetAddress.getByName("0.0.0.0"),
+                                                "0.0.0.0",
                                                 WifiTransport.DISCOVERY_PORT
                                             ))
+                                            soTimeout = 500
                                         }
                                     }
                                     if (!isActive || !wifiMonitoringRequested ||
@@ -1385,14 +1409,14 @@ class MainActivity : ComponentActivity() {
                                     socket = replacement
                                     DiagnosticLogger.info(
                                         "Wi-Fi",
-                                        "UDP discovery socket was rebound on the active hotspot address."
+                                        "UDP discovery socket recreated; active Wi-Fi subnet filtering remains enabled."
                                     )
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (error: Exception) {
                                     DiagnosticLogger.warning(
                                         "Wi-Fi",
-                                        "UDP discovery rebind failed; retrying: ${error.message}"
+                                        "UDP discovery rebind failed; retrying: ${error.javaClass.simpleName}"
                                     )
                                     delay(1_000L)
                                     continue
@@ -1415,6 +1439,8 @@ class MainActivity : ComponentActivity() {
                                         response, response.size, request.address, request.port
                                     ))
                                 }
+                            } catch (_: SocketTimeoutException) {
+                                // Keep the discovery job cancellable while no broadcast arrives.
                             } catch (error: java.io.IOException) {
                                 if (!isActive || !wifiMonitoringRequested) break
                                 val failedSocket = activeDiscoverySocket
@@ -1423,7 +1449,7 @@ class MainActivity : ComponentActivity() {
                                 activeDiscoverySocket = null
                                 DiagnosticLogger.warning(
                                     "Wi-Fi",
-                                    "UDP discovery socket failed; recreating it in one second: ${error.message}"
+                                    "UDP discovery socket failed; recreating it in one second: ${error.javaClass.simpleName}"
                                 )
                                 delay(1_000L)
                             }
@@ -1439,167 +1465,24 @@ class MainActivity : ComponentActivity() {
                     val client = withContext(Dispatchers.IO) { server.accept() }
                     client.keepAlive = true
                     client.tcpNoDelay = true
-                    // Bound the peer-identity read so an idle socket cannot hold the accept loop for minutes.
-                    client.soTimeout = PRE_AUTH_SOCKET_TIMEOUT_MS
-                    activeWifiSocket = client
-                    var plainSession: WifiPlainSession? = null
-                    try {
-                        if (incomingApproval != null) {
-                            wifiStatus = "یک درخواست دیگر در حال بررسی است؛ اتصال جدید رد شد."
-                            continue
-                        }
-                        val identity = withContext(Dispatchers.IO) {
-                            WifiTransport.readPeerIdentity(client.getInputStream())
-                        }
-                        val trustedPeer = withContext(Dispatchers.IO) {
-                            WifiPairingStore.find(this@MainActivity, identity.deviceId)
-                        }
-                        val inviteSecret = groupInviteSecret?.copyOf()
-                        DiagnosticLogger.info(
-                            "Wi-Fi",
-                            "Incoming identity received. PairingRequest=${identity.pairingRequest}; PreviouslyPaired=${trustedPeer != null}."
+                    val allowedWifiSource = withContext(Dispatchers.IO) {
+                        WifiNetworkAddressSelector.isOnAnyWifiSubnet(
+                            client.inetAddress, applicationContext
                         )
-                        val pairingSecret = when {
-                            identity.pairingRequest -> inviteSecret
-                                ?: throw SecurityException("برای جفت‌سازی مجدد، ابتدا یک کد دعوت تازه از این دستگاه بسازید.")
-                            trustedPeer != null -> trustedPeer.pairingSecret
-                            else -> inviteSecret
-                                ?: throw SecurityException("این دستگاه هنوز عضو گروه نیست؛ ابتدا کد دعوت فعال را وارد کنید.")
-                        }
-                        val session = withContext(Dispatchers.IO) {
-                            WifiPlainSession.open(client)
-                        }
-                        plainSession = session
-                        // After the peer identity line is read, allow the full transfer idle window
-                        // before reading its command or waiting for the user's approval.
-                        client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
-                        DiagnosticLogger.info("Wi-Fi", "Plaintext incoming socket ready; transfer idle timeout is 120 seconds.")
-                        val command = session.input.read()
-                        if (command == WifiTransport.COMMAND_PING && trustedPeer != null) {
-                            WifiTransport.writePingResponse(
-                                session.output,
-                                WifiPairingStore.localDeviceId(this@MainActivity)
-                            )
-                            continue
-                        }
-                        if (command == WifiTransport.COMMAND_CHAT_MESSAGE) {
-                            if (trustedPeer == null || identity.pairingRequest) {
-                                throw SecurityException("ارسال پیام فقط برای دستگاه جفت‌شده مجاز است.")
-                            }
-                            val message = withContext(Dispatchers.IO) {
-                                WifiTransport.readChatMessage(session.input)
-                            }
-                            withContext(Dispatchers.IO) {
-                                WifiTransport.writeChatMessageAcknowledgement(session.output)
-                            }
-                            appendChatMessage(
-                                ChatMessage(
-                                    text = message,
-                                    senderName = identity.name,
-                                    timestamp = chatTimestamp(),
-                                    outgoing = false
-                                )
-                            )
-                            chatStatus = "پیام جدید از " + identity.name
-                            history = "پیام جدید از " + identity.name
-                            DiagnosticLogger.info("Chat", "Incoming text message received from a paired device.")
-                            continue
-                        }
-                        if (command == WifiTransport.COMMAND_PAIR) {
-                            if (trustedPeer == null && groupInviteSecret == null) {
-                                throw SecurityException("کد دعوت گروه منقضی شده است.")
-                            }
-                            val host = client.inetAddress?.hostAddress.orEmpty()
-                            val pairedPeer = WifiPeer(
-                                identity.name, host, WifiTransport.TCP_PORT, identity.deviceId, pairingSecret
-                            )
-                            withContext(Dispatchers.IO) {
-                                WifiPairingStore.save(this@MainActivity, pairedPeer)
-                            }
-                            session.output.write(WifiTransport.COMMAND_PAIR_ACCEPTED)
-                            session.output.flush()
-                            if (inviteSecret != null) {
-                                val nextSecret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
-                                groupInviteSecret = nextSecret
-                                val localHost = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity) }
-                                if (!localHost.isNullOrBlank()) {
-                                    val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
-                                    groupInvitation = WifiTransport.createConnectionInvitation(
-                                        localName,
-                                        WifiPairingStore.localDeviceId(this@MainActivity),
-                                        localHost,
-                                        nextSecret
-                                    )
-                                }
-                            }
-                            wifiPeers.removeAll { it.deviceId == identity.deviceId }
-                            wifiPeers.add(0, pairedPeer)
-                            selectedWifiHost = pairedPeer.host
-                            wifiStatus = "گروه با «${identity.name}» متصل شد؛ هر دو دستگاه می‌توانند فایل بفرستند و دریافت کنند."
-                            continue
-                        }
-                        if (trustedPeer == null || command != WifiTransport.COMMAND_TRANSFER) {
-                            throw SecurityException("درخواست انتقال از دستگاه عضو گروه معتبر نیست.")
-                        }
-                        DiagnosticLogger.info("Wi-Fi", "Incoming transfer request received; awaiting user approval.")
-                        incomingDeviceName = identity.name
-                        val approval = CompletableDeferred<Boolean>()
-                        incomingApproval = approval
-                        val approved = try {
-                            withTimeoutOrNull(60_000L) { approval.await() } ?: false
-                        } finally {
-                            incomingApproval = null
-                            incomingDeviceName = null
-                        }
-                        if (!approved) {
-                            DiagnosticLogger.warning("Wi-Fi", "Incoming transfer was declined or the approval prompt expired.")
-                            wifiStatus = "درخواست دریافت Wi-Fi رد شد یا منقضی شد."
-                            continue
-                        }
-                        DiagnosticLogger.info("Wi-Fi", "Incoming transfer approved; starting plaintext receive.")
-                        wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
-                        val receivedFile = withContext(Dispatchers.IO) {
-                            fileTransferEngine.receive(session.input, session.output)
-                        }
-                        val receivedAt = chatTimestamp()
-                        val receivedItem = ReceivedShareItem(
-                            name = receivedFile.fileName,
-                            mimeType = receivedFile.mimeType,
-                            sizeBytes = receivedFile.fileSize,
-                            uri = receivedFile.uri,
-                            senderName = identity.name,
-                            receivedAt = receivedAt
-                        )
-                        receivedShareItems.add(0, receivedItem)
-                        appendChatMessage(
-                            ChatMessage(
-                                fileName = receivedFile.fileName,
-                                fileKind = chatFileKind(receivedFile.fileName),
-                                fileSizeBytes = receivedFile.fileSize,
-                                senderName = identity.name,
-                                timestamp = receivedAt,
-                                outgoing = false,
-                                receivedItem = receivedItem
-                            )
-                        )
-                        while (receivedShareItems.size > 40) {
-                            receivedShareItems.removeAt(receivedShareItems.lastIndex)
-                        }
-                        history = "دریافت فایل: " + receivedFile.fileName
-                        DiagnosticLogger.info("Wi-Fi", "Incoming file received and verified.")
-                        wifiStatus = "فایل در Downloads/Swift Share ذخیره و صحت آن تأیید شد."
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        if (wifiReceiving) {
-                            DiagnosticLogger.error("Wi-Fi", "Incoming Wi-Fi connection or file transfer failed.", error)
-                            wifiStatus = "درخواست Wi-Fi نامعتبر رد شد: ${error.message ?: "خطای اتصال"}"
-                        }
-                    } finally {
-                        try { plainSession?.close() } catch (_: Exception) { }
-                        activeWifiSocket = null
-                        try { client.close() } catch (_: Exception) { }
                     }
+                    if (!allowedWifiSource) {
+                        DiagnosticLogger.warning(
+                            "Wi-Fi",
+                            "Rejected incoming TCP peer: source is not on any currently active Wi-Fi subnet."
+                        )
+                        try { client.close() } catch (_: Exception) { }
+                        continue
+                    }
+
+                    client.soTimeout = PRE_AUTH_SOCKET_TIMEOUT_MS
+                    activeWifiSockets.add(client)
+                    activeWifiSocket = client
+                    launch { handleIncomingWifiClient(client) }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1608,7 +1491,7 @@ class MainActivity : ComponentActivity() {
                     DiagnosticLogger.error("Wi-Fi", "Wi-Fi receiver loop failed.", error)
                     if (listenerBinding && (error is java.net.BindException || error is java.io.IOException)) {
                         val ifaces = WifiNetworkAddressSelector.describeInterfaces(this@MainActivity)
-                        wifiStatus = "خطای بایند دریافت روی $bindAddress:${WifiTransport.TCP_PORT}: ${error.message ?: error.javaClass.simpleName}\n$ifaces"
+                        wifiStatus = "خطای راه‌اندازی گیرندهٔ Wi-Fi: ${error.message ?: error.javaClass.simpleName}\\n$ifaces"
                     } else {
                         wifiStatus = "شروع یا ادامه دریافت Wi-Fi ناموفق بود: ${error.message ?: "خطای شبکه"}"
                     }
@@ -1631,10 +1514,249 @@ class MainActivity : ComponentActivity() {
                     wifiMulticastLock = null
                     wifiReceiving = false
                     wifiReceiveJob = null
+                    logWifiConnectivitySnapshot("receiver-stopped")
                 }
             }
         }
         startWifiNetworkMonitor()
+    }
+
+    private suspend fun handleIncomingWifiClient(client: Socket) {
+        var plainSession: WifiPlainSession? = null
+        try {
+            client.keepAlive = true
+            client.tcpNoDelay = true
+            client.soTimeout = PRE_AUTH_SOCKET_TIMEOUT_MS
+            val identity = withContext(Dispatchers.IO) {
+                WifiTransport.readPeerIdentity(client.getInputStream())
+            }
+            lastInboundPeerAtMillis = System.currentTimeMillis()
+
+            val trustedPeer = withContext(Dispatchers.IO) {
+                WifiPairingStore.find(this@MainActivity, identity.deviceId)
+            }
+            val inviteSecret = groupInviteSecret?.copyOf()
+            DiagnosticLogger.info(
+                "Wi-Fi",
+                "Inbound peer accepted on a live Wi-Fi subnet. PairingRequest=${identity.pairingRequest}; " +
+                    "PreviouslyPaired=${trustedPeer != null}."
+            )
+
+            val pairingSecret = when {
+                identity.pairingRequest -> inviteSecret
+                    ?: throw SecurityException("برای جفت‌سازی مجدد، ابتدا یک کد دعوت تازه از این دستگاه بسازید.")
+                trustedPeer != null -> trustedPeer.pairingSecret
+                else -> inviteSecret
+                    ?: throw SecurityException("این دستگاه هنوز عضو گروه نیست؛ ابتدا کد دعوت فعال را وارد کنید.")
+            }
+
+            val session = withContext(Dispatchers.IO) {
+                WifiPlainSession.open(client)
+            }
+            plainSession = session
+            client.soTimeout = TRANSFER_IDLE_TIMEOUT_MS.toInt()
+            val command = withContext(Dispatchers.IO) { session.input.read() }
+
+            if (command == WifiTransport.COMMAND_PING && trustedPeer != null) {
+                withContext(Dispatchers.IO) {
+                    WifiTransport.writePingResponse(
+                        session.output,
+                        WifiPairingStore.localDeviceId(this@MainActivity)
+                    )
+                }
+                return
+            }
+
+            if (command == WifiTransport.COMMAND_CHAT_MESSAGE) {
+                if (trustedPeer == null || identity.pairingRequest) {
+                    throw SecurityException("ارسال پیام فقط برای دستگاه جفت‌شده مجاز است.")
+                }
+                val message = withContext(Dispatchers.IO) {
+                    WifiTransport.readChatMessage(session.input).also {
+                        WifiTransport.writeChatMessageAcknowledgement(session.output)
+                    }
+                }
+                appendChatMessage(
+                    ChatMessage(
+                        text = message,
+                        senderName = identity.name,
+                        timestamp = chatTimestamp(),
+                        outgoing = false
+                    )
+                )
+                chatStatus = "پیام جدید از " + identity.name
+                history = "پیام جدید از " + identity.name
+                DiagnosticLogger.info("Chat", "Incoming text message received from a paired device.")
+                return
+            }
+
+            if (command == WifiTransport.COMMAND_PAIR) {
+                if (trustedPeer == null && groupInviteSecret == null) {
+                    throw SecurityException("کد دعوت گروه منقضی شده است.")
+                }
+                val host = client.inetAddress?.hostAddress.orEmpty()
+                val pairedPeer = WifiPeer(
+                    identity.name, host, WifiTransport.TCP_PORT, identity.deviceId, pairingSecret
+                )
+                withContext(Dispatchers.IO) {
+                    WifiPairingStore.save(this@MainActivity, pairedPeer)
+                    session.output.write(WifiTransport.COMMAND_PAIR_ACCEPTED)
+                    session.output.flush()
+                }
+                if (inviteSecret != null) {
+                    val nextSecret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+                    groupInviteSecret = nextSecret
+                    val localHost = withContext(Dispatchers.IO) {
+                        WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity)
+                    }
+                    if (!localHost.isNullOrBlank()) {
+                        val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                        groupInvitation = WifiTransport.createConnectionInvitation(
+                            localName,
+                            WifiPairingStore.localDeviceId(this@MainActivity),
+                            localHost,
+                            nextSecret
+                        )
+                    }
+                }
+                wifiPeers.removeAll { it.deviceId == identity.deviceId }
+                wifiPeers.add(0, pairedPeer)
+                selectedWifiHost = pairedPeer.host
+                wifiStatus = "گروه با «${identity.name}» متصل شد؛ هر دو دستگاه می‌توانند فایل بفرستند و دریافت کنند."
+                return
+            }
+
+            if (trustedPeer == null || command != WifiTransport.COMMAND_TRANSFER) {
+                throw SecurityException("درخواست انتقال از دستگاه عضو گروه معتبر نیست.")
+            }
+
+            incomingTransferMutex.withLock {
+                DiagnosticLogger.info("Wi-Fi", "Incoming transfer request received; awaiting user approval.")
+                incomingDeviceName = identity.name
+                val approval = CompletableDeferred<Boolean>()
+                incomingApproval = approval
+                val approved = try {
+                    withTimeoutOrNull(60_000L) { approval.await() } ?: false
+                } finally {
+                    incomingApproval = null
+                    incomingDeviceName = null
+                }
+                if (!approved) {
+                    DiagnosticLogger.warning("Wi-Fi", "Incoming transfer was declined or the approval prompt expired.")
+                    wifiStatus = "درخواست دریافت Wi-Fi رد شد یا منقضی شد."
+                    return@withLock
+                }
+
+                DiagnosticLogger.info("Wi-Fi", "Incoming transfer approved; starting plaintext receive.")
+                wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
+                val receivedFile = withContext(Dispatchers.IO) {
+                    fileTransferEngine.receive(session.input, session.output)
+                }
+                val receivedAt = chatTimestamp()
+                val receivedItem = ReceivedShareItem(
+                    name = receivedFile.fileName,
+                    mimeType = receivedFile.mimeType,
+                    sizeBytes = receivedFile.fileSize,
+                    uri = receivedFile.uri,
+                    senderName = identity.name,
+                    receivedAt = receivedAt
+                )
+                receivedShareItems.add(0, receivedItem)
+                appendChatMessage(
+                    ChatMessage(
+                        fileName = receivedFile.fileName,
+                        fileKind = chatFileKind(receivedFile.fileName),
+                        fileSizeBytes = receivedFile.fileSize,
+                        senderName = identity.name,
+                        timestamp = receivedAt,
+                        outgoing = false,
+                        receivedItem = receivedItem
+                    )
+                )
+                while (receivedShareItems.size > 40) {
+                    receivedShareItems.removeAt(receivedShareItems.lastIndex)
+                }
+                history = "دریافت فایل: " + receivedFile.fileName
+                DiagnosticLogger.info("Wi-Fi", "Incoming file received and verified.")
+                wifiStatus = "فایل در Downloads/Swift Share ذخیره و صحت آن تأیید شد."
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (wifiReceiving) {
+                DiagnosticLogger.error("Wi-Fi", "Incoming Wi-Fi connection or file transfer failed.", error)
+                wifiStatus = "درخواست Wi-Fi نامعتبر رد شد: ${error.message ?: "خطای اتصال"}"
+            }
+        } finally {
+            try { plainSession?.close() } catch (_: Exception) { }
+            if (activeWifiSocket === client) activeWifiSocket = null
+            activeWifiSockets.remove(client)
+            try { client.close() } catch (_: Exception) { }
+        }
+    }
+
+    private fun logWifiConnectivitySnapshot(reason: String) {
+        val inboundAgeSeconds = lastInboundPeerAtMillis?.let {
+            ((System.currentTimeMillis() - it).coerceAtLeast(0L) / 1_000L).toString()
+        } ?: "none"
+        val tcpListening = wifiServerSocket?.let { it.isBound && !it.isClosed } == true
+        val udpListening = wifiDiscoverySocket?.let { it.isBound && !it.isClosed } == true
+        DiagnosticLogger.info(
+            "Wi-Fi",
+            "Connectivity snapshot ($reason): receiverJob=${wifiReceiveJob?.isActive == true}; " +
+                "tcpListener=$tcpListening; tcpBind=wildcard; udpSocket=$udpListening; " +
+                "lastInboundAgeSeconds=$inboundAgeSeconds; " +
+                WifiNetworkAddressSelector.describeInterfaces(applicationContext)
+        )
+    }
+
+    private fun startWifiNetworkMonitor() {
+        if (wifiNetworkMonitorJob?.isActive == true) return
+        wifiNetworkMonitorJob = lifecycleScope.launch {
+            while (isActive && wifiMonitoringRequested) {
+                delay(1_500L)
+                val currentAddress = withContext(Dispatchers.IO) {
+                    WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity)
+                }
+                val boundAddress = activeWifiBindAddress
+                val receiverActive = wifiReceiveJob?.isActive == true
+                val boundAddressStillAssigned = !boundAddress.isNullOrBlank() &&
+                    withContext(Dispatchers.IO) {
+                        WifiNetworkAddressSelector.isLocalWifiAddressAvailable(
+                            boundAddress, this@MainActivity
+                        )
+                    }
+
+                if (WifiReceiverMonitorPolicy.shouldRebind(
+                        boundAddress, boundAddressStillAssigned, currentAddress
+                    )
+                ) {
+                    DiagnosticLogger.warning(
+                        "Wi-Fi",
+                        "Receiver rebind required: previous bound Wi-Fi address is no longer assigned; " +
+                            WifiNetworkAddressSelector.describeInterfaces(this@MainActivity)
+                    )
+                    stopWifiSocketServices()
+                    startWifiReceiving(
+                        requireNotNull(currentAddress),
+                        reason = "previous bound Wi-Fi address disappeared"
+                    )
+                    continue
+                }
+
+                val state = "receiverActive=$receiverActive;boundAssigned=$boundAddressStillAssigned;" +
+                    "replacementAvailable=${!currentAddress.isNullOrBlank()}"
+                if (state != lastReceiverMonitorState) {
+                    lastReceiverMonitorState = state
+                    if (!boundAddressStillAssigned) {
+                        wifiStatus = "نشانی قبلی Wi-Fi دیگر فعال نیست؛ برای راه‌اندازی دوباره شبکه را بررسی کن."
+                    } else if (!receiverActive) {
+                        wifiStatus = "گیرنده متوقف شده است؛ نشانی Wi-Fi قبلی هنوز فعال است و برنامه آن را بی‌دلیل دوباره راه‌اندازی نمی‌کند."
+                    }
+                    logWifiConnectivitySnapshot("monitor")
+                }
+            }
+        }
     }
 
     /**

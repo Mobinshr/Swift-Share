@@ -1289,7 +1289,8 @@ class MainActivity : ComponentActivity() {
             appendChatMessage(
                 ChatMessage(
                     fileName = preparedFile.name,
-                    fileKind = chatFileKind(preparedFile.name),
+                    fileKind = chatFileKind(preparedFile.name, preparedFile.mimeType),
+                    mimeType = preparedFile.mimeType,
                     fileSizeBytes = preparedFile.size,
                     senderName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android",
                     timestamp = chatTimestamp(),
@@ -1675,7 +1676,8 @@ class MainActivity : ComponentActivity() {
                 appendChatMessage(
                     ChatMessage(
                         fileName = receivedFile.fileName,
-                        fileKind = chatFileKind(receivedFile.fileName),
+                        fileKind = chatFileKind(receivedFile.fileName, receivedFile.mimeType),
+                        mimeType = receivedFile.mimeType,
                         fileSizeBytes = receivedFile.fileSize,
                         senderName = identity.name,
                         timestamp = receivedAt,

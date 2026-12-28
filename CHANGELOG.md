@@ -6,6 +6,9 @@
 - Add Android settings for motion, haptics, and keeping the display awake only while a file transfer is active.
 - Move Android diagnostics to the bottom of Settings and make the section collapsed by default with an animated expand/collapse transition.
 - Rename the diagnostic log removal action to «حذف».
+- Center the Android connection status and show an animated check mark when a paired peer is reachable.
+- Add a wide live Android outgoing-transfer banner with file name, queue position, progress percentage, estimated seconds remaining, and destination-verification status.
+- Keep Android send progress independent from receive progress and cover the transfer-time estimate with unit tests.
 - Keep Windows client sources and Wi-Fi connection and transfer behavior unchanged.
 
 ## [4.3.3]

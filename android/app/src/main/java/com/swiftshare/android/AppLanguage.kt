@@ -170,6 +170,7 @@ internal object AppLanguage {
         "فایل " to "File ",
         " از " to " of ",
         "ثانیه باقی مانده" to "seconds remaining",
+        "حدود " to "About ",
         "در حال آماده‌سازی فایل و اتصال…" to "Preparing file and connection…",
         "در حال تأیید فایل در دستگاه مقصد…" to "Verifying file on destination…",
         "در حال محاسبهٔ زمان باقی‌مانده…" to "Calculating time remaining…",

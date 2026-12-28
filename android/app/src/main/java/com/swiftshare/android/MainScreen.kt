@@ -510,17 +510,11 @@ private fun TransferProgressBanner(
         animationSpec = tween(260, easing = FastOutSlowInEasing),
         label = "outgoing-transfer-progress"
     )
-    val remainingSeconds = if (
-        startedAtElapsedMs > 0L && progress >= 0.015f && progress < 0.999f
-    ) {
-        val elapsedMs = (nowElapsedMs - startedAtElapsedMs).coerceAtLeast(1L)
-        kotlin.math.ceil(
-            elapsedMs.toDouble() * (1f - progress.coerceIn(0f, 1f)) /
-                progress.coerceIn(0.015f, 1f) / 1_000.0
-        ).toLong().coerceAtLeast(1L)
-    } else {
-        null
-    }
+    val remainingSeconds = estimateRemainingSeconds(
+        progress = progress,
+        startedAtElapsedMs = startedAtElapsedMs,
+        nowElapsedMs = nowElapsedMs
+    )
     val statusText = when {
         startedAtElapsedMs <= 0L -> "در حال آماده‌سازی فایل و اتصال…"
         progress >= 0.999f -> "در حال تأیید فایل در دستگاه مقصد…"

@@ -137,6 +137,7 @@ public sealed partial class MainWindow
 
         WifiPairingStore.SavePeer(
             target.DeviceId, target.Name, target.AddressText, target.PairingSecret);
+        RememberConfirmedWifiPeer(target, target.PairingSecret, localWifiAddress);
         var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == target.DeviceId);
         if (existing is not null) _wifiDevices.Remove(existing);
         _wifiDevices.Add(target);
@@ -212,6 +213,18 @@ public sealed partial class MainWindow
             : Visibility.Visible;
     }
 
+    private void RememberConfirmedWifiPeer(WifiPeer peer, byte[] pairingSecret, IPAddress localAddress)
+    {
+        if (string.IsNullOrWhiteSpace(peer.DeviceId) ||
+            string.Equals(peer.DeviceId, _preferences.WifiDeviceId, StringComparison.Ordinal))
+            return;
+
+        _recentlyConfirmedWifiPeers[peer.DeviceId] = new RecentWifiPeerObservation(
+            peer with { PairingSecret = pairingSecret.ToArray() },
+            localAddress,
+            DateTime.UtcNow);
+    }
+
     private async Task DiscoverPairedWifiPeersAsync(bool updateStatus = true)
     {
         if (_isDiscovering) return;
@@ -241,23 +254,43 @@ public sealed partial class MainWindow
                 found = Array.Empty<WifiPeer>();
             }
 
-            // Refresh the saved peer address whenever subnet-directed UDP discovery works.
-            // If UDP discovery is blocked or loses a response, probe the last known
-            // same-subnet address over the paired TCP listener instead.
+            // Refresh a saved address only when the response belongs to a paired device.
+            // A broadcast response from this PC itself is not a destination device.
             var trusted = new List<WifiPeer>();
+            var pairedUdpCount = 0;
+            var unpairedUdpCount = 0;
+            var localUdpResponseCount = 0;
             foreach (var peer in found)
             {
+                if (string.Equals(peer.DeviceId, _preferences.WifiDeviceId, StringComparison.Ordinal))
+                {
+                    localUdpResponseCount++;
+                    continue;
+                }
+
                 var secret = WifiPairingStore.GetSecret(peer.DeviceId);
-                if (secret is null) continue;
+                if (secret is null)
+                {
+                    unpairedUdpCount++;
+                    var suffix = peer.DeviceId.Length >= 6 ? peer.DeviceId[^6..] : "invalid";
+                    AppDiagnostics.Verbose(
+                        "Wi-Fi",
+                        "Ignored a UDP discovery response without a matching paired-device record. DeviceIdSuffix=" + suffix + ".");
+                    continue;
+                }
+
                 WifiPairingStore.SavePeer(peer.DeviceId, peer.Name, peer.AddressText, secret);
-                trusted.Add(peer with { PairingSecret = secret });
+                var pairedPeer = peer with { PairingSecret = secret };
+                trusted.Add(pairedPeer);
+                RememberConfirmedWifiPeer(pairedPeer, secret, bindAddress);
+                pairedUdpCount++;
             }
 
             var knownPeers = WifiPairingStore.GetPeers()
                 .Where(saved => trusted.All(peer => peer.DeviceId != saved.DeviceId))
                 .Take(12)
                 .ToArray();
-            var recoveredPeers = await Task.WhenAll(knownPeers.Select(async saved =>
+            var recoveredResults = await Task.WhenAll(knownPeers.Select(async saved =>
             {
                 var secret = WifiPairingStore.GetSecret(saved.DeviceId);
                 if (secret is null ||
@@ -276,7 +309,47 @@ public sealed partial class MainWindow
                     ? new WifiPeer(saved.Name, address, WifiTransport.TcpPort, saved.DeviceId, secret)
                     : null;
             }));
-            trusted.AddRange(recoveredPeers.OfType<WifiPeer>());
+            var recoveredPeers = recoveredResults.OfType<WifiPeer>().ToArray();
+            trusted.AddRange(recoveredPeers);
+            foreach (var peer in recoveredPeers)
+            {
+                if (peer.PairingSecret is { } secret)
+                    RememberConfirmedWifiPeer(peer, secret, bindAddress);
+            }
+
+            // A paired device that has just completed a valid inbound TCP request
+            // is positively known to be on this Wi-Fi subnet. Keep that verified
+            // address across short UDP/TCP discovery gaps instead of clearing the
+            // destination list immediately after one unsuccessful scan.
+            var now = DateTime.UtcNow;
+            var recentlyConfirmedCount = 0;
+            foreach (var entry in _recentlyConfirmedWifiPeers.ToArray())
+            {
+                var observation = entry.Value;
+                if (!WifiPeerDiscoveryRetentionPolicy.ShouldRetain(
+                        observation.LocalAddress,
+                        bindAddress,
+                        observation.LastSeenUtc,
+                        now,
+                        RecentlyConfirmedWifiPeerLifetime))
+                {
+                    _recentlyConfirmedWifiPeers.Remove(entry.Key);
+                    continue;
+                }
+
+                var secret = WifiPairingStore.GetSecret(entry.Key);
+                if (secret is null)
+                {
+                    _recentlyConfirmedWifiPeers.Remove(entry.Key);
+                    continue;
+                }
+
+                if (trusted.Any(peer => peer.DeviceId == entry.Key))
+                    continue;
+
+                trusted.Add(observation.Peer with { PairingSecret = secret });
+                recentlyConfirmedCount++;
+            }
 
             var selectedId = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId;
             _wifiDevices.Clear();
@@ -308,7 +381,12 @@ public sealed partial class MainWindow
                     "Connect this PC to the phone hotspot and scan the QR code once.");
             }
 
-            AppDiagnostics.Info("Wi-Fi", $"Discovery completed. UDP visible={found.Count}; paired including TCP fallback={trusted.Count}.");
+            AppDiagnostics.Info(
+                "Wi-Fi",
+                $"Discovery completed. UDP visible={found.Count}; paired UDP={pairedUdpCount}; " +
+                $"unpaired UDP={unpairedUdpCount}; local UDP responses={localUdpResponseCount}; " +
+                $"TCP fallback={recoveredPeers.Length}; recently confirmed retained={recentlyConfirmedCount}; " +
+                $"total paired={trusted.Count}.");
         }
         catch (OperationCanceledException) when (_wifiCancellation?.IsCancellationRequested == true)
         {

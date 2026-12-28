@@ -8,9 +8,18 @@ using System.Text;
 
 namespace SwiftShare;
 
-internal sealed record WifiPeer(string Name, IPAddress Address, int Port, string DeviceId, byte[]? PairingSecret = null)
+internal sealed record WifiPeer(
+    string Name,
+    IPAddress Address,
+    int Port,
+    string DeviceId,
+    byte[]? PairingSecret = null,
+    bool IsReachableForSending = false,
+    WifiPeerProbeStatus? ProbeStatus = null,
+    DateTime? LastInboundSeenUtc = null)
 {
     internal string AddressText => Address.ToString();
+    internal string DisplayName => Name + (IsReachableForSending ? " · ✓" : " · …");
 }
 
 internal sealed record WifiPeerIdentity(string DeviceId, string Name, bool PairingRequest = false);

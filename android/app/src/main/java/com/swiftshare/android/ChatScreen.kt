@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -172,7 +173,7 @@ internal fun ChatScreen(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).size(height = 1.dp, width = 1000.dp).background(SharePalette.SurfaceSoft))
+        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(SharePalette.SurfaceSoft))
 
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),

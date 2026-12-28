@@ -13,6 +13,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,6 +69,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
+import android.view.WindowManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -230,6 +232,9 @@ class MainActivity : ComponentActivity() {
         WifiFileTransferEngine(applicationContext) { value -> progress = value }
     }
     private var language by mutableStateOf("fa")
+    private var uiAnimationsEnabled by mutableStateOf(true)
+    private var hapticFeedbackEnabled by mutableStateOf(false)
+    private var keepScreenOnDuringTransfer by mutableStateOf(false)
     private var showPermissionsIntro by mutableStateOf(false)
     private var dontShowPermissionsIntro by mutableStateOf(false)
     private var appServicesStarted = false
@@ -240,7 +245,13 @@ class MainActivity : ComponentActivity() {
     private val chatMessages = mutableStateListOf<ChatMessage>()
     private var status by mutableStateOf("در حال آماده‌سازی اتصال مستقیم")
     private var progress by mutableFloatStateOf(0f)
+    private var outgoingProgress by mutableFloatStateOf(0f)
+    private var transferStartedAtElapsedMs by mutableStateOf(0L)
+    private var transferFileName by mutableStateOf("")
+    private var transferQueueIndex by mutableStateOf(0)
+    private var transferQueueSize by mutableStateOf(0)
     private var sendInProgress by mutableStateOf(false)
+    private var incomingFileTransferActive by mutableStateOf(false)
     private var sendJob: Job? = null
         private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
     private var incomingDeviceName by mutableStateOf<String?>(null)
@@ -311,6 +322,9 @@ class MainActivity : ComponentActivity() {
         downloadedApk = restorePendingUpdate(this)
         val appPreferences = getSharedPreferences("swift_share_settings", MODE_PRIVATE)
         language = appPreferences.getString("language", "fa") ?: "fa"
+        uiAnimationsEnabled = appPreferences.getBoolean(PREF_UI_ANIMATIONS, true)
+        hapticFeedbackEnabled = appPreferences.getBoolean(PREF_UI_HAPTICS, false)
+        keepScreenOnDuringTransfer = appPreferences.getBoolean(PREF_KEEP_SCREEN_ON, false)
         AppLanguage.currentLanguage = language
         dontShowPermissionsIntro = appPreferences.getBoolean(PERMISSIONS_INTRO_SEEN, false)
         showPermissionsIntro = !dontShowPermissionsIntro
@@ -329,6 +343,17 @@ class MainActivity : ComponentActivity() {
                 surfaceVariant = SharePalette.SurfaceRaised,
                 onSurfaceVariant = SharePalette.Muted
             )) {
+                SideEffect {
+                    if (keepScreenOnDuringTransfer && (sendInProgress || incomingFileTransferActive)) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalUiAnimationsEnabled provides uiAnimationsEnabled,
+                    LocalUiHapticFeedbackEnabled provides hapticFeedbackEnabled
+                ) {
                 Surface(Modifier.fillMaxSize(), color = SharePalette.Background) {
                     if (showSettings) {
                         SettingsScreen(
@@ -337,10 +362,16 @@ class MainActivity : ComponentActivity() {
                             retryAvailable = updateRetryAvailable,
                             updateProgress = updateProgress,
                             hasDownloadedUpdate = downloadedApk?.exists() == true,
+                            uiAnimationsEnabled = uiAnimationsEnabled,
+                            hapticFeedbackEnabled = hapticFeedbackEnabled,
+                            keepScreenOnDuringTransfer = keepScreenOnDuringTransfer,
                             onLanguageChange = { saveLanguage(it) },
                             onBack = { showSettings = false },
                             onCheckUpdates = { checkForUpdates(showFeedback = true) },
-                            onInstallUpdate = { installDownloadedUpdate() }
+                            onInstallUpdate = { installDownloadedUpdate() },
+                            onUiAnimationsChange = { saveUiBooleanPreference(PREF_UI_ANIMATIONS, it); uiAnimationsEnabled = it },
+                            onHapticFeedbackChange = { saveUiBooleanPreference(PREF_UI_HAPTICS, it); hapticFeedbackEnabled = it },
+                            onKeepScreenOnChange = { saveUiBooleanPreference(PREF_KEEP_SCREEN_ON, it); keepScreenOnDuringTransfer = it }
                         )
                     } else if (showChat) {
                         ChatScreen(
@@ -359,6 +390,11 @@ class MainActivity : ComponentActivity() {
                         MainScreen(
                             progress = progress,
                             sending = sendInProgress,
+                            outgoingProgress = outgoingProgress,
+                            transferStartedAtElapsedMs = transferStartedAtElapsedMs,
+                            transferFileName = transferFileName,
+                            transferQueueIndex = transferQueueIndex,
+                            transferQueueSize = transferQueueSize,
                             onCancelSend = { cancelSend() },
                             updateAvailable = availableUpdate != null,
                             onOpenUpdates = {
@@ -426,7 +462,7 @@ class MainActivity : ComponentActivity() {
                             title = { Text("Swift Share") },
                             text = { Text(message) },
                             confirmButton = {
-                                TextButton(onClick = { updateFeedback = null }) { Text("باشه") }
+                                SoftTextButton(onClick = { updateFeedback = null }) { Text("باشه") }
                             }
                         )
                     }
@@ -438,6 +474,7 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { completePermissionsIntro() }
                         )
                     }
+                }
                 }
             }
             }
@@ -1071,6 +1108,11 @@ class MainActivity : ComponentActivity() {
             .edit().putString("language", language).apply()
     }
 
+    private fun saveUiBooleanPreference(key: String, value: Boolean) {
+        getSharedPreferences("swift_share_settings", MODE_PRIVATE)
+            .edit().putBoolean(key, value).apply()
+    }
+
     private fun discoverWifiPeers(silent: Boolean = false) {
         if (!silent) DiagnosticLogger.info("Wi-Fi", "Manual device discovery started.")
         lifecycleScope.launch {
@@ -1178,6 +1220,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         // Set the guard synchronously before launching so rapid taps cannot start two send jobs.
+        outgoingProgress = 0f
+        transferStartedAtElapsedMs = 0L
+        transferFileName = ""
+        transferQueueIndex = 0
+        transferQueueSize = requestedUris.size
         sendInProgress = true
         sendJob = lifecycleScope.launch {
             var completed = 0
@@ -1205,6 +1252,7 @@ class MainActivity : ComponentActivity() {
             } finally {
                 sendInProgress = false
                 sendJob = null
+                transferStartedAtElapsedMs = 0L
             }
         }
     }
@@ -1215,13 +1263,18 @@ class MainActivity : ComponentActivity() {
         queueIndex: Int,
         queueSize: Int
     ): Boolean {
-        progress = 0f
+        outgoingProgress = 0f
+        transferStartedAtElapsedMs = 0L
+        transferFileName = ""
+        transferQueueIndex = queueIndex
+        transferQueueSize = queueSize
         wifiStatus = "در حال آماده‌سازی فایل ${queueIndex} از ${queueSize}…"
         var socket: Socket? = null
         var plainSession: WifiPlainSession? = null
         var sendingLocalWifiAddress: String? = null
         try {
             val preparedFile = withContext(Dispatchers.IO) { fileTransferEngine.prepare(uri) }
+            transferFileName = preparedFile.name
             wifiStatus = "در حال ارسال فایل «${preparedFile.name}» به ${target.name}…"
             val connected = Socket()
             socket = connected
@@ -1249,6 +1302,10 @@ class MainActivity : ComponentActivity() {
                 session.output.flush()
                 val output = DataOutputStream(BufferedOutputStream(session.output, WifiPlainSession.IO_BUFFER_SIZE_BYTES))
                 TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
+                withContext(Dispatchers.Main) {
+                    transferStartedAtElapsedMs = SystemClock.elapsedRealtime()
+                    outgoingProgress = 0f
+                }
                 val digest = MessageDigest.getInstance("SHA-256")
                 contentResolver.openInputStream(preparedFile.uri).use { input ->
                     requireNotNull(input) { "فایل برای ارسال دوباره قابل خواندن نیست؛ ممکن است دسترسی آن منقضی شده باشد." }
@@ -1266,7 +1323,9 @@ class MainActivity : ComponentActivity() {
                         val value = if (preparedFile.size == 0L) 1f
                             else (sent.toDouble() / preparedFile.size).toFloat().coerceIn(0f, 1f)
                         if (limiter.shouldUpdate(SystemClock.elapsedRealtime(), force = sent == preparedFile.size)) {
-                            withContext(Dispatchers.Main) { progress = value }
+                            withContext(Dispatchers.Main) {
+                                outgoingProgress = value
+                            }
                         }
                     }
                     check(sent == preparedFile.size) { "اندازه فایل از زمان آماده‌سازی تغییر کرده است." }
@@ -1297,7 +1356,7 @@ class MainActivity : ComponentActivity() {
                     outgoing = true
                 )
             )
-            progress = 1f
+            outgoingProgress = 1f
             DiagnosticLogger.info("Wi-Fi", "Outgoing file transfer completed over plaintext TCP. QueueItem=$queueIndex/$queueSize; Bytes=${preparedFile.size}")
             wifiStatus = "فایل ${queueIndex} از ${queueSize} با Wi-Fi ارسال و در مقصد تأیید شد."
             history = "ارسال Wi-Fi به ${target.name}: ${preparedFile.name}"
@@ -1323,7 +1382,8 @@ class MainActivity : ComponentActivity() {
         job.cancel()
         try { activeWifiSendSocket?.close() } catch (_: Exception) { }
 
-        progress = 0f
+        outgoingProgress = 0f
+        transferStartedAtElapsedMs = 0L
         val message = "درخواست لغو ارسال انجام شد…"
         wifiStatus = message
         status = message
@@ -1660,8 +1720,13 @@ class MainActivity : ComponentActivity() {
 
                 DiagnosticLogger.info("Wi-Fi", "Incoming transfer approved; starting plaintext receive.")
                 wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
-                val receivedFile = withContext(Dispatchers.IO) {
-                    fileTransferEngine.receive(session.input, session.output)
+                incomingFileTransferActive = true
+                val receivedFile = try {
+                    withContext(Dispatchers.IO) {
+                        fileTransferEngine.receive(session.input, session.output)
+                    }
+                } finally {
+                    incomingFileTransferActive = false
                 }
                 val receivedAt = chatTimestamp()
                 val receivedItem = ReceivedShareItem(
@@ -1983,6 +2048,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         sendJob?.cancel()
         try { activeWifiSocket?.close() } catch (_: Exception) { }
         try { activeWifiSendSocket?.close() } catch (_: Exception) { }

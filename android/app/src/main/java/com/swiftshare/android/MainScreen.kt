@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -104,6 +103,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -178,8 +178,8 @@ internal fun PermissionsIntroDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onContinue) { Text("تأیید و ادامه") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("فعلاً نه") } },
+        confirmButton = { SoftTextButton(onClick = onContinue) { Text("تأیید و ادامه") } },
+        dismissButton = { SoftTextButton(onClick = onDismiss) { Text("فعلاً نه") } },
         containerColor = SharePalette.Surface,
         titleContentColor = SharePalette.Text,
         textContentColor = SharePalette.Muted
@@ -189,6 +189,11 @@ internal fun PermissionsIntroDialog(
 internal fun MainScreen(
     progress: Float,
     sending: Boolean,
+    outgoingProgress: Float,
+    transferStartedAtElapsedMs: Long,
+    transferFileName: String,
+    transferQueueIndex: Int,
+    transferQueueSize: Int,
     onCancelSend: () -> Unit,
     updateAvailable: Boolean,
     onOpenUpdates: () -> Unit,
@@ -234,6 +239,25 @@ internal fun MainScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings, onOpenChat) }
+        item {
+            ConnectionStatusBanner(
+                connected = connected,
+                deviceName = wifiDevices.firstOrNull { it.host == selectedWifiHost }?.name
+                    ?: wifiDevices.firstOrNull()?.name
+            )
+        }
+        if (sending) {
+            item {
+                TransferProgressBanner(
+                    progress = outgoingProgress,
+                    startedAtElapsedMs = transferStartedAtElapsedMs,
+                    fileName = transferFileName,
+                    queueIndex = transferQueueIndex,
+                    queueSize = transferQueueSize,
+                    onCancel = onCancelSend
+                )
+            }
+        }
         if (!connected) {
             item { ConnectionHeroCard(onCreateGroup = onCreateGroup, onJoinGroup = onJoinGroup) }
         } else {
@@ -301,16 +325,16 @@ internal fun MainScreen(
             },
             confirmButton = {
                 if (groupInvitation.isBlank()) {
-                    TextButton(onClick = onManualHotspotSetup) {
+                    SoftTextButton(onClick = onManualHotspotSetup) {
                         Text("راه‌اندازی دستی هات‌اسپات")
                     }
                 } else {
-                    TextButton(onClick = onCopyGroupInvitation) {
+                    SoftTextButton(onClick = onCopyGroupInvitation) {
                         Text("کپی کد دعوت")
                     }
                 }
             },
-            dismissButton = { TextButton(onClick = onDismissGroupInvitation) { Text("بستن") } },
+            dismissButton = { SoftTextButton(onClick = onDismissGroupInvitation) { Text("بستن") } },
             containerColor = SharePalette.Surface,
             titleContentColor = SharePalette.Text,
             textContentColor = SharePalette.Muted
@@ -336,7 +360,7 @@ internal fun IncomingTransferDialog(
             }
         },
         confirmButton = {
-            Button(
+            SoftButton(
                 onClick = onAccept,
                 modifier = Modifier.height(48.dp),
                 shape = RoundedCornerShape(14.dp),
@@ -346,7 +370,7 @@ internal fun IncomingTransferDialog(
                 )
             ) { Text("تأیید") }
         },
-        dismissButton = { TextButton(onClick = onReject) { Text("رد") } }
+        dismissButton = { SoftTextButton(onClick = onReject) { Text("رد") } }
     )
 }
 
@@ -368,7 +392,7 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(17.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenChat),
+                modifier = Modifier.size(42.dp).clip(CircleShape).softClickable(onClick = onOpenChat),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -379,7 +403,7 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
                 )
             }
             Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenUpdates),
+                modifier = Modifier.size(42.dp).clip(CircleShape).softClickable(onClick = onOpenUpdates),
                 contentAlignment = Alignment.Center
             ) {
                 if (updateAvailable) {
@@ -396,10 +420,197 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
                 )
             }
             Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
+                modifier = Modifier.size(42.dp).clip(CircleShape).softClickable(onClick = onOpenSettings),
                 contentAlignment = Alignment.Center
             ) {
                 FourSquareMenuGlyph()
+            }
+        }
+    }
+}
+
+
+@androidx.compose.runtime.Composable
+private fun ConnectionStatusBanner(
+    connected: Boolean,
+    deviceName: String?
+) {
+    val iconScale by animateFloatAsState(
+        targetValue = if (connected) 1f else 0.94f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "connection-status-scale"
+    )
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.animateContentSize(
+                animationSpec = tween(240, easing = FastOutSlowInEasing)
+            ),
+            shape = RoundedCornerShape(50),
+            color = if (connected) SharePalette.Mint.copy(alpha = 0.13f)
+                else SharePalette.SurfaceRaised.copy(alpha = 0.72f),
+            border = BorderStroke(
+                1.dp,
+                if (connected) SharePalette.Mint.copy(alpha = 0.28f)
+                else SharePalette.SurfaceSoft
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 17.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Icon(
+                    if (connected) Icons.Rounded.CheckCircle else Icons.Rounded.Wifi,
+                    contentDescription = if (connected) "اتصال برقرار است" else "در انتظار اتصال",
+                    tint = if (connected) SharePalette.Mint else SharePalette.Primary,
+                    modifier = Modifier.size(21.dp).graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
+                )
+                Text(
+                    if (connected) {
+                        deviceName?.takeIf { it.isNotBlank() }?.let { "متصل به $it" }
+                            ?: "اتصال برقرار است"
+                    } else {
+                        "در انتظار اتصال"
+                    },
+                    color = if (connected) SharePalette.Text else SharePalette.Muted,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun TransferProgressBanner(
+    progress: Float,
+    startedAtElapsedMs: Long,
+    fileName: String,
+    queueIndex: Int,
+    queueSize: Int,
+    onCancel: () -> Unit
+) {
+    var nowElapsedMs by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(startedAtElapsedMs) {
+        while (true) {
+            nowElapsedMs = SystemClock.elapsedRealtime()
+            delay(1_000L)
+        }
+    }
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "outgoing-transfer-progress"
+    )
+    val remainingSeconds = estimateRemainingSeconds(
+        progress = progress,
+        startedAtElapsedMs = startedAtElapsedMs,
+        nowElapsedMs = nowElapsedMs
+    )
+    val statusText = when {
+        startedAtElapsedMs <= 0L -> "در حال آماده‌سازی فایل و اتصال…"
+        progress >= 0.999f -> "در حال تأیید فایل در دستگاه مقصد…"
+        remainingSeconds != null -> "حدود $remainingSeconds ثانیه باقی مانده"
+        else -> "در حال محاسبهٔ زمان باقی‌مانده…"
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .animateContentSize(animationSpec = tween(230, easing = FastOutSlowInEasing))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF15384A), SharePalette.Surface, SharePalette.SurfaceRaised)
+                ),
+                RoundedCornerShape(20.dp)
+            )
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    "در حال ارسال فایل",
+                    color = SharePalette.Text,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    fileName.ifBlank { "در حال آماده‌سازی…" },
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (queueSize > 1) {
+                Surface(
+                    color = SharePalette.Primary.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        "فایل $queueIndex از $queueSize",
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        color = SharePalette.Primary,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                statusText,
+                color = if (progress >= 0.999f) SharePalette.Mint else SharePalette.Muted,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "${(animatedProgress * 100).toInt()}٪",
+                color = SharePalette.Text,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        LinearProgressIndicator(
+            progress = animatedProgress,
+            modifier = Modifier.fillMaxWidth().height(9.dp).clip(CircleShape),
+            color = SharePalette.Mint,
+            trackColor = Color.White.copy(alpha = 0.13f)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            SoftTextButton(
+                onClick = onCancel,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text("لغو ارسال")
             }
         }
     }
@@ -434,22 +645,16 @@ private fun ConnectedDashboard(
     Column(modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(280, easing = FastOutSlowInEasing))
         .background(Brush.linearGradient(listOf(Color(0xFF173B3B), SharePalette.Surface, SharePalette.SurfaceRaised)), RoundedCornerShape(22.dp))
         .padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(modifier = Modifier.size(44.dp), shape = RoundedCornerShape(14.dp), color = SharePalette.Mint.copy(alpha = 0.14f)) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SharePalette.Mint, modifier = Modifier.size(23.dp)) }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("گروه متصل است", color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
-        }
         Text("دستگاه‌های جفت‌شده", color = SharePalette.Muted, style = MaterialTheme.typography.labelLarge)
         wifiDevices.forEach { peer -> DeviceItem(name = peer.name, detail = peer.host, selected = selectedWifiHost == peer.host, icon = Icons.Rounded.Devices, onClick = { onSelectWifi(peer.host) }) }
         ActionButton(modifier = Modifier.fillMaxWidth(), label = if (sending) "در حال ارسال…" else "انتخاب فایل و ارسال", icon = Icons.Rounded.Send, accent = SharePalette.Primary, enabled = !sending, onClick = onSend)
-        if (sending || progress > 0f) ConnectionCard(wifiReceiving, wifiStatus, progress, sending, onCancelSend)
-        else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Box(Modifier.size(7.dp).background(SharePalette.Mint, CircleShape))
-            Text(wifiStatus, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!sending && progress > 0f) {
+            ConnectionCard(wifiReceiving, wifiStatus, progress, sending = false, onCancelSend = onCancelSend)
+        } else if (!sending) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box(Modifier.size(7.dp).background(SharePalette.Mint, CircleShape))
+                Text(wifiStatus, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -483,7 +688,7 @@ private fun ShareConversationSection(
             items.take(40).forEach { item ->
                 val (kind, glyph) = receivedFileKind(item)
                 Card(
-                    modifier = Modifier.fillMaxWidth().clickable { onOpen(item) },
+                    modifier = Modifier.fillMaxWidth().softClickable { onOpen(item) },
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SharePalette.SurfaceRaised)
                 ) {
@@ -511,7 +716,7 @@ private fun ShareConversationSection(
                                 color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        TextButton(onClick = { onOpen(item) }) { Text("باز کردن") }
+                        SoftTextButton(onClick = { onOpen(item) }) { Text("باز کردن") }
                     }
                 }
             }
@@ -664,7 +869,7 @@ internal fun ActionButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    Button(
+    SoftButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(50.dp).animateContentSize(animationSpec = tween(170)),
@@ -751,7 +956,7 @@ private fun DeviceItem(
         modifier = Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) SharePalette.PrimaryDeep.copy(alpha = 0.38f) else Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick)
+            .softClickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -858,7 +1063,7 @@ internal fun UpdatePromptDialog(
             }
         },
         confirmButton = {
-            Button(
+            SoftButton(
                 onClick = onDownload,
                 enabled = !busy,
                 modifier = Modifier.height(48.dp),
@@ -870,7 +1075,7 @@ internal fun UpdatePromptDialog(
             ) { Text(if (busy) "دریافت…" else "دریافت", maxLines = 1) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("بعداً") }
+            SoftTextButton(onClick = onDismiss, enabled = !busy) { Text("بعداً") }
         },
         containerColor = SharePalette.Surface,
         titleContentColor = SharePalette.Text,

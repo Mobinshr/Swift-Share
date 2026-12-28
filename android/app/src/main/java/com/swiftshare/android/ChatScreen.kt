@@ -2,7 +2,6 @@ package com.swiftshare.android
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -126,7 +125,7 @@ internal fun ChatScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
-                modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onBack),
+                modifier = Modifier.size(40.dp).clip(CircleShape).softClickable(onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -201,7 +200,7 @@ internal fun ChatScreen(
                 ) {
                     Surface(
                         modifier = Modifier.widthIn(max = 340.dp).then(
-                            if (message.receivedItem != null) Modifier.clickable { onOpenFile(message) }
+                            if (message.receivedItem != null) Modifier.softClickable { onOpenFile(message) }
                             else Modifier
                         ),
                         color = if (message.outgoing) Color(0xFF17463F) else SharePalette.SurfaceRaised,
@@ -309,7 +308,7 @@ internal fun ChatScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Box(
-                        modifier = Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onAttachFile),
+                        modifier = Modifier.size(38.dp).clip(CircleShape).softClickable(onClick = onAttachFile),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -350,7 +349,7 @@ internal fun ChatScreen(
                         modifier = Modifier.size(38.dp)
                             .clip(CircleShape)
                             .background(if (canSend) SharePalette.Mint else SharePalette.SurfaceSoft)
-                            .clickable(enabled = canSend, onClick = submitMessage),
+                            .softClickable(enabled = canSend, onClick = submitMessage),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(

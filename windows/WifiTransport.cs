@@ -383,6 +383,11 @@ internal static class WifiTransport
         TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(localAddress);
+        ValidateDeviceId(localDeviceId);
+        ValidateDeviceId(expectedPeerDeviceId);
+        var peerSuffix = expectedPeerDeviceId.Length >= 6
+            ? expectedPeerDeviceId[^6..]
+            : "invalid";
         var candidateStatus = WifiPeerProbePolicy.ClassifyCandidateAddress(
             localAddress,
             candidateAddress,
@@ -391,15 +396,13 @@ internal static class WifiTransport
                 IsOnSameLocalWifiSubnet(localAddress, candidateAddress));
         if (candidateStatus is { } invalidStatus)
         {
+            AppDiagnostics.Verbose(
+                "Wi-Fi",
+                $"Outbound paired-peer probe: candidate={addressKind}; result={invalidStatus}; DeviceIdSuffix={peerSuffix}.");
             return new WifiPeerProbeResult(invalidStatus, addressKind, candidateAddress);
         }
 
         var peerAddress = candidateAddress!;
-        ValidateDeviceId(localDeviceId);
-        ValidateDeviceId(expectedPeerDeviceId);
-        var peerSuffix = expectedPeerDeviceId.Length >= 6
-            ? expectedPeerDeviceId[^6..]
-            : "invalid";
 
         var probeTimeout = timeout ?? TimeSpan.FromMilliseconds(1800);
         using var client = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };

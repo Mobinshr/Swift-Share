@@ -15,8 +15,13 @@ internal data class WifiIpv4AddressCandidate(
 )
 
 internal object WifiNetworkAddressSelector {
-    internal fun findAnyLocalWifiIpv4Address(context: Context? = null): String? =
-        selectAnyAddress(collectCandidates(context))
+    internal fun findAnyLocalWifiIpv4Address(context: Context? = null): String? {
+        return try {
+            selectAnyAddress(collectCandidates(context))
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun findLocalWifiIpv4Address(targetHost: String? = null, context: Context? = null): String? {
         return try {
@@ -54,8 +59,12 @@ internal object WifiNetworkAddressSelector {
         remoteAddress: InetAddress,
         context: Context? = null
     ): Boolean {
-        val remote = remoteAddress as? Inet4Address ?: return false
-        return isOnAnyWifiSubnet(collectCandidates(context), remote.address)
+        return try {
+            val remote = remoteAddress as? Inet4Address ?: return false
+            isOnAnyWifiSubnet(collectCandidates(context), remote.address)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     internal fun isOnAnyWifiSubnet(

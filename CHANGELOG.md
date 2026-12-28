@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.3.1]
+
+- Keep a recently verified paired phone visible in the Windows device list during short discovery gaps, scoped to the same active Wi-Fi address and a 90-second freshness window.
+- Ignore the Windows PC's own UDP discovery response and report paired, unpaired, local, TCP-recovered, and temporarily retained device counts separately.
+- Record actionable reasons when the Windows TCP paired-device fallback cannot confirm a phone, without changing the Wi-Fi wire protocol or file-transfer behavior.
+
 ## [4.3.0]
 
 - Refine the Windows direct-connection screen by moving paired-device discovery into the connection card and removing redundant hotspot guidance.
@@ -7,6 +13,8 @@
 - Add a blinking Windows conversation indicator for incoming messages and shared files; clear it when the conversation is opened.
 
 ## [4.2.5]
+
+
 
 - Listen for Android UDP discovery on a wildcard socket while responding only to requests from the active Wi-Fi subnet.
 - Refresh the Windows paired-phone address from valid incoming ping, chat, and file-transfer traffic on the selected Wi-Fi subnet.

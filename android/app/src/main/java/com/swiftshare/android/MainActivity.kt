@@ -245,6 +245,11 @@ class MainActivity : ComponentActivity() {
     private val chatMessages = mutableStateListOf<ChatMessage>()
     private var status by mutableStateOf("در حال آماده‌سازی اتصال مستقیم")
     private var progress by mutableFloatStateOf(0f)
+    private var outgoingProgress by mutableFloatStateOf(0f)
+    private var transferStartedAtElapsedMs by mutableStateOf(0L)
+    private var transferFileName by mutableStateOf("")
+    private var transferQueueIndex by mutableStateOf(0)
+    private var transferQueueSize by mutableStateOf(0)
     private var sendInProgress by mutableStateOf(false)
     private var incomingFileTransferActive by mutableStateOf(false)
     private var sendJob: Job? = null
@@ -385,6 +390,11 @@ class MainActivity : ComponentActivity() {
                         MainScreen(
                             progress = progress,
                             sending = sendInProgress,
+                            outgoingProgress = outgoingProgress,
+                            transferStartedAtElapsedMs = transferStartedAtElapsedMs,
+                            transferFileName = transferFileName,
+                            transferQueueIndex = transferQueueIndex,
+                            transferQueueSize = transferQueueSize,
                             onCancelSend = { cancelSend() },
                             updateAvailable = availableUpdate != null,
                             onOpenUpdates = {
@@ -1210,6 +1220,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         // Set the guard synchronously before launching so rapid taps cannot start two send jobs.
+        outgoingProgress = 0f
+        transferStartedAtElapsedMs = 0L
+        transferFileName = ""
+        transferQueueIndex = 0
+        transferQueueSize = requestedUris.size
         sendInProgress = true
         sendJob = lifecycleScope.launch {
             var completed = 0
@@ -1237,6 +1252,7 @@ class MainActivity : ComponentActivity() {
             } finally {
                 sendInProgress = false
                 sendJob = null
+                transferStartedAtElapsedMs = 0L
             }
         }
     }
@@ -1248,12 +1264,18 @@ class MainActivity : ComponentActivity() {
         queueSize: Int
     ): Boolean {
         progress = 0f
+        outgoingProgress = 0f
+        transferStartedAtElapsedMs = 0L
+        transferFileName = ""
+        transferQueueIndex = queueIndex
+        transferQueueSize = queueSize
         wifiStatus = "در حال آماده‌سازی فایل ${queueIndex} از ${queueSize}…"
         var socket: Socket? = null
         var plainSession: WifiPlainSession? = null
         var sendingLocalWifiAddress: String? = null
         try {
             val preparedFile = withContext(Dispatchers.IO) { fileTransferEngine.prepare(uri) }
+            transferFileName = preparedFile.name
             wifiStatus = "در حال ارسال فایل «${preparedFile.name}» به ${target.name}…"
             val connected = Socket()
             socket = connected
@@ -1281,6 +1303,10 @@ class MainActivity : ComponentActivity() {
                 session.output.flush()
                 val output = DataOutputStream(BufferedOutputStream(session.output, WifiPlainSession.IO_BUFFER_SIZE_BYTES))
                 TransferProtocol.writeHeader(output, preparedFile.name, preparedFile.size, preparedFile.sha256)
+                withContext(Dispatchers.Main) {
+                    transferStartedAtElapsedMs = SystemClock.elapsedRealtime()
+                    outgoingProgress = 0f
+                }
                 val digest = MessageDigest.getInstance("SHA-256")
                 contentResolver.openInputStream(preparedFile.uri).use { input ->
                     requireNotNull(input) { "فایل برای ارسال دوباره قابل خواندن نیست؛ ممکن است دسترسی آن منقضی شده باشد." }
@@ -1298,7 +1324,10 @@ class MainActivity : ComponentActivity() {
                         val value = if (preparedFile.size == 0L) 1f
                             else (sent.toDouble() / preparedFile.size).toFloat().coerceIn(0f, 1f)
                         if (limiter.shouldUpdate(SystemClock.elapsedRealtime(), force = sent == preparedFile.size)) {
-                            withContext(Dispatchers.Main) { progress = value }
+                            withContext(Dispatchers.Main) {
+                                progress = value
+                                outgoingProgress = value
+                            }
                         }
                     }
                     check(sent == preparedFile.size) { "اندازه فایل از زمان آماده‌سازی تغییر کرده است." }
@@ -1356,6 +1385,8 @@ class MainActivity : ComponentActivity() {
         try { activeWifiSendSocket?.close() } catch (_: Exception) { }
 
         progress = 0f
+        outgoingProgress = 0f
+        transferStartedAtElapsedMs = 0L
         val message = "درخواست لغو ارسال انجام شد…"
         wifiStatus = message
         status = message

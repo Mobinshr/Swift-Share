@@ -103,6 +103,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -188,6 +189,11 @@ internal fun PermissionsIntroDialog(
 internal fun MainScreen(
     progress: Float,
     sending: Boolean,
+    outgoingProgress: Float,
+    transferStartedAtElapsedMs: Long,
+    transferFileName: String,
+    transferQueueIndex: Int,
+    transferQueueSize: Int,
     onCancelSend: () -> Unit,
     updateAvailable: Boolean,
     onOpenUpdates: () -> Unit,
@@ -233,6 +239,25 @@ internal fun MainScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings, onOpenChat) }
+        item {
+            ConnectionStatusBanner(
+                connected = connected,
+                deviceName = wifiDevices.firstOrNull { it.host == selectedWifiHost }?.name
+                    ?: wifiDevices.firstOrNull()?.name
+            )
+        }
+        if (sending) {
+            item {
+                TransferProgressBanner(
+                    progress = outgoingProgress,
+                    startedAtElapsedMs = transferStartedAtElapsedMs,
+                    fileName = transferFileName,
+                    queueIndex = transferQueueIndex,
+                    queueSize = transferQueueSize,
+                    onCancel = onCancelSend
+                )
+            }
+        }
         if (!connected) {
             item { ConnectionHeroCard(onCreateGroup = onCreateGroup, onJoinGroup = onJoinGroup) }
         } else {
@@ -404,6 +429,199 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
     }
 }
 
+
+@androidx.compose.runtime.Composable
+private fun ConnectionStatusBanner(
+    connected: Boolean,
+    deviceName: String?
+) {
+    val iconScale by animateFloatAsState(
+        targetValue = if (connected) 1f else 0.94f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "connection-status-scale"
+    )
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.animateContentSize(
+                animationSpec = tween(240, easing = FastOutSlowInEasing)
+            ),
+            shape = RoundedCornerShape(50),
+            color = if (connected) SharePalette.Mint.copy(alpha = 0.13f)
+                else SharePalette.SurfaceRaised.copy(alpha = 0.72f),
+            border = BorderStroke(
+                1.dp,
+                if (connected) SharePalette.Mint.copy(alpha = 0.28f)
+                else SharePalette.SurfaceSoft
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 17.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Icon(
+                    if (connected) Icons.Rounded.CheckCircle else Icons.Rounded.Wifi,
+                    contentDescription = if (connected) "اتصال برقرار است" else "در انتظار اتصال",
+                    tint = if (connected) SharePalette.Mint else SharePalette.Primary,
+                    modifier = Modifier.size(21.dp).graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
+                )
+                Text(
+                    if (connected) {
+                        deviceName?.takeIf { it.isNotBlank() }?.let { "متصل به $it" }
+                            ?: "اتصال برقرار است"
+                    } else {
+                        "در انتظار اتصال"
+                    },
+                    color = if (connected) SharePalette.Text else SharePalette.Muted,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun TransferProgressBanner(
+    progress: Float,
+    startedAtElapsedMs: Long,
+    fileName: String,
+    queueIndex: Int,
+    queueSize: Int,
+    onCancel: () -> Unit
+) {
+    var nowElapsedMs by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(startedAtElapsedMs) {
+        while (true) {
+            nowElapsedMs = SystemClock.elapsedRealtime()
+            delay(1_000L)
+        }
+    }
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "outgoing-transfer-progress"
+    )
+    val remainingSeconds = if (
+        startedAtElapsedMs > 0L && progress >= 0.015f && progress < 0.999f
+    ) {
+        val elapsedMs = (nowElapsedMs - startedAtElapsedMs).coerceAtLeast(1L)
+        kotlin.math.ceil(
+            elapsedMs.toDouble() * (1f - progress.coerceIn(0f, 1f)) /
+                progress.coerceIn(0.015f, 1f) / 1_000.0
+        ).toLong().coerceAtLeast(1L)
+    } else {
+        null
+    }
+    val statusText = when {
+        startedAtElapsedMs <= 0L -> "در حال آماده‌سازی فایل و اتصال…"
+        progress >= 0.999f -> "در حال تأیید فایل در دستگاه مقصد…"
+        remainingSeconds != null -> "حدود $remainingSeconds ثانیه باقی مانده"
+        else -> "در حال محاسبهٔ زمان باقی‌مانده…"
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .animateContentSize(animationSpec = tween(230, easing = FastOutSlowInEasing))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF15384A), SharePalette.Surface, SharePalette.SurfaceRaised)
+                ),
+                RoundedCornerShape(20.dp)
+            )
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    "در حال ارسال فایل",
+                    color = SharePalette.Text,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    fileName.ifBlank { "در حال آماده‌سازی…" },
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (queueSize > 1) {
+                Surface(
+                    color = SharePalette.Primary.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        "فایل $queueIndex از $queueSize",
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        color = SharePalette.Primary,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                statusText,
+                color = if (progress >= 0.999f) SharePalette.Mint else SharePalette.Muted,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "${(animatedProgress * 100).toInt()}٪",
+                color = SharePalette.Text,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        LinearProgressIndicator(
+            progress = animatedProgress,
+            modifier = Modifier.fillMaxWidth().height(9.dp).clip(CircleShape),
+            color = SharePalette.Mint,
+            trackColor = Color.White.copy(alpha = 0.13f)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            SoftTextButton(
+                onClick = onCancel,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text("لغو ارسال")
+            }
+        }
+    }
+}
+
 @androidx.compose.runtime.Composable
 private fun ConnectionHeroCard(onCreateGroup: () -> Unit, onJoinGroup: () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(280, easing = FastOutSlowInEasing))
@@ -433,15 +651,6 @@ private fun ConnectedDashboard(
     Column(modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(280, easing = FastOutSlowInEasing))
         .background(Brush.linearGradient(listOf(Color(0xFF173B3B), SharePalette.Surface, SharePalette.SurfaceRaised)), RoundedCornerShape(22.dp))
         .padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(modifier = Modifier.size(44.dp), shape = RoundedCornerShape(14.dp), color = SharePalette.Mint.copy(alpha = 0.14f)) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SharePalette.Mint, modifier = Modifier.size(23.dp)) }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("گروه متصل است", color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
-        }
         Text("دستگاه‌های جفت‌شده", color = SharePalette.Muted, style = MaterialTheme.typography.labelLarge)
         wifiDevices.forEach { peer -> DeviceItem(name = peer.name, detail = peer.host, selected = selectedWifiHost == peer.host, icon = Icons.Rounded.Devices, onClick = { onSelectWifi(peer.host) }) }
         ActionButton(modifier = Modifier.fillMaxWidth(), label = if (sending) "در حال ارسال…" else "انتخاب فایل و ارسال", icon = Icons.Rounded.Send, accent = SharePalette.Primary, enabled = !sending, onClick = onSend)

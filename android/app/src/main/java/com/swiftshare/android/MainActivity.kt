@@ -246,6 +246,7 @@ class MainActivity : ComponentActivity() {
     private var status by mutableStateOf("در حال آماده‌سازی اتصال مستقیم")
     private var progress by mutableFloatStateOf(0f)
     private var sendInProgress by mutableStateOf(false)
+    private var incomingFileTransferActive by mutableStateOf(false)
     private var sendJob: Job? = null
         private var history by mutableStateOf("هنوز انتقالی انجام نشده است")
     private var incomingDeviceName by mutableStateOf<String?>(null)
@@ -338,7 +339,7 @@ class MainActivity : ComponentActivity() {
                 onSurfaceVariant = SharePalette.Muted
             )) {
                 SideEffect {
-                    if (keepScreenOnDuringTransfer && (sendInProgress || wifiReceiving)) {
+                    if (keepScreenOnDuringTransfer && (sendInProgress || incomingFileTransferActive)) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1691,8 +1692,13 @@ class MainActivity : ComponentActivity() {
 
                 DiagnosticLogger.info("Wi-Fi", "Incoming transfer approved; starting plaintext receive.")
                 wifiStatus = "در حال دریافت و بررسی فایل از طریق Wi-Fi…"
-                val receivedFile = withContext(Dispatchers.IO) {
-                    fileTransferEngine.receive(session.input, session.output)
+                incomingFileTransferActive = true
+                val receivedFile = try {
+                    withContext(Dispatchers.IO) {
+                        fileTransferEngine.receive(session.input, session.output)
+                    }
+                } finally {
+                    incomingFileTransferActive = false
                 }
                 val receivedAt = chatTimestamp()
                 val receivedItem = ReceivedShareItem(

@@ -708,7 +708,7 @@ class MainActivity : ComponentActivity() {
         wifiStatus = "گروه آماده است؛ رایانه را به هات‌اسپات گوشی وصل کنید و در Swift Share گزینه «پیوستن به گروه» را بزنید."
         DiagnosticLogger.info(
             "Group",
-            "Group invitation created. ManualHotspot=$manualHotspot; Host=$host."
+            "Group invitation created. ManualHotspot=$manualHotspot; local Wi-Fi interface selected."
         )
     }
 

@@ -413,6 +413,7 @@ public sealed partial class MainWindow
         if (target is not null && !target.IsReachableForSending)
         {
             _pendingWifiFiles = files;
+            _sendQueuePausedByUser = true;
             if (userInitiated)
             {
                 var ready = await EnsureWifiConnectionForUserActionAsync();
@@ -424,6 +425,9 @@ public sealed partial class MainWindow
                         target = _wifiDevices.First(peer => peer.IsReachableForSending);
                 }
             }
+
+            if (target?.IsReachableForSending == true)
+                _sendQueuePausedByUser = false;
 
             if (target?.IsReachableForSending != true)
             {
@@ -515,7 +519,24 @@ public sealed partial class MainWindow
                     client.Client.Bind(new IPEndPoint(localWifiAddress, 0));
                     using var connectionTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     connectionTimeout.CancelAfter(TimeSpan.FromSeconds(20));
-                    await client.ConnectAsync(target.Address, target.Port, connectionTimeout.Token);
+                    try
+                    {
+                        await client.ConnectAsync(target.Address, target.Port, connectionTimeout.Token);
+                    }
+                    catch (SocketException error) when (!token.IsCancellationRequested)
+                    {
+                        var probeStatus = error.SocketErrorCode == SocketError.ConnectionRefused
+                            ? WifiPeerProbeStatus.ConnectionRefused
+                            : WifiPeerProbeStatus.ConnectTimeout;
+                        MarkWifiPeerUnreachable(target, probeStatus);
+                        throw new InvalidOperationException(GetProbeStatusMessage(probeStatus), error);
+                    }
+                    catch (OperationCanceledException error) when (!token.IsCancellationRequested)
+                    {
+                        MarkWifiPeerUnreachable(target, WifiPeerProbeStatus.ConnectTimeout);
+                        throw new InvalidOperationException(
+                            GetProbeStatusMessage(WifiPeerProbeStatus.ConnectTimeout), error);
+                    }
                     token.ThrowIfCancellationRequested();
                     client.ReceiveTimeout = 120_000;
                     client.SendTimeout = 120_000;
@@ -624,6 +645,33 @@ public sealed partial class MainWindow
     }
 
 
+
+    private void MarkWifiPeerUnreachable(WifiPeer peer, WifiPeerProbeStatus status)
+    {
+        var index = -1;
+        for (var candidate = 0; candidate < _wifiDevices.Count; candidate++)
+        {
+            if (_wifiDevices[candidate].DeviceId == peer.DeviceId)
+            {
+                index = candidate;
+                break;
+            }
+        }
+
+        if (index >= 0)
+            _wifiDevices[index] = _wifiDevices[index] with
+            {
+                IsReachableForSending = false,
+                ProbeStatus = status
+            };
+
+        var message = GetProbeStatusMessage(status);
+        GroupConnectionStatus.Text = message;
+        WifiStatusText.Text = message;
+        StatusText.Text = AppLocalization.T(
+            "فایل‌های تأییدنشده در صف باقی ماندند.",
+            "Unconfirmed files remain queued.");
+    }
 
     private void UpdatePairedPeerFromIncomingConnection(
         WifiPeerIdentity identity,

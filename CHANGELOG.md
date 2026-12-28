@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [4.3.4]
+
 - Refine Android button and touch interactions with soft press-scale animations and an optional haptic-feedback preference.
 - Add Android settings for motion, haptics, and keeping the display awake only while a file transfer is active.
 - Move Android diagnostics to the bottom of Settings and make the section collapsed by default with an animated expand/collapse transition.
@@ -10,6 +12,7 @@
 - Add a wide live Android outgoing-transfer banner with file name, queue position, progress percentage, estimated seconds remaining, and destination-verification status.
 - Keep Android send progress independent from receive progress and cover the transfer-time estimate with unit tests.
 - Keep Windows client sources and Wi-Fi connection and transfer behavior unchanged.
+- Show the installed Android app version in Settings using the version reported by Android's package manager.
 
 ## [4.3.3]
 

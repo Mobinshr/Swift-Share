@@ -180,6 +180,13 @@ internal fun SettingsScreen(
     onHapticFeedbackChange: (Boolean) -> Unit,
     onKeepScreenOnChange: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
+    val installedVersion = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "—"
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
@@ -265,6 +272,27 @@ internal fun SettingsScreen(
                     checked = keepScreenOnDuringTransfer,
                     onCheckedChange = onKeepScreenOnChange
                 )
+            }
+        }
+        item {
+            SettingsInfoPanel("دربارهٔ برنامه", Icons.Rounded.Info) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "نسخهٔ نصب‌شده",
+                        color = SharePalette.Muted,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        installedVersion,
+                        color = SharePalette.Text,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
             }
         }
         item { DiagnosticsPanel() }

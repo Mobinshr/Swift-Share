@@ -774,6 +774,7 @@ class MainActivity : ComponentActivity() {
         wifiStatus = "در حال جفت‌سازی با \"${peer.name}\"…"
         lifecycleScope.launch {
             try {
+                var pairedLocalWifiAddress: String? = null
                 // Scanning a fresh QR is an explicit re-pair action. Use its invitation
                 // secret instead of a possibly stale saved key and mark the request as pairing.
                 val pairingKey = peer.pairingSecret
@@ -784,11 +785,10 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.IO) {
                     val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(targetHost = peer.host, context = this@MainActivity)
                         ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ اتصال به شبکهٔ هات‌اسپات را بررسی کن.")
+                    pairedLocalWifiAddress = localWifiAddress
                     DiagnosticLogger.info(
                         "Group",
-                        "QR invitation received. Target=" + peer.host + ":" + peer.port +
-                            "; LocalWiFiAddress=" + localWifiAddress +
-                            "; HotspotReservationActive=" + (wifiHotspotReservation != null) + "."
+                        "QR invitation received. HotspotReservationActive=" + (wifiHotspotReservation != null) + "."
                     )
                     Socket().use { socket ->
                         socket.keepAlive = true
@@ -796,7 +796,7 @@ class MainActivity : ComponentActivity() {
                         socket.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
                         DiagnosticLogger.info(
                             "Group",
-                            "Bound QR pairing socket to the phone's local hotspot/Wi-Fi address " + localWifiAddress + "."
+                            "Bound QR pairing socket to the selected local Wi-Fi interface."
                         )
                         socket.connect(InetSocketAddress(peer.host, peer.port), 12_000)
                         socket.soTimeout = 20_000
@@ -817,6 +817,12 @@ class MainActivity : ComponentActivity() {
                 wifiPeers.add(0, pairedPeer)
                 selectedWifiHost = pairedPeer.host
                 wifiStatus = "اتصال با \"${pairedPeer.name}\" جفت شد؛ از این به بعد هر دو دستگاه می‌توانند فایل بفرستند."
+                if (wifiReceiveJob?.isActive != true && !pairedLocalWifiAddress.isNullOrBlank()) {
+                    startWifiReceiving(
+                        pairedLocalWifiAddress!!,
+                        reason = "after successful QR pairing"
+                    )
+                }
                 if (pendingWifiUris.isNotEmpty && !sendInProgress) {
                     val queued = pendingWifiUris.snapshot()
                     sendWifiFiles(queued)
@@ -1219,6 +1225,7 @@ class MainActivity : ComponentActivity() {
         wifiStatus = "در حال آماده‌سازی فایل ${queueIndex} از ${queueSize}…"
         var socket: Socket? = null
         var plainSession: WifiPlainSession? = null
+        var sendingLocalWifiAddress: String? = null
         try {
             val preparedFile = withContext(Dispatchers.IO) { fileTransferEngine.prepare(uri) }
             wifiStatus = "در حال ارسال فایل «${preparedFile.name}» به ${target.name}…"
@@ -1231,6 +1238,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(targetHost = target.host, context = this@MainActivity)
                     ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ هات‌اسپات گوشی را بررسی کن.")
+                sendingLocalWifiAddress = localWifiAddress
                 connected.keepAlive = true
                 connected.tcpNoDelay = true
                 connected.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
@@ -1277,6 +1285,12 @@ class MainActivity : ComponentActivity() {
                 check(acknowledgement == TransferProtocol.ACK_OK) {
                     "دستگاه مقصد صحت فایل را تأیید نکرد."
                 }
+            }
+            if (wifiReceiveJob?.isActive != true && !sendingLocalWifiAddress.isNullOrBlank()) {
+                startWifiReceiving(
+                    sendingLocalWifiAddress!!,
+                    reason = "after successful phone-to-PC file send"
+                )
             }
             appendChatMessage(
                 ChatMessage(
@@ -1816,6 +1830,10 @@ class MainActivity : ComponentActivity() {
     /** Stops only TCP/UDP services; the hotspot reservation and monitor remain owned by the caller. */
     private fun stopWifiSocketServices() {
         wifiReceiving = false
+        activeWifiSockets.toList().forEach { client ->
+            try { client.close() } catch (_: Exception) { }
+        }
+        activeWifiSockets.clear()
         try { activeWifiSocket?.close() } catch (_: Exception) { }
         try { wifiDiscoverySocket?.close() } catch (_: Exception) { }
         try { wifiServerSocket?.close() } catch (_: Exception) { }

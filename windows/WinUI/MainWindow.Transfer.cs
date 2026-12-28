@@ -724,13 +724,19 @@ public sealed partial class MainWindow
 
         var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == identity.DeviceId);
         var inboundSeenAt = DateTime.UtcNow;
+        // An inbound ping/chat updates the observation timestamp, but it does not
+        // invalidate a still-current successful outbound identity probe.
+        var outboundWasConfirmed = existing?.IsReachableForSending == true;
         var updated = new WifiPeer(
             identity.Name,
             peerAddress,
             WifiTransport.TcpPort,
             identity.DeviceId,
             storedSecret,
-            IsReachableForSending: false,
+            IsReachableForSending: outboundWasConfirmed,
+            ProbeStatus: outboundWasConfirmed
+                ? WifiPeerProbeStatus.Reachable
+                : existing?.ProbeStatus,
             LastInboundSeenUtc: inboundSeenAt);
         RememberConfirmedWifiPeer(updated, storedSecret, localAddress);
         if (existing is null)

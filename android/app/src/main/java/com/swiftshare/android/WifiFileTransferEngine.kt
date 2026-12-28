@@ -26,7 +26,8 @@ internal data class PreparedTransferFile(
     val uri: Uri,
     val name: String,
     val size: Long,
-    val sha256: ByteArray
+    val sha256: ByteArray,
+    val mimeType: String
 )
 
 internal data class ReceivedTransferFile(
@@ -78,7 +79,16 @@ internal class WifiFileTransferEngine(
             }
         }
         coroutineContext.ensureActive()
-        return PreparedTransferFile(uri, TransferProtocol.sanitizeFileName(name), total, digest.digest())
+        val safeName = TransferProtocol.sanitizeFileName(name)
+        val extension = safeName.substringAfterLast('.', "").lowercase()
+        val providerMimeType = resolver.getType(uri)
+            ?.substringBefore(';')
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.contains('/') && it != "application/octet-stream" }
+        val fallbackMimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+        val mimeType = providerMimeType ?: fallbackMimeType ?: "application/octet-stream"
+        return PreparedTransferFile(uri, safeName, total, digest.digest(), mimeType)
     }
 
     @SuppressLint("MissingPermission")

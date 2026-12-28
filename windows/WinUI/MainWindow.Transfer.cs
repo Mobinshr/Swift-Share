@@ -379,8 +379,12 @@ public sealed partial class MainWindow
     {
         if (_sendQueuePausedByUser && !userInitiated) return;
         if (userInitiated) _sendQueuePausedByUser = false;
-        var target = GroupDevicesList.SelectedItem as WifiPeer
-            ?? (_wifiDevices.Count == 1 ? _wifiDevices[0] : null);
+        var selectedTarget = GroupDevicesList.SelectedItem as WifiPeer;
+        var target = userInitiated
+            ? selectedTarget ?? (_wifiDevices.Count == 1 ? _wifiDevices[0] : null)
+            : selectedTarget?.IsReachableForSending == true
+                ? selectedTarget
+                : _wifiDevices.FirstOrDefault(peer => peer.IsReachableForSending);
         string[] files;
 
         if (_pendingWifiFiles.Length > 0)
@@ -406,6 +410,38 @@ public sealed partial class MainWindow
         }
 
         if (files.Length == 0) return;
+        if (target is not null && !target.IsReachableForSending)
+        {
+            _pendingWifiFiles = files;
+            if (userInitiated)
+            {
+                var ready = await EnsureWifiConnectionForUserActionAsync();
+                if (ready)
+                {
+                    target = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == target.DeviceId);
+                    if (target?.IsReachableForSending != true &&
+                        _wifiDevices.Any(peer => peer.IsReachableForSending))
+                        target = _wifiDevices.First(peer => peer.IsReachableForSending);
+                }
+            }
+
+            if (target?.IsReachableForSending != true)
+            {
+                _sendQueuePausedByUser = true;
+                var reason = target?.ProbeStatus is { } probeStatus
+                    ? GetProbeStatusMessage(probeStatus)
+                    : AppLocalization.T(
+                        "گوشی دیده شده، اما اتصال خروجی برای ارسال هنوز تأیید نشده است.",
+                        "The phone was seen, but outbound connectivity for sending has not been confirmed.");
+                GroupConnectionStatus.Text = reason;
+                WifiStatusText.Text = reason;
+                StatusText.Text = AppLocalization.T(
+                    "فایل‌ها در صف می‌مانند تا اتصال خروجی تأیید شود.",
+                    "Files remain queued until outbound connectivity is confirmed.");
+                return;
+            }
+        }
+
         if (target is null)
         {
             _pendingWifiFiles = files;
@@ -638,8 +674,15 @@ public sealed partial class MainWindow
         }
 
         var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == identity.DeviceId);
+        var inboundSeenAt = DateTime.UtcNow;
         var updated = new WifiPeer(
-            identity.Name, peerAddress, WifiTransport.TcpPort, identity.DeviceId, storedSecret);
+            identity.Name,
+            peerAddress,
+            WifiTransport.TcpPort,
+            identity.DeviceId,
+            storedSecret,
+            IsReachableForSending: false,
+            LastInboundSeenUtc: inboundSeenAt);
         RememberConfirmedWifiPeer(updated, storedSecret, localAddress);
         if (existing is null)
             _wifiDevices.Add(updated);

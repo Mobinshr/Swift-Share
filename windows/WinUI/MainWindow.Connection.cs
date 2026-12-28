@@ -137,11 +137,18 @@ public sealed partial class MainWindow
 
         WifiPairingStore.SavePeer(
             target.DeviceId, target.Name, target.AddressText, target.PairingSecret);
-        RememberConfirmedWifiPeer(target, target.PairingSecret, localWifiAddress);
+        var reachableTarget = target with
+        {
+            PairingSecret = target.PairingSecret,
+            IsReachableForSending = true,
+            ProbeStatus = WifiPeerProbeStatus.Reachable,
+            LastInboundSeenUtc = null
+        };
+        RememberConfirmedWifiPeer(reachableTarget, target.PairingSecret, localWifiAddress);
         var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == target.DeviceId);
         if (existing is not null) _wifiDevices.Remove(existing);
-        _wifiDevices.Add(target);
-        GroupDevicesList.SelectedItem = target;
+        _wifiDevices.Add(reachableTarget);
+        GroupDevicesList.SelectedItem = reachableTarget;
         GroupConnectionStatus.Text = AppLocalization.T("به دستگاه «", "Paired with ") +
             target.Name + AppLocalization.T("» متصل شدی.", ".");
         WifiStatusText.Text = GroupConnectionStatus.Text;

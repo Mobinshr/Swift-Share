@@ -184,7 +184,7 @@ public sealed partial class MainWindow
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         GroupConnectionStatus.Text = AppLocalization.T("دستگاه «", "Paired with ") +
-                            identity.Name + AppLocalization.T("»؛ انتقال دوطرفه فعال است.", ". Two-way transfer is ready.");
+                            identity.Name + AppLocalization.T("»؛ در حال بررسی اتصال خروجی برای ارسال.", "; verifying outbound connectivity for sending.");
                         StatusText.Text = AppLocalization.T("جفت‌سازی کامل شد (بدون رمزنگاری).", "Pairing completed (unencrypted transport).");
                         _ = DiscoverPairedWifiPeersAsync();
                     });

@@ -52,7 +52,6 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.softClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -280,7 +279,7 @@ private fun PreferenceSwitchRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val view = LocalView.current
-    val hapticsEnabled = LocalAppHapticFeedbackEnabled.current
+    val hapticsEnabled = LocalUiHapticFeedbackEnabled.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -414,12 +413,12 @@ private fun DiagnosticsContent() {
             lineHeight = 15.sp
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            SoftSoftTextButton(onClick = {
+            SoftTextButton(onClick = {
                 entries = DiagnosticLogger.readRecent(100)
                 summary = DiagnosticLogger.summary()
                 feedback = "گزارش‌ها تازه‌سازی شدند"
             }) { Text("تازه‌سازی") }
-            SoftSoftTextButton(onClick = {
+            SoftTextButton(onClick = {
                 try {
                     val report = DiagnosticLogger.exportReportText()
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -434,7 +433,7 @@ private fun DiagnosticsContent() {
                     feedback = "اشتراک گزارش ناموفق بود"
                 }
             }) { Text("اشتراک متن") }
-            SoftSoftTextButton(onClick = {
+            SoftTextButton(onClick = {
                 try {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(
@@ -446,7 +445,7 @@ private fun DiagnosticsContent() {
                     feedback = "کپی گزارش ناموفق بود"
                 }
             }) { Text("کپی گزارش") }
-            SoftSoftTextButton(onClick = { showClearConfirmation = true }) { Text("حذف") }
+            SoftTextButton(onClick = { showClearConfirmation = true }) { Text("حذف") }
         }
         if (feedback.isNotBlank()) {
             Text(feedback, color = SharePalette.Mint, style = MaterialTheme.typography.bodySmall)
@@ -459,7 +458,7 @@ private fun DiagnosticsContent() {
             title = { Text("حذف گزارش‌ها") },
             text = { Text("همه گزارش‌های ذخیره‌شده حذف شوند؟") },
             confirmButton = {
-                SoftSoftTextButton(onClick = {
+                SoftTextButton(onClick = {
                     DiagnosticLogger.clear()
                     entries = DiagnosticLogger.readRecent(100)
                     summary = DiagnosticLogger.summary()
@@ -467,7 +466,7 @@ private fun DiagnosticsContent() {
                     showClearConfirmation = false
                 }) { Text("حذف") }
             },
-            dismissButton = { SoftSoftTextButton(onClick = { showClearConfirmation = false }) { Text("لغو") } },
+            dismissButton = { SoftTextButton(onClick = { showClearConfirmation = false }) { Text("لغو") } },
             containerColor = SharePalette.Surface,
             titleContentColor = SharePalette.Text,
             textContentColor = SharePalette.Muted

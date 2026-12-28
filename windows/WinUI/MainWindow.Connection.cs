@@ -499,10 +499,10 @@ public sealed partial class MainWindow
 
             AppDiagnostics.Info(
                 "Wi-Fi",
-                $"Connectivity snapshot: gateway=present; UDP visible={found.Count}; paired UDP={pairedUdp.Count}; " +
+                $"Connectivity snapshot: gateway={(route.Gateway is null ? "absent" : "present")}; UDP visible={found.Count}; paired UDP={pairedUdp.Count}; " +
                 $"unpaired UDP={unpairedUdpCount}; local UDP={localUdpResponseCount}; " +
-                $"probe reachable gateway={probeCounts.GetValueOrDefault("gateway")}; " +
-                $"saved={probeCounts.GetValueOrDefault("saved")}; udp={probeCounts.GetValueOrDefault("udp")}; " +
+                $"probe results {FormatProbeCounts(probeCounts, "gateway")}; " +
+                $"{FormatProbeCounts(probeCounts, "saved")}; {FormatProbeCounts(probeCounts, "udp")}; " +
                 $"inbound retained={recentlyConfirmedCount}; outbound ready={reachableCount}; " +
                 $"not confirmed={unconfirmedCount}.");
         }

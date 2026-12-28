@@ -9,6 +9,43 @@ public sealed class WifiPeerProbePolicyTests
     private static readonly IPAddress Local = IPAddress.Parse("192.168.49.23");
     private static readonly IPAddress Mask = IPAddress.Parse("255.255.255.0");
 
+    [Theory]
+    [InlineData(true, WifiPeerProbeStatus.Reachable)]
+    [InlineData(false, WifiPeerProbeStatus.NotOnSubnet)]
+    public void CandidateAddressMustBeUsableAndOnTheSelectedSubnet(
+        bool sameSubnet,
+        WifiPeerProbeStatus? expected)
+    {
+        Assert.Equal(
+            expected == WifiPeerProbeStatus.Reachable ? null : expected,
+            WifiPeerProbePolicy.ClassifyCandidateAddress(
+                Local, IPAddress.Parse("192.168.49.1"), sameSubnet));
+    }
+
+    [Fact]
+    public void InvalidCandidateAddressesAreClassified()
+    {
+        Assert.Equal(
+            WifiPeerProbeStatus.InvalidAddress,
+            WifiPeerProbePolicy.ClassifyCandidateAddress(
+                Local, null, isOnSelectedWifiSubnet: false));
+        Assert.Equal(
+            WifiPeerProbeStatus.InvalidAddress,
+            WifiPeerProbePolicy.ClassifyCandidateAddress(
+                IPAddress.Loopback, IPAddress.Parse("192.168.49.1"), isOnSelectedWifiSubnet: false));
+    }
+
+    [Theory]
+    [InlineData(SocketError.ConnectionRefused, WifiPeerProbeStatus.ConnectionRefused)]
+    [InlineData(SocketError.TimedOut, WifiPeerProbeStatus.ConnectTimeout)]
+    [InlineData(SocketError.NetworkUnreachable, WifiPeerProbeStatus.ConnectTimeout)]
+    public void SocketErrorsAreClassified(
+        SocketError error,
+        WifiPeerProbeStatus expected)
+    {
+        Assert.Equal(expected, WifiPeerProbePolicy.ClassifyConnectionFailure(error));
+    }
+
     [Fact]
     public void GatewaySelectionUsesOnlyOneUsableGatewayOnTheSelectedWifiSubnet()
     {

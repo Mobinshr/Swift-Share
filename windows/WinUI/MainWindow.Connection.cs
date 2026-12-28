@@ -392,6 +392,9 @@ public sealed partial class MainWindow
                 {
                     PairingSecret = secret,
                     IsReachableForSending = false,
+                    ProbeStatus = finalPeers.TryGetValue(entry.Key, out var failedPeer)
+                        ? failedPeer.ProbeStatus
+                        : observation.Peer.ProbeStatus,
                     LastInboundSeenUtc = observation.LastSeenUtc
                 };
                 recentlyConfirmedCount++;
@@ -402,6 +405,7 @@ public sealed partial class MainWindow
                 .ThenBy(peer => peer.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ToArray();
 
+            var selectedPeerId = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId;
             var desiredIds = desired.Select(peer => peer.DeviceId).ToHashSet(StringComparer.Ordinal);
             for (var index = _wifiDevices.Count - 1; index >= 0; index--)
             {
@@ -440,7 +444,7 @@ public sealed partial class MainWindow
                     _wifiDevices[index] = peer;
             }
 
-            var selectedId = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId;
+            var selectedId = selectedPeerId;
             var selected = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == selectedId)
                 ?? _wifiDevices.FirstOrDefault();
             if (!ReferenceEquals(GroupDevicesList.SelectedItem, selected))
@@ -645,7 +649,7 @@ public sealed partial class MainWindow
             : Visibility.Collapsed;
     }
 
-    private static (IPAddress Address, string InterfaceId, IPAddress Gateway) GetPreferredWifiRoute()
+    private static (IPAddress Address, string InterfaceId, IPAddress? Gateway) GetPreferredWifiRoute()
     {
         var addressCandidates = new List<WifiNetworkAddressCandidate>();
         var routeCandidates = new List<(IPAddress Address, string InterfaceId, IPAddress Gateway, IPAddress Mask)>();
@@ -697,8 +701,8 @@ public sealed partial class MainWindow
                 item.InterfaceId == candidate.InterfaceId &&
                 item.IsWireless &&
                 item.HasGateway));
-        if (selectedRoute.Gateway is null)
-            throw new InvalidOperationException("The selected Wi-Fi route has no usable default gateway.");
+        if (string.IsNullOrWhiteSpace(selectedRoute.InterfaceId))
+            throw new InvalidOperationException("The selected Wi-Fi interface disappeared while reading its route.");
 
         var gateway = WifiPeerProbePolicy.SelectGatewayCandidate(
             selectedAddress,
@@ -708,7 +712,9 @@ public sealed partial class MainWindow
                     candidate.InterfaceId == selectedRoute.InterfaceId)
                 .Select(candidate => candidate.Gateway));
         if (gateway is null)
-            throw new InvalidOperationException("The selected Wi-Fi route has no unique gateway on its IPv4 subnet.");
+            AppDiagnostics.Warning(
+                "Wi-Fi",
+                "The selected Wi-Fi interface has no unique gateway candidate; saved and UDP peer addresses will still be probed.");
 
         return (selectedAddress, selectedRoute.InterfaceId, gateway);
     }

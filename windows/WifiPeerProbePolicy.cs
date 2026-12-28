@@ -23,6 +23,24 @@ internal sealed record WifiPeerProbeResult(
 
 internal static class WifiPeerProbePolicy
 {
+    internal static WifiPeerProbeStatus? ClassifyCandidateAddress(
+        IPAddress? localAddress,
+        IPAddress? candidateAddress,
+        bool isOnSelectedWifiSubnet)
+    {
+        if (localAddress is null || candidateAddress is null ||
+            !WifiTransport.IsUsableIpv4Address(localAddress) ||
+            !WifiTransport.IsUsableIpv4Address(candidateAddress))
+            return WifiPeerProbeStatus.InvalidAddress;
+
+        return isOnSelectedWifiSubnet ? null : WifiPeerProbeStatus.NotOnSubnet;
+    }
+
+    internal static WifiPeerProbeStatus ClassifyConnectionFailure(SocketError error) =>
+        error == SocketError.ConnectionRefused
+            ? WifiPeerProbeStatus.ConnectionRefused
+            : WifiPeerProbeStatus.ConnectTimeout;
+
     internal static IPAddress? SelectGatewayCandidate(
         IPAddress localAddress,
         IPAddress subnetMask,

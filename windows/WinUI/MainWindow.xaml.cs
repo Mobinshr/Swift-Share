@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using QRCoder;
 using SwiftShare;
 using System.Collections.ObjectModel;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -40,8 +41,9 @@ public sealed partial class MainWindow : Window
     private bool _sendQueuePausedByUser;
     private TcpListener? _wifiListener;
     private UdpClient? _wifiDiscoveryServer;
-    private TcpClient? _activeWifiClient;
     private TcpClient? _activeSendWifiClient;
+    private readonly ConcurrentDictionary<TcpClient, byte> _incomingWifiClients = new();
+    private readonly SemaphoreSlim _incomingTransferSemaphore = new(1, 1);
     private CancellationTokenSource? _wifiCancellation;
     private CancellationTokenSource? _routeRecoveryCts;
     private CancellationTokenSource? _sendCancellation;

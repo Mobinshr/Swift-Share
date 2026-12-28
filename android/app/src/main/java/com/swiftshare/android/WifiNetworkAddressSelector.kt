@@ -15,6 +15,14 @@ internal data class WifiIpv4AddressCandidate(
 )
 
 internal object WifiNetworkAddressSelector {
+    internal fun findAnyLocalWifiIpv4Address(context: Context? = null): String? {
+        return try {
+            selectAnyAddress(collectCandidates(context))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun findLocalWifiIpv4Address(targetHost: String? = null, context: Context? = null): String? {
         return try {
             val target = targetHost?.let {
@@ -39,6 +47,70 @@ internal object WifiNetworkAddressSelector {
             containsWifiAddress(collectCandidates(context), target)
         } catch (_: Exception) {
             false
+        }
+    }
+
+    /**
+     * Accept a TCP peer only when its source belongs to at least one currently
+     * assigned, live Wi-Fi IPv4 subnet. This deliberately checks every Wi-Fi
+     * interface, not cellular, Ethernet, VPN, loopback, or virtual adapters.
+     */
+    internal fun isOnAnyWifiSubnet(
+        remoteAddress: InetAddress,
+        context: Context? = null
+    ): Boolean {
+        return try {
+            val remote = remoteAddress as? Inet4Address ?: return false
+            isOnAnyWifiSubnet(collectCandidates(context), remote.address)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    internal fun isAcceptedWifiPeer(
+        remoteAddress: InetAddress,
+        localAddress: InetAddress,
+        context: Context? = null
+    ): Boolean {
+        return try {
+            val remote = remoteAddress as? Inet4Address ?: return false
+            val local = localAddress as? Inet4Address ?: return false
+            isAcceptedWifiPeer(collectCandidates(context), remote.address, local.address)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    internal fun isAcceptedWifiPeer(
+        candidates: Iterable<WifiIpv4AddressCandidate>,
+        remoteAddress: ByteArray,
+        localAddress: ByteArray
+    ): Boolean {
+        if (remoteAddress.size != 4 || localAddress.size != 4 ||
+            !isUsableIpv4(remoteAddress) || !isUsableIpv4(localAddress)
+        ) return false
+
+        return candidates.any { candidate ->
+            candidate.isWifi &&
+                candidate.address.size == 4 &&
+                candidate.prefixLength in 1..30 &&
+                isUsableIpv4(candidate.address) &&
+                candidate.address.contentEquals(localAddress) &&
+                isSameIpv4Subnet(candidate.address, remoteAddress, candidate.prefixLength)
+        }
+    }
+
+    internal fun isOnAnyWifiSubnet(
+        candidates: Iterable<WifiIpv4AddressCandidate>,
+        remoteAddress: ByteArray
+    ): Boolean {
+        if (remoteAddress.size != 4 || !isUsableIpv4(remoteAddress)) return false
+        return candidates.any { candidate ->
+            candidate.isWifi &&
+                candidate.address.size == 4 &&
+                candidate.prefixLength in 1..30 &&
+                isUsableIpv4(candidate.address) &&
+                isSameIpv4Subnet(candidate.address, remoteAddress, candidate.prefixLength)
         }
     }
 
@@ -142,6 +214,38 @@ internal object WifiNetworkAddressSelector {
         }
     }
 
+    internal fun selectAnyAddress(
+        candidates: Iterable<WifiIpv4AddressCandidate>
+    ): String? {
+        return candidates.asSequence()
+            .filter { candidate ->
+                candidate.isWifi && candidate.address.size == 4 &&
+                    candidate.prefixLength in 1..30 && isUsableIpv4(candidate.address)
+            }
+            .sortedWith(
+                compareBy<WifiIpv4AddressCandidate>(
+                    { wifiInterfacePriority(it.interfaceName) },
+                    { it.interfaceName },
+                    { it.address.joinToString(".") { byte -> (byte.toInt() and 0xff).toString() } }
+                )
+            )
+            .firstOrNull()
+            ?.address
+            ?.joinToString(".") { byte -> (byte.toInt() and 0xff).toString() }
+    }
+
+    private fun wifiInterfacePriority(name: String): Int {
+        val normalized = name.lowercase()
+        return when {
+            normalized.startsWith("swlan") ||
+                normalized.startsWith("softap") ||
+                normalized.startsWith("tether") ||
+                normalized.startsWith("ap") -> 0
+            normalized.startsWith("wlan") -> 1
+            else -> 2
+        }
+    }
+
     internal fun selectAddress(
         candidates: Iterable<WifiIpv4AddressCandidate>,
         targetAddress: ByteArray? = null
@@ -199,7 +303,7 @@ internal object WifiNetworkAddressSelector {
             normalized.startsWith("p2p")
     }
 
-    private fun isUsableIpv4(bytes: ByteArray): Boolean {
+    internal fun isUsableIpv4(bytes: ByteArray): Boolean {
         if (bytes.size != 4) return false
         val first = bytes[0].toInt() and 0xff
         val second = bytes[1].toInt() and 0xff

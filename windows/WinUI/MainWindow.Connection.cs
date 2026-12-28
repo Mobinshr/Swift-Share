@@ -137,11 +137,18 @@ public sealed partial class MainWindow
 
         WifiPairingStore.SavePeer(
             target.DeviceId, target.Name, target.AddressText, target.PairingSecret);
-        RememberConfirmedWifiPeer(target, target.PairingSecret, localWifiAddress);
+        var reachableTarget = target with
+        {
+            PairingSecret = target.PairingSecret,
+            IsReachableForSending = true,
+            ProbeStatus = WifiPeerProbeStatus.Reachable,
+            LastInboundSeenUtc = null
+        };
+        RememberConfirmedWifiPeer(reachableTarget, target.PairingSecret, localWifiAddress);
         var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == target.DeviceId);
         if (existing is not null) _wifiDevices.Remove(existing);
-        _wifiDevices.Add(target);
-        GroupDevicesList.SelectedItem = target;
+        _wifiDevices.Add(reachableTarget);
+        GroupDevicesList.SelectedItem = reachableTarget;
         GroupConnectionStatus.Text = AppLocalization.T("به دستگاه «", "Paired with ") +
             target.Name + AppLocalization.T("» متصل شدی.", ".");
         WifiStatusText.Text = GroupConnectionStatus.Text;
@@ -232,15 +239,15 @@ public sealed partial class MainWindow
         try
         {
             AppDiagnostics.Verbose("Wi-Fi", "Starting paired-device discovery.");
-            var bindAddress = GetPreferredLocalIpv4Address();
+            var route = GetPreferredWifiRoute();
+            var bindAddress = route.Address;
             var cancellationToken = _wifiCancellation?.Token ?? CancellationToken.None;
+
             IReadOnlyList<WifiPeer> found;
             try
             {
                 found = await WifiTransport.DiscoverAsync(
-                    bindAddress,
-                    TimeSpan.FromSeconds(3),
-                    cancellationToken);
+                    bindAddress, TimeSpan.FromSeconds(3), cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -248,16 +255,15 @@ public sealed partial class MainWindow
             }
             catch (Exception error)
             {
-                // A failed UDP socket must not prevent the independent TCP
-                // last-known-peer fallback from running.
-                AppDiagnostics.Warning("Wi-Fi", "UDP discovery failed; trying paired-device TCP fallback: " + error.Message);
+                AppDiagnostics.Warning(
+                    "Wi-Fi",
+                    "UDP discovery failed; independent outbound TCP candidates will still be tested: " +
+                    error.GetType().Name);
                 found = Array.Empty<WifiPeer>();
             }
 
-            // Refresh a saved address only when the response belongs to a paired device.
-            // A broadcast response from this PC itself is not a destination device.
-            var trusted = new List<WifiPeer>();
-            var pairedUdpCount = 0;
+            var savedPeers = WifiPairingStore.GetPeers().Take(12).ToArray();
+            var pairedUdp = new Dictionary<string, WifiPeer>(StringComparer.Ordinal);
             var unpairedUdpCount = 0;
             var localUdpResponseCount = 0;
             foreach (var peer in found)
@@ -272,55 +278,94 @@ public sealed partial class MainWindow
                 if (secret is null)
                 {
                     unpairedUdpCount++;
-                    var suffix = peer.DeviceId.Length >= 6 ? peer.DeviceId[^6..] : "invalid";
-                    AppDiagnostics.Verbose(
-                        "Wi-Fi",
-                        "Ignored a UDP discovery response without a matching paired-device record. DeviceIdSuffix=" + suffix + ".");
                     continue;
                 }
 
-                WifiPairingStore.SavePeer(peer.DeviceId, peer.Name, peer.AddressText, secret);
-                var pairedPeer = peer with { PairingSecret = secret };
-                trusted.Add(pairedPeer);
-                RememberConfirmedWifiPeer(pairedPeer, secret, bindAddress);
-                pairedUdpCount++;
+                pairedUdp[peer.DeviceId] = peer with { PairingSecret = secret };
             }
 
-            var knownPeers = WifiPairingStore.GetPeers()
-                .Where(saved => trusted.All(peer => peer.DeviceId != saved.DeviceId))
-                .Take(12)
-                .ToArray();
-            var recoveredResults = await Task.WhenAll(knownPeers.Select(async saved =>
+            var finalPeers = new Dictionary<string, WifiPeer>(StringComparer.Ordinal);
+            var probeCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var saved in savedPeers)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var secret = WifiPairingStore.GetSecret(saved.DeviceId);
-                if (secret is null ||
-                    !WifiTransport.TryParseLastKnownIpv4Address(saved.Host, out var address) ||
-                    address is null)
-                    return null;
+                if (secret is null) continue;
 
-                var reachable = await WifiTransport.ProbePairedPeerAsync(
-                    bindAddress,
-                    saved.Host,
-                    _preferences.WifiDeviceId,
-                    Environment.MachineName,
-                    saved.DeviceId,
-                    cancellationToken);
-                return reachable
-                    ? new WifiPeer(saved.Name, address, WifiTransport.TcpPort, saved.DeviceId, secret)
-                    : null;
-            }));
-            var recoveredPeers = recoveredResults.OfType<WifiPeer>().ToArray();
-            trusted.AddRange(recoveredPeers);
-            foreach (var peer in recoveredPeers)
-            {
-                if (peer.PairingSecret is { } secret)
-                    RememberConfirmedWifiPeer(peer, secret, bindAddress);
+                pairedUdp.TryGetValue(saved.DeviceId, out var udpPeer);
+                var displayName = udpPeer?.Name ?? saved.Name;
+                var candidates = new List<(string Kind, IPAddress? Address)>
+                {
+                    ("gateway", route.Gateway)
+                };
+                candidates.Add((
+                    "saved",
+                    WifiTransport.TryParseLastKnownIpv4Address(saved.Host, out var savedAddress)
+                        ? savedAddress
+                        : null));
+                if (udpPeer is not null)
+                    candidates.Add(("udp", udpPeer.Address));
+
+                var triedAddresses = new HashSet<string>(StringComparer.Ordinal);
+                WifiPeerProbeResult lastResult = new(
+                    WifiPeerProbeStatus.InvalidAddress, "saved");
+                var matched = false;
+                foreach (var candidate in candidates)
+                {
+                    if (candidate.Address is not null &&
+                        !triedAddresses.Add(candidate.Address.ToString()))
+                        continue;
+
+                    var result = await WifiTransport.ProbePairedPeerAsync(
+                        bindAddress,
+                        candidate.Address,
+                        candidate.Kind,
+                        _preferences.WifiDeviceId,
+                        Environment.MachineName,
+                        saved.DeviceId,
+                        cancellationToken);
+                    lastResult = result;
+                    var probeResultKey = candidate.Kind + ":" + result.Status;
+                    probeCounts[probeResultKey] = probeCounts.GetValueOrDefault(probeResultKey) + 1;
+
+                    if (!result.IsReachable || result.Address is null)
+                        continue;
+
+                    WifiPairingStore.SavePeer(
+                        saved.DeviceId, displayName, result.Address.ToString(), secret);
+                    var reachablePeer = new WifiPeer(
+                        displayName,
+                        result.Address,
+                        WifiTransport.TcpPort,
+                        saved.DeviceId,
+                        secret,
+                        IsReachableForSending: true,
+                        ProbeStatus: WifiPeerProbeStatus.Reachable);
+                    finalPeers[saved.DeviceId] = reachablePeer;
+                    RememberConfirmedWifiPeer(reachablePeer, secret, bindAddress);
+                    matched = true;
+                    break;
+                }
+
+                if (matched) continue;
+
+                var fallbackAddress = udpPeer?.Address;
+                if (fallbackAddress is null &&
+                    WifiTransport.TryParseLastKnownIpv4Address(saved.Host, out var knownAddress))
+                    fallbackAddress = knownAddress;
+                if (fallbackAddress is not null)
+                {
+                    finalPeers[saved.DeviceId] = new WifiPeer(
+                        displayName,
+                        fallbackAddress,
+                        WifiTransport.TcpPort,
+                        saved.DeviceId,
+                        secret,
+                        IsReachableForSending: false,
+                        ProbeStatus: lastResult.Status);
+                }
             }
 
-            // A paired device that has just completed a valid inbound TCP request
-            // is positively known to be on this Wi-Fi subnet. Keep that verified
-            // address across short UDP/TCP discovery gaps instead of clearing the
-            // destination list immediately after one unsuccessful scan.
             var now = DateTime.UtcNow;
             var recentlyConfirmedCount = 0;
             foreach (var entry in _recentlyConfirmedWifiPeers.ToArray())
@@ -338,41 +383,112 @@ public sealed partial class MainWindow
                 }
 
                 var secret = WifiPairingStore.GetSecret(entry.Key);
-                if (secret is null)
+                if (secret is null ||
+                    finalPeers.TryGetValue(entry.Key, out var existing) &&
+                    existing.IsReachableForSending)
+                    continue;
+
+                finalPeers[entry.Key] = observation.Peer with
                 {
-                    _recentlyConfirmedWifiPeers.Remove(entry.Key);
-                    continue;
-                }
-
-                if (trusted.Any(peer => peer.DeviceId == entry.Key))
-                    continue;
-
-                trusted.Add(observation.Peer with { PairingSecret = secret });
+                    PairingSecret = secret,
+                    IsReachableForSending = false,
+                    ProbeStatus = finalPeers.TryGetValue(entry.Key, out var failedPeer)
+                        ? failedPeer.ProbeStatus
+                        : observation.Peer.ProbeStatus,
+                    LastInboundSeenUtc = observation.LastSeenUtc
+                };
                 recentlyConfirmedCount++;
             }
 
-            var selectedId = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId;
-            _wifiDevices.Clear();
-            foreach (var peer in trusted)
-                _wifiDevices.Add(peer);
+            var desired = finalPeers.Values
+                .OrderByDescending(peer => peer.IsReachableForSending)
+                .ThenBy(peer => peer.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ToArray();
+
+            var selectedPeerId = (GroupDevicesList.SelectedItem as WifiPeer)?.DeviceId;
+            var desiredIds = desired.Select(peer => peer.DeviceId).ToHashSet(StringComparer.Ordinal);
+            for (var index = _wifiDevices.Count - 1; index >= 0; index--)
+            {
+                if (!desiredIds.Contains(_wifiDevices[index].DeviceId))
+                    _wifiDevices.RemoveAt(index);
+            }
+
+            for (var index = 0; index < desired.Length; index++)
+            {
+                var peer = desired[index];
+                var currentIndex = -1;
+                for (var candidateIndex = 0; candidateIndex < _wifiDevices.Count; candidateIndex++)
+                {
+                    if (_wifiDevices[candidateIndex].DeviceId == peer.DeviceId)
+                    {
+                        currentIndex = candidateIndex;
+                        break;
+                    }
+                }
+
+                if (currentIndex < 0)
+                {
+                    _wifiDevices.Insert(index, peer);
+                    continue;
+                }
+
+                if (currentIndex != index)
+                    _wifiDevices.Move(currentIndex, index);
+
+                var current = _wifiDevices[index];
+                if (current.Name != peer.Name ||
+                    !current.Address.Equals(peer.Address) ||
+                    current.IsReachableForSending != peer.IsReachableForSending ||
+                    current.ProbeStatus != peer.ProbeStatus ||
+                    current.LastInboundSeenUtc != peer.LastInboundSeenUtc)
+                    _wifiDevices[index] = peer;
+            }
+
+            var selectedId = selectedPeerId;
+            var selected = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == selectedId)
+                ?? _wifiDevices.FirstOrDefault();
+            if (!ReferenceEquals(GroupDevicesList.SelectedItem, selected))
+                GroupDevicesList.SelectedItem = selected;
 
             GroupActionsPanel.Visibility = _wifiDevices.Count == 0 && !_showGroupInvitation
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-
-            var selected = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == selectedId)
-                ?? _wifiDevices.FirstOrDefault();
-            GroupDevicesList.SelectedItem = selected;
             UpdateDeviceUi();
             UpdateChatConnectionHeader();
 
-            if (trusted.Count > 0)
+            var reachableCount = desired.Count(peer => peer.IsReachableForSending);
+            var unconfirmedCount = desired.Length - reachableCount;
+            if (reachableCount > 0)
             {
-                GroupConnectionStatus.Text = trusted.Count + AppLocalization.T(
-                    " دستگاه جفت‌شده آماده انتقال است.",
-                    " paired device(s) ready for transfer.");
+                GroupConnectionStatus.Text = reachableCount + AppLocalization.T(
+                    " دستگاه برای ارسال تأیید شده است.",
+                    " device(s) confirmed for sending.") +
+                    (unconfirmedCount > 0
+                        ? " " + unconfirmedCount + AppLocalization.T(
+                            " دستگاه هنوز تأیید نشده است.",
+                            " device(s) are not yet confirmed.")
+                        : "");
                 if (_pendingWifiFiles.Length > 0 && _sendCancellation is null && !_sendQueuePausedByUser)
                     _ = SendWifiAsync(userInitiated: false);
+            }
+            else if (desired.Length > 0)
+            {
+                var mostRecent = desired
+                    .Where(peer => peer.LastInboundSeenUtc.HasValue)
+                    .OrderByDescending(peer => peer.LastInboundSeenUtc)
+                    .FirstOrDefault();
+                var ageText = mostRecent?.LastInboundSeenUtc is { } lastSeen
+                    ? AppLocalization.T(
+                        $"گوشی {Math.Max(0, (int)(now - lastSeen).TotalSeconds)} ثانیه پیش از سمت گوشی دیده شده است؛ ",
+                        $"Phone was last seen inbound {Math.Max(0, (int)(now - lastSeen).TotalSeconds)} seconds ago; ")
+                    : "";
+                var reasonPeer = desired.FirstOrDefault(peer => peer.ProbeStatus.HasValue);
+                GroupConnectionStatus.Text = ageText + AppLocalization.T(
+                    "اتصال خروجی برای ارسال هنوز تأیید نشده است.",
+                    "outbound connectivity for sending has not been confirmed.") +
+                    (reasonPeer?.ProbeStatus is { } status
+                        ? " " + GetProbeStatusMessage(status)
+                        : "");
             }
             else if (updateStatus)
             {
@@ -383,25 +499,63 @@ public sealed partial class MainWindow
 
             AppDiagnostics.Info(
                 "Wi-Fi",
-                $"Discovery completed. UDP visible={found.Count}; paired UDP={pairedUdpCount}; " +
-                $"unpaired UDP={unpairedUdpCount}; local UDP responses={localUdpResponseCount}; " +
-                $"TCP fallback={recoveredPeers.Length}; recently confirmed retained={recentlyConfirmedCount}; " +
-                $"total paired={trusted.Count}.");
+                $"Connectivity snapshot: gateway={(route.Gateway is null ? "absent" : "present")}; UDP visible={found.Count}; paired UDP={pairedUdp.Count}; " +
+                $"unpaired UDP={unpairedUdpCount}; local UDP={localUdpResponseCount}; " +
+                $"probe results {FormatProbeCounts(probeCounts, "gateway")}; " +
+                $"{FormatProbeCounts(probeCounts, "saved")}; {FormatProbeCounts(probeCounts, "udp")}; " +
+                $"inbound retained={recentlyConfirmedCount}; outbound ready={reachableCount}; " +
+                $"not confirmed={unconfirmedCount}.");
         }
         catch (OperationCanceledException) when (_wifiCancellation?.IsCancellationRequested == true)
         {
         }
         catch (Exception error)
         {
-            AppDiagnostics.Warning("Wi-Fi", "Paired-device discovery failed: " + error.Message);
+            AppDiagnostics.Warning("Wi-Fi", "Paired-device discovery failed: " + error.GetType().Name + ": " + error.Message);
             if (updateStatus)
-                WifiStatusText.Text = AppLocalization.T("جست‌وجوی دستگاه ناموفق بود: ", "Device discovery failed: ") + error.Message;
+                WifiStatusText.Text = AppLocalization.T(
+                    "جست‌وجوی دستگاه ناموفق بود: ",
+                    "Device discovery failed: ") + error.Message;
         }
         finally
         {
             _isDiscovering = false;
         }
     }
+
+    private static string FormatProbeCounts(
+        IReadOnlyDictionary<string, int> counts,
+        string addressKind)
+    {
+        var statuses = Enum.GetValues<WifiPeerProbeStatus>();
+        return addressKind + "[" + string.Join(
+            ",",
+            statuses.Select(status =>
+                status + "=" + counts.GetValueOrDefault(addressKind + ":" + status))) + "]";
+    }
+
+    private static string GetProbeStatusMessage(WifiPeerProbeStatus status) => status switch
+    {
+        WifiPeerProbeStatus.ConnectionRefused => AppLocalization.T(
+            "گوشی در دسترس است، اما گیرندهٔ Swift Share روی آن گوش نمی‌دهد.",
+            "Phone is reachable, but the Swift Share receiver is not listening."),
+        WifiPeerProbeStatus.ConnectTimeout => AppLocalization.T(
+            "گوشی پاسخ نداد؛ ممکن است هات‌اسپات اتصال ورودی را مسدود کرده باشد.",
+            "Phone did not answer; the hotspot may block inbound connections."),
+        WifiPeerProbeStatus.WrongIdentity => AppLocalization.T(
+            "پاسخ مربوط به دستگاه جفت‌شده نیست؛ جفت‌سازی را بررسی کن.",
+            "The responding device identity does not match the paired phone."),
+        WifiPeerProbeStatus.NoPong => AppLocalization.T(
+            "اتصال برقرار شد، اما پاسخ تأیید گوشی دریافت نشد.",
+            "The connection opened, but the phone did not return a valid Pong."),
+        WifiPeerProbeStatus.NotOnSubnet => AppLocalization.T(
+            "نشانی دستگاه در شبکهٔ Wi-Fi فعلی نیست.",
+            "The peer address is not on the active Wi-Fi subnet."),
+        WifiPeerProbeStatus.InvalidAddress => AppLocalization.T(
+            "نشانی معتبر برای دستگاه جفت‌شده در دسترس نیست.",
+            "No valid address is available for the paired device."),
+        _ => AppLocalization.T("اتصال خروجی تأیید شد.", "Outbound connection confirmed.")
+    };
 
     private async Task<bool> EnsureWifiServicesStartedAsync()
     {
@@ -506,9 +660,10 @@ public sealed partial class MainWindow
             : Visibility.Collapsed;
     }
 
-    private static (IPAddress Address, string InterfaceId) GetPreferredWifiRoute()
+    private static (IPAddress Address, string InterfaceId, IPAddress? Gateway) GetPreferredWifiRoute()
     {
-        var candidates = new List<WifiNetworkAddressCandidate>();
+        var addressCandidates = new List<WifiNetworkAddressCandidate>();
+        var routeCandidates = new List<(IPAddress Address, string InterfaceId, IPAddress Gateway, IPAddress Mask)>();
         foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (network.OperationalStatus != OperationalStatus.Up ||
@@ -520,40 +675,59 @@ public sealed partial class MainWindow
                 var properties = network.GetIPProperties();
                 var gateways = properties.GatewayAddresses
                     .Select(gateway => gateway.Address)
-                    .Where(address => address.AddressFamily == AddressFamily.InterNetwork &&
-                        !IPAddress.Any.Equals(address) && !IPAddress.IsLoopback(address))
+                    .Where(WifiTransport.IsUsableIpv4Address)
+                    .Distinct()
                     .ToArray();
 
                 foreach (var entry in properties.UnicastAddresses)
                 {
                     var candidate = entry.Address;
-                    if (candidate.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(candidate))
+                    if (!WifiTransport.IsUsableIpv4Address(candidate) ||
+                        entry.IPv4Mask is not { AddressFamily: AddressFamily.InterNetwork } mask)
                         continue;
 
-                    var octets = candidate.GetAddressBytes();
-                    if (octets[0] == 0 || octets[0] == 127 || octets[0] >= 224 ||
-                        (octets[0] == 169 && octets[1] == 254))
-                        continue;
-
-                    var hasGatewayOnSubnet = gateways.Any(gateway =>
-                        WifiNetworkAddressSelector.IsInSameSubnet(candidate, entry.IPv4Mask, gateway));
-
-                    candidates.Add(new WifiNetworkAddressCandidate(
-                        candidate, hasGatewayOnSubnet,
+                    var matchingGateways = gateways.Where(gateway =>
+                        WifiNetworkAddressSelector.IsInSameSubnet(candidate, mask, gateway)).ToArray();
+                    addressCandidates.Add(new WifiNetworkAddressCandidate(
+                        candidate,
+                        matchingGateways.Length > 0,
                         network.NetworkInterfaceType == NetworkInterfaceType.Wireless80211,
                         network.Id));
+
+                    foreach (var gatewayAddress in matchingGateways)
+                        routeCandidates.Add((candidate, network.Id, gatewayAddress, mask));
                 }
             }
             catch (NetworkInformationException)
             {
-                // Ignore network interfaces that disappear during enumeration.
+                // Ignore interfaces that disappear during enumeration.
             }
         }
 
-        var selectedAddress = WifiNetworkAddressSelector.SelectPreferredAddress(candidates);
-        var selectedRoute = candidates.First(candidate =>
-            candidate.Address.Equals(selectedAddress) && candidate.IsWireless && candidate.HasGateway);
-        return (selectedAddress, selectedRoute.InterfaceId);
+        var selectedAddress = WifiNetworkAddressSelector.SelectPreferredAddress(addressCandidates);
+        var selectedRoute = routeCandidates.FirstOrDefault(candidate =>
+            candidate.Address.Equals(selectedAddress) &&
+            addressCandidates.Any(item =>
+                item.Address.Equals(selectedAddress) &&
+                item.InterfaceId == candidate.InterfaceId &&
+                item.IsWireless &&
+                item.HasGateway));
+        if (string.IsNullOrWhiteSpace(selectedRoute.InterfaceId))
+            throw new InvalidOperationException("The selected Wi-Fi interface disappeared while reading its route.");
+
+        var gateway = WifiPeerProbePolicy.SelectGatewayCandidate(
+            selectedAddress,
+            selectedRoute.Mask,
+            routeCandidates
+                .Where(candidate => candidate.Address.Equals(selectedAddress) &&
+                    candidate.InterfaceId == selectedRoute.InterfaceId)
+                .Select(candidate => candidate.Gateway));
+        if (gateway is null)
+            AppDiagnostics.Warning(
+                "Wi-Fi",
+                "The selected Wi-Fi interface has no unique gateway candidate; saved and UDP peer addresses will still be probed.");
+
+        return (selectedAddress, selectedRoute.InterfaceId, gateway);
     }
 
     private static IPAddress GetPreferredLocalIpv4Address() => GetPreferredWifiRoute().Address;

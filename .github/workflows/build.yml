@@ -776,8 +776,8 @@ jobs:
               echo "Keeping $branch: its tip changed after the audit."
               continue
             fi
-            if jq -e --arg name "$branch" --arg repo "$repository" \\
-              'any(.[]; .head.ref == $name and .head.repo.full_name == $repo)' \\
+            if jq -e --arg name "$branch" --arg repo "$repository" \
+              'any(.[]; .head.ref == $name and .head.repo.full_name == $repo)' \
               <<< "$open_prs" >/dev/null; then
               echo "Keeping $branch: an open pull request still uses it."
               continue

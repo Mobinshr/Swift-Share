@@ -62,7 +62,10 @@ public sealed partial class MainWindow
         var target = GetChatTarget();
         ChatPageStatus.Text = target is null
             ? AppLocalization.T("ابتدا گوشی را جفت کن.", "Pair a phone to start chatting.")
-            : AppLocalization.T("متصل با ", "Connected to ") + target.Name;
+            : target.IsReachableForSending
+                ? AppLocalization.T("متصل با ", "Connected to ") + target.Name
+                : AppLocalization.T("گوشی دیده شده؛ اتصال خروجی تأیید نشده است: ", "Phone seen; outbound connection not confirmed: ") +
+                    target.Name;
         ChatSendButton.IsEnabled = target is not null && !_chatSending;
         ChatAttachButton.IsEnabled = target is not null && _sendCancellation is null;
     }
@@ -80,6 +83,9 @@ public sealed partial class MainWindow
                 "Searching for the paired phone…");
             var ready = await EnsureWifiConnectionForUserActionAsync();
             target = GetChatTarget();
+            if (target?.IsReachableForSending != true &&
+                _wifiDevices.Any(peer => peer.IsReachableForSending))
+                target = _wifiDevices.First(peer => peer.IsReachableForSending);
             if (!ready || target is null)
             {
                 ChatStatusText.Text = AppLocalization.T(
@@ -97,6 +103,27 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (!target.IsReachableForSending)
+        {
+            ChatStatusText.Text = target.ProbeStatus is { } currentReason
+                ? GetProbeStatusMessage(currentReason)
+                : AppLocalization.T(
+                    "گوشی دیده شده، اما اتصال خروجی برای گفت‌وگو تأیید نشده است.",
+                    "The phone was seen, but outbound connectivity for chat is not confirmed.");
+            var ready = await EnsureWifiConnectionForUserActionAsync();
+            target = GetChatTarget();
+            if (target?.IsReachableForSending != true &&
+                _wifiDevices.Any(peer => peer.IsReachableForSending))
+                target = _wifiDevices.First(peer => peer.IsReachableForSending);
+            if (!ready || target?.IsReachableForSending != true)
+            {
+                if (target?.ProbeStatus is { } probeStatus)
+                    ChatStatusText.Text = GetProbeStatusMessage(probeStatus);
+                UpdateChatConnectionHeader();
+                return;
+            }
+        }
+
         _chatSending = true;
         ChatSendButton.IsEnabled = false;
         ChatStatusText.Text = AppLocalization.T("در حال ارسال پیام…", "Sending message…");
@@ -106,7 +133,22 @@ public sealed partial class MainWindow
             client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
             client.Client.Bind(new IPEndPoint(GetPreferredLocalIpv4Address(), 0));
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-            await client.ConnectAsync(target.Address, target.Port, timeout.Token);
+            try
+            {
+                await client.ConnectAsync(target.Address, target.Port, timeout.Token);
+            }
+            catch (SocketException error) when (!timeout.IsCancellationRequested)
+            {
+                var probeStatus = WifiPeerProbePolicy.ClassifyConnectionFailure(error.SocketErrorCode);
+                MarkWifiPeerUnreachable(target, probeStatus);
+                throw new InvalidOperationException(GetProbeStatusMessage(probeStatus), error);
+            }
+            catch (OperationCanceledException error) when (!timeout.IsCancellationRequested)
+            {
+                MarkWifiPeerUnreachable(target, WifiPeerProbeStatus.ConnectTimeout);
+                throw new InvalidOperationException(
+                    GetProbeStatusMessage(WifiPeerProbeStatus.ConnectTimeout), error);
+            }
             client.ReceiveTimeout = 120_000;
             client.SendTimeout = 120_000;
             using var networkStream = client.GetStream();

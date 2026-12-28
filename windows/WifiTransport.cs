@@ -8,9 +8,18 @@ using System.Text;
 
 namespace SwiftShare;
 
-internal sealed record WifiPeer(string Name, IPAddress Address, int Port, string DeviceId, byte[]? PairingSecret = null)
+internal sealed record WifiPeer(
+    string Name,
+    IPAddress Address,
+    int Port,
+    string DeviceId,
+    byte[]? PairingSecret = null,
+    bool IsReachableForSending = false,
+    WifiPeerProbeStatus? ProbeStatus = null,
+    DateTime? LastInboundSeenUtc = null)
 {
     internal string AddressText => Address.ToString();
+    internal string DisplayName => Name + (IsReachableForSending ? " · ✓" : " · …");
 }
 
 internal sealed record WifiPeerIdentity(string DeviceId, string Name, bool PairingRequest = false);
@@ -363,84 +372,119 @@ internal static class WifiTransport
             StringComparison.Ordinal);
     }
 
-    internal static async Task<bool> ProbePairedPeerAsync(
+    internal static async Task<WifiPeerProbeResult> ProbePairedPeerAsync(
         IPAddress localAddress,
-        string lastKnownAddress,
+        IPAddress? candidateAddress,
+        string addressKind,
         string localDeviceId,
         string localDeviceName,
         string expectedPeerDeviceId,
         CancellationToken cancellationToken,
         TimeSpan? timeout = null)
     {
+        ArgumentNullException.ThrowIfNull(localAddress);
+        ValidateDeviceId(localDeviceId);
+        ValidateDeviceId(expectedPeerDeviceId);
         var peerSuffix = expectedPeerDeviceId.Length >= 6
             ? expectedPeerDeviceId[^6..]
             : "invalid";
+        var candidateStatus = WifiPeerProbePolicy.ClassifyCandidateAddress(
+            localAddress,
+            candidateAddress,
+            candidateAddress is not null &&
+                IsUsableIpv4Address(localAddress) &&
+                IsOnSameLocalWifiSubnet(localAddress, candidateAddress));
+        if (candidateStatus is { } invalidStatus)
+        {
+            AppDiagnostics.Verbose(
+                "Wi-Fi",
+                $"Outbound paired-peer probe: candidate={addressKind}; result={invalidStatus}; DeviceIdSuffix={peerSuffix}.");
+            return new WifiPeerProbeResult(invalidStatus, addressKind, candidateAddress);
+        }
+
+        var peerAddress = candidateAddress!;
+
+        var probeTimeout = timeout ?? TimeSpan.FromMilliseconds(1800);
+        using var client = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+        client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        client.Client.Bind(new IPEndPoint(localAddress, 0));
+
+        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        connectCts.CancelAfter(probeTimeout);
         try
         {
-            ArgumentNullException.ThrowIfNull(localAddress);
-            if (localAddress.AddressFamily != AddressFamily.InterNetwork ||
-                !TryParseLastKnownIpv4Address(lastKnownAddress, out var peerAddress) ||
-                peerAddress is null)
-            {
-                AppDiagnostics.Verbose(
-                    "Wi-Fi",
-                    "TCP paired-peer probe skipped because the saved address is not a usable IPv4 address. DeviceIdSuffix=" +
-                    peerSuffix + ".");
-                return false;
-            }
-
-            if (!IsOnSameLocalWifiSubnet(localAddress, peerAddress))
-            {
-                AppDiagnostics.Verbose(
-                    "Wi-Fi",
-                    "TCP paired-peer probe skipped because the saved address is not on the active Wi-Fi subnet. DeviceIdSuffix=" +
-                    peerSuffix + ".");
-                return false;
-            }
-
-            ValidateDeviceId(localDeviceId);
-            ValidateDeviceId(expectedPeerDeviceId);
-
-            using var client = new TcpClient(AddressFamily.InterNetwork)
-            {
-                NoDelay = true
-            };
-            client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
-            client.Client.Bind(new IPEndPoint(localAddress, 0));
-
-            using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            probeTimeout.CancelAfter(timeout ?? TimeSpan.FromMilliseconds(1500));
-
-            await client.ConnectAsync(peerAddress, TcpPort, probeTimeout.Token);
-            using var stream = client.GetStream();
-            WritePeerIdentity(stream, localDeviceId, localDeviceName);
-            stream.WriteByte(PingCommand);
-            stream.Flush();
-            var matched = await ReadPingResponseAsync(stream, expectedPeerDeviceId, probeTimeout.Token);
-            if (!matched)
-            {
-                AppDiagnostics.Verbose(
-                    "Wi-Fi",
-                    "TCP paired-peer probe connected but received no matching PONG identity. DeviceIdSuffix=" +
-                    peerSuffix + ".");
-            }
-            return matched;
+            await client.ConnectAsync(peerAddress, TcpPort, connectCts.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             AppDiagnostics.Verbose(
                 "Wi-Fi",
-                "TCP paired-peer probe timed out before the phone confirmed its identity. DeviceIdSuffix=" +
-                peerSuffix + ".");
-            return false;
+                $"Outbound paired-peer probe: candidate={addressKind}; result=ConnectTimeout; DeviceIdSuffix={peerSuffix}.");
+            return new WifiPeerProbeResult(
+                WifiPeerProbeStatus.ConnectTimeout, addressKind, candidateAddress);
+        }
+        catch (SocketException error) when (error.SocketErrorCode == SocketError.ConnectionRefused)
+        {
+            AppDiagnostics.Verbose(
+                "Wi-Fi",
+                $"Outbound paired-peer probe: candidate={addressKind}; result=ConnectionRefused; DeviceIdSuffix={peerSuffix}.");
+            var status = WifiPeerProbePolicy.ClassifyConnectionFailure(error.SocketErrorCode);
+            return new WifiPeerProbeResult(status, addressKind, candidateAddress);
+        }
+        catch (SocketException error) when (!cancellationToken.IsCancellationRequested)
+        {
+            AppDiagnostics.Verbose(
+                "Wi-Fi",
+                $"Outbound paired-peer probe: candidate={addressKind}; result=ConnectTimeout; socket={error.SocketErrorCode}; DeviceIdSuffix={peerSuffix}.");
+            var status = WifiPeerProbePolicy.ClassifyConnectionFailure(error.SocketErrorCode);
+            return new WifiPeerProbeResult(status, addressKind, candidateAddress);
+        }
+
+        using var stream = client.GetStream();
+        try
+        {
+            WritePeerIdentity(stream, localDeviceId, localDeviceName);
+            stream.WriteByte(PingCommand);
+            stream.Flush();
+
+            using var pongCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            pongCts.CancelAfter(probeTimeout);
+            var command = new byte[1];
+            if (await stream.ReadAsync(command.AsMemory(), pongCts.Token) != 1 ||
+                command[0] != PongCommand)
+            {
+                AppDiagnostics.Verbose(
+                    "Wi-Fi",
+                    $"Outbound paired-peer probe: candidate={addressKind}; result=NoPong; DeviceIdSuffix={peerSuffix}.");
+                return new WifiPeerProbeResult(
+                    WifiPeerProbeStatus.NoPong, addressKind, peerAddress);
+            }
+
+            var identity = new byte[32];
+            await stream.ReadExactlyAsync(identity.AsMemory(), pongCts.Token);
+            var responseId = Encoding.ASCII.GetString(identity);
+            var status = WifiPeerProbePolicy.ClassifyPongResponse(
+                command[0], responseId, expectedPeerDeviceId);
+            AppDiagnostics.Verbose(
+                "Wi-Fi",
+                $"Outbound paired-peer probe: candidate={addressKind}; result={status}; DeviceIdSuffix={peerSuffix}.");
+            return new WifiPeerProbeResult(status, addressKind, candidateAddress);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            AppDiagnostics.Verbose(
+                "Wi-Fi",
+                $"Outbound paired-peer probe: candidate={addressKind}; result=NoPong; DeviceIdSuffix={peerSuffix}.");
+            return new WifiPeerProbeResult(
+                WifiPeerProbeStatus.NoPong, addressKind, candidateAddress);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested)
         {
             AppDiagnostics.Verbose(
                 "Wi-Fi",
-                "TCP paired-peer probe failed. DeviceIdSuffix=" + peerSuffix + "; " +
-                error.GetType().Name + ": " + error.Message);
-            return false;
+                $"Outbound paired-peer probe: candidate={addressKind}; result=NoPong; error={error.GetType().Name}; DeviceIdSuffix={peerSuffix}.");
+            return new WifiPeerProbeResult(
+                WifiPeerProbeStatus.NoPong, addressKind, candidateAddress);
         }
     }
 

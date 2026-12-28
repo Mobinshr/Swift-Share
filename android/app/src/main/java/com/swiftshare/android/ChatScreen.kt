@@ -58,6 +58,7 @@ internal data class ChatMessage(
     val text: String? = null,
     val fileName: String? = null,
     val fileKind: String? = null,
+    val mimeType: String? = null,
     val fileSizeBytes: Long? = null,
     val senderName: String,
     val timestamp: String,
@@ -68,16 +69,8 @@ internal data class ChatMessage(
 internal fun chatTimestamp(): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
 
-internal fun chatFileKind(fileName: String): String = when (
-    fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-) {
-    "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic" -> "عکس"
-    "mp4", "mkv", "mov", "avi", "webm", "3gp", "m4v" -> "ویدیو"
-    "mp3", "wav", "aac", "flac", "ogg", "m4a" -> "صوت"
-    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "rtf" -> "سند"
-    "zip", "rar", "7z", "tar", "gz" -> "فایل فشرده"
-    else -> "فایل"
-}
+internal fun chatFileKind(fileName: String, mimeType: String? = null): String =
+    classifyChatFile(fileName, mimeType).persianLabel
 
 private fun formatChatFileSize(size: Long): String {
     if (size < 1024) return "$size B"
@@ -240,11 +233,26 @@ internal fun ChatScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    val fileType = classifyChatFile(message.fileName, message.mimeType)
                                     Icon(
-                                        Icons.Rounded.InsertDriveFile,
-                                        contentDescription = null,
-                                        tint = if (message.outgoing) SharePalette.Mint else SharePalette.Primary,
-                                        modifier = Modifier.size(21.dp)
+                                        imageVector = when (fileType) {
+                                            ChatFileType.IMAGE -> Icons.Rounded.Image
+                                            ChatFileType.VIDEO -> Icons.Rounded.Movie
+                                            ChatFileType.AUDIO -> Icons.Rounded.MusicNote
+                                            ChatFileType.DOCUMENT -> Icons.Rounded.Description
+                                            ChatFileType.ARCHIVE -> Icons.Rounded.Archive
+                                            ChatFileType.OTHER -> Icons.Rounded.InsertDriveFile
+                                        },
+                                        contentDescription = if (english) fileType.englishLabel else fileType.persianLabel,
+                                        tint = when (fileType) {
+                                            ChatFileType.IMAGE -> SharePalette.Primary
+                                            ChatFileType.VIDEO -> Color(0xFFB7A1FF)
+                                            ChatFileType.AUDIO -> SharePalette.Mint
+                                            ChatFileType.DOCUMENT -> Color(0xFF88D8FF)
+                                            ChatFileType.ARCHIVE -> SharePalette.Muted
+                                            ChatFileType.OTHER -> SharePalette.Primary
+                                        },
+                                        modifier = Modifier.size(22.dp)
                                     )
                                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                         Text(
@@ -257,7 +265,7 @@ internal fun ChatScreen(
                                         )
                                         Text(
                                             listOfNotNull(
-                                                message.fileKind,
+                                                if (english) fileType.englishLabel else fileType.persianLabel,
                                                 message.fileSizeBytes?.let(::formatChatFileSize)
                                             ).joinToString(" • "),
                                             color = SharePalette.Muted,

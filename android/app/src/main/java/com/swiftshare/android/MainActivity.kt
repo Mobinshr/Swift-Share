@@ -13,6 +13,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,6 +69,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
+import android.view.WindowManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -230,6 +232,9 @@ class MainActivity : ComponentActivity() {
         WifiFileTransferEngine(applicationContext) { value -> progress = value }
     }
     private var language by mutableStateOf("fa")
+    private var uiAnimationsEnabled by mutableStateOf(true)
+    private var hapticFeedbackEnabled by mutableStateOf(false)
+    private var keepScreenOnDuringTransfer by mutableStateOf(false)
     private var showPermissionsIntro by mutableStateOf(false)
     private var dontShowPermissionsIntro by mutableStateOf(false)
     private var appServicesStarted = false
@@ -311,6 +316,9 @@ class MainActivity : ComponentActivity() {
         downloadedApk = restorePendingUpdate(this)
         val appPreferences = getSharedPreferences("swift_share_settings", MODE_PRIVATE)
         language = appPreferences.getString("language", "fa") ?: "fa"
+        uiAnimationsEnabled = appPreferences.getBoolean(PREF_UI_ANIMATIONS, true)
+        hapticFeedbackEnabled = appPreferences.getBoolean(PREF_UI_HAPTICS, false)
+        keepScreenOnDuringTransfer = appPreferences.getBoolean(PREF_KEEP_SCREEN_ON, false)
         AppLanguage.currentLanguage = language
         dontShowPermissionsIntro = appPreferences.getBoolean(PERMISSIONS_INTRO_SEEN, false)
         showPermissionsIntro = !dontShowPermissionsIntro
@@ -329,6 +337,17 @@ class MainActivity : ComponentActivity() {
                 surfaceVariant = SharePalette.SurfaceRaised,
                 onSurfaceVariant = SharePalette.Muted
             )) {
+                SideEffect {
+                    if (keepScreenOnDuringTransfer && (sendInProgress || wifiReceiving)) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalUiAnimationsEnabled provides uiAnimationsEnabled,
+                    LocalUiHapticFeedbackEnabled provides hapticFeedbackEnabled
+                ) {
                 Surface(Modifier.fillMaxSize(), color = SharePalette.Background) {
                     if (showSettings) {
                         SettingsScreen(
@@ -337,10 +356,16 @@ class MainActivity : ComponentActivity() {
                             retryAvailable = updateRetryAvailable,
                             updateProgress = updateProgress,
                             hasDownloadedUpdate = downloadedApk?.exists() == true,
+                            uiAnimationsEnabled = uiAnimationsEnabled,
+                            hapticFeedbackEnabled = hapticFeedbackEnabled,
+                            keepScreenOnDuringTransfer = keepScreenOnDuringTransfer,
                             onLanguageChange = { saveLanguage(it) },
                             onBack = { showSettings = false },
                             onCheckUpdates = { checkForUpdates(showFeedback = true) },
-                            onInstallUpdate = { installDownloadedUpdate() }
+                            onInstallUpdate = { installDownloadedUpdate() },
+                            onUiAnimationsChange = { saveUiBooleanPreference(PREF_UI_ANIMATIONS, it); uiAnimationsEnabled = it },
+                            onHapticFeedbackChange = { saveUiBooleanPreference(PREF_UI_HAPTICS, it); hapticFeedbackEnabled = it },
+                            onKeepScreenOnChange = { saveUiBooleanPreference(PREF_KEEP_SCREEN_ON, it); keepScreenOnDuringTransfer = it }
                         )
                     } else if (showChat) {
                         ChatScreen(
@@ -426,7 +451,7 @@ class MainActivity : ComponentActivity() {
                             title = { Text("Swift Share") },
                             text = { Text(message) },
                             confirmButton = {
-                                TextButton(onClick = { updateFeedback = null }) { Text("باشه") }
+                                SoftTextButton(onClick = { updateFeedback = null }) { Text("باشه") }
                             }
                         )
                     }
@@ -438,6 +463,7 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { completePermissionsIntro() }
                         )
                     }
+                }
                 }
             }
             }
@@ -1069,6 +1095,11 @@ class MainActivity : ComponentActivity() {
         AppLanguage.currentLanguage = language
         getSharedPreferences("swift_share_settings", MODE_PRIVATE)
             .edit().putString("language", language).apply()
+    }
+
+    private fun saveUiBooleanPreference(key: String, value: Boolean) {
+        getSharedPreferences("swift_share_settings", MODE_PRIVATE)
+            .edit().putBoolean(key, value).apply()
     }
 
     private fun discoverWifiPeers(silent: Boolean = false) {
@@ -1983,6 +2014,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         sendJob?.cancel()
         try { activeWifiSocket?.close() } catch (_: Exception) { }
         try { activeWifiSendSocket?.close() } catch (_: Exception) { }

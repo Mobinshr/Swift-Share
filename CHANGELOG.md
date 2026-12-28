@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+- Refine Android button and touch interactions with soft press-scale animations and an optional haptic-feedback preference.
+- Add Android settings for motion, haptics, and keeping the display awake only while a file transfer is active.
+- Move Android diagnostics to the bottom of Settings and make the section collapsed by default with an animated expand/collapse transition.
+- Rename the diagnostic log removal action to «حذف».
+- Keep Windows client sources and Wi-Fi connection and transfer behavior unchanged.
+
 ## [4.3.3]
 
 - Simplify the Android home screen by removing redundant brand, hotspot-information, security-warning, and recent-activity sections; keep the Settings, Updates, and Conversation shortcuts free of button containers.

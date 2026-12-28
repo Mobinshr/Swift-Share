@@ -43,7 +43,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.softClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -178,8 +178,8 @@ internal fun PermissionsIntroDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onContinue) { Text("تأیید و ادامه") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("فعلاً نه") } },
+        confirmButton = { SoftTextButton(onClick = onContinue) { Text("تأیید و ادامه") } },
+        dismissButton = { SoftTextButton(onClick = onDismiss) { Text("فعلاً نه") } },
         containerColor = SharePalette.Surface,
         titleContentColor = SharePalette.Text,
         textContentColor = SharePalette.Muted
@@ -301,16 +301,16 @@ internal fun MainScreen(
             },
             confirmButton = {
                 if (groupInvitation.isBlank()) {
-                    TextButton(onClick = onManualHotspotSetup) {
+                    SoftTextButton(onClick = onManualHotspotSetup) {
                         Text("راه‌اندازی دستی هات‌اسپات")
                     }
                 } else {
-                    TextButton(onClick = onCopyGroupInvitation) {
+                    SoftTextButton(onClick = onCopyGroupInvitation) {
                         Text("کپی کد دعوت")
                     }
                 }
             },
-            dismissButton = { TextButton(onClick = onDismissGroupInvitation) { Text("بستن") } },
+            dismissButton = { SoftTextButton(onClick = onDismissGroupInvitation) { Text("بستن") } },
             containerColor = SharePalette.Surface,
             titleContentColor = SharePalette.Text,
             textContentColor = SharePalette.Muted
@@ -336,7 +336,7 @@ internal fun IncomingTransferDialog(
             }
         },
         confirmButton = {
-            Button(
+            SoftButton(
                 onClick = onAccept,
                 modifier = Modifier.height(48.dp),
                 shape = RoundedCornerShape(14.dp),
@@ -346,7 +346,7 @@ internal fun IncomingTransferDialog(
                 )
             ) { Text("تأیید") }
         },
-        dismissButton = { TextButton(onClick = onReject) { Text("رد") } }
+        dismissButton = { SoftTextButton(onClick = onReject) { Text("رد") } }
     )
 }
 
@@ -368,7 +368,7 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(17.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenChat),
+                modifier = Modifier.size(42.dp).clip(CircleShape).softClickable(onClick = onOpenChat),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -379,7 +379,7 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
                 )
             }
             Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenUpdates),
+                modifier = Modifier.size(42.dp).clip(CircleShape).softClickable(onClick = onOpenUpdates),
                 contentAlignment = Alignment.Center
             ) {
                 if (updateAvailable) {
@@ -396,7 +396,7 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
                 )
             }
             Box(
-                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
+                modifier = Modifier.size(42.dp).clip(CircleShape).softClickable(onClick = onOpenSettings),
                 contentAlignment = Alignment.Center
             ) {
                 FourSquareMenuGlyph()
@@ -483,7 +483,7 @@ private fun ShareConversationSection(
             items.take(40).forEach { item ->
                 val (kind, glyph) = receivedFileKind(item)
                 Card(
-                    modifier = Modifier.fillMaxWidth().clickable { onOpen(item) },
+                    modifier = Modifier.fillMaxWidth().softClickable { onOpen(item) },
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = SharePalette.SurfaceRaised)
                 ) {
@@ -511,7 +511,7 @@ private fun ShareConversationSection(
                                 color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        TextButton(onClick = { onOpen(item) }) { Text("باز کردن") }
+                        SoftTextButton(onClick = { onOpen(item) }) { Text("باز کردن") }
                     }
                 }
             }
@@ -664,7 +664,7 @@ internal fun ActionButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    Button(
+    SoftButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(50.dp).animateContentSize(animationSpec = tween(170)),
@@ -751,7 +751,7 @@ private fun DeviceItem(
         modifier = Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) SharePalette.PrimaryDeep.copy(alpha = 0.38f) else Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick)
+            .softClickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -858,7 +858,7 @@ internal fun UpdatePromptDialog(
             }
         },
         confirmButton = {
-            Button(
+            SoftButton(
                 onClick = onDownload,
                 enabled = !busy,
                 modifier = Modifier.height(48.dp),
@@ -870,7 +870,7 @@ internal fun UpdatePromptDialog(
             ) { Text(if (busy) "دریافت…" else "دریافت", maxLines = 1) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) { Text("بعداً") }
+            SoftTextButton(onClick = onDismiss, enabled = !busy) { Text("بعداً") }
         },
         containerColor = SharePalette.Surface,
         titleContentColor = SharePalette.Text,

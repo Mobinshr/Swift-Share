@@ -17,6 +17,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -42,9 +47,12 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.softClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -112,6 +120,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -160,10 +170,16 @@ internal fun SettingsScreen(
     retryAvailable: Boolean,
     updateProgress: Float,
     hasDownloadedUpdate: Boolean,
+    uiAnimationsEnabled: Boolean,
+    hapticFeedbackEnabled: Boolean,
+    keepScreenOnDuringTransfer: Boolean,
     onLanguageChange: (String) -> Unit,
     onBack: () -> Unit,
     onCheckUpdates: () -> Unit,
-    onInstallUpdate: () -> Unit
+    onInstallUpdate: () -> Unit,
+    onUiAnimationsChange: (Boolean) -> Unit,
+    onHapticFeedbackChange: (Boolean) -> Unit,
+    onKeepScreenOnChange: (Boolean) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -173,7 +189,7 @@ internal fun SettingsScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onBack),
+                    modifier = Modifier.size(42.dp).clip(CircleShape).softClickable(onClick = onBack),
                     shape = CircleShape,
                     color = SharePalette.SurfaceRaised
                 ) {
@@ -201,7 +217,7 @@ internal fun SettingsScreen(
                     listOf("fa" to "فارسی", "en" to "English").forEach { (code, label) ->
                         Surface(
                             modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
-                                .clickable { onLanguageChange(code) },
+                                .softClickable(onClick = { onLanguageChange(code) }),
                             color = if (language == code) SharePalette.PrimaryDeep else Color.Transparent,
                             shape = RoundedCornerShape(11.dp)
                         ) {
@@ -230,13 +246,112 @@ internal fun SettingsScreen(
                 onInstall = onInstallUpdate
             )
         }
+        item {
+            SettingsInfoPanel("تجربهٔ کاربری و نمایش", Icons.Rounded.Tune) {
+                PreferenceSwitchRow(
+                    title = "انیمیشن نرم دکمه‌ها",
+                    description = "واکنش نرم هنگام لمس دکمه‌ها",
+                    checked = uiAnimationsEnabled,
+                    onCheckedChange = onUiAnimationsChange
+                )
+                PreferenceSwitchRow(
+                    title = "بازخورد لمسی",
+                    description = "لرزش کوتاه هنگام لمس گزینه‌ها",
+                    checked = hapticFeedbackEnabled,
+                    onCheckedChange = onHapticFeedbackChange
+                )
+                PreferenceSwitchRow(
+                    title = "روشن ماندن صفحه هنگام انتقال",
+                    description = "جلوگیری از خاموش شدن نمایشگر حین ارسال یا دریافت",
+                    checked = keepScreenOnDuringTransfer,
+                    onCheckedChange = onKeepScreenOnChange
+                )
+            }
+        }
         item { DiagnosticsPanel() }
     }
 }
 
+@androidx.compose.runtime.Composable
+private fun PreferenceSwitchRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val view = LocalView.current
+    val hapticsEnabled = LocalAppHapticFeedbackEnabled.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = SharePalette.Text, fontWeight = FontWeight.SemiBold)
+            Text(description, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = {
+                performUiHapticFeedback(view, hapticsEnabled)
+                onCheckedChange(it)
+            }
+        )
+    }
+}
 
 @androidx.compose.runtime.Composable
 private fun DiagnosticsPanel() {
+    var expanded by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .padding(vertical = 11.dp)
+            .animateContentSize(animationSpec = tween(230, easing = FastOutSlowInEasing)),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(SharePalette.SurfaceRaised.copy(alpha = 0.55f))
+                .softClickable(onClick = { expanded = !expanded })
+                .padding(horizontal = 13.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Rounded.Info, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(21.dp))
+            Spacer(Modifier.size(10.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "گزارش‌گیری و عیب‌یابی",
+                    color = SharePalette.Text,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "برای مشاهدهٔ گزارش‌های فنی باز کن",
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Icon(
+                if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                contentDescription = if (expanded) "بستن گزارش‌ها" else "نمایش گزارش‌ها",
+                tint = SharePalette.Primary,
+                modifier = Modifier.size(25.dp)
+            )
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(animationSpec = tween(230, easing = FastOutSlowInEasing)) + fadeIn(animationSpec = tween(180)),
+            exit = shrinkVertically(animationSpec = tween(190, easing = FastOutSlowInEasing)) + fadeOut(animationSpec = tween(130))
+        ) {
+            DiagnosticsContent()
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(SharePalette.SurfaceSoft))
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun DiagnosticsContent() {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(DiagnosticLogger.isEnabled()) }
     var selectedLevel by remember { mutableStateOf(DiagnosticLogger.minimumLevel()) }
@@ -245,7 +360,7 @@ private fun DiagnosticsPanel() {
     var showClearConfirmation by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf("") }
 
-    SettingsInfoPanel("گزارش‌گیری و عیب‌یابی", Icons.Rounded.Info) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -271,10 +386,10 @@ private fun DiagnosticsPanel() {
                 .forEach { (level, label) ->
                     Surface(
                         modifier = Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(10.dp))
-                            .clickable {
+                            .softClickable(onClick = {
                                 selectedLevel = level
                                 DiagnosticLogger.setMinimumLevel(level)
-                            },
+                            }),
                         color = if (selectedLevel == level) SharePalette.PrimaryDeep else SharePalette.SurfaceRaised,
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -299,12 +414,12 @@ private fun DiagnosticsPanel() {
             lineHeight = 15.sp
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            TextButton(onClick = {
+            SoftSoftTextButton(onClick = {
                 entries = DiagnosticLogger.readRecent(100)
                 summary = DiagnosticLogger.summary()
                 feedback = "گزارش‌ها تازه‌سازی شدند"
             }) { Text("تازه‌سازی") }
-            TextButton(onClick = {
+            SoftSoftTextButton(onClick = {
                 try {
                     val report = DiagnosticLogger.exportReportText()
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -319,7 +434,7 @@ private fun DiagnosticsPanel() {
                     feedback = "اشتراک گزارش ناموفق بود"
                 }
             }) { Text("اشتراک متن") }
-            TextButton(onClick = {
+            SoftSoftTextButton(onClick = {
                 try {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(
@@ -331,7 +446,7 @@ private fun DiagnosticsPanel() {
                     feedback = "کپی گزارش ناموفق بود"
                 }
             }) { Text("کپی گزارش") }
-            TextButton(onClick = { showClearConfirmation = true }) { Text("پاک کردن") }
+            SoftSoftTextButton(onClick = { showClearConfirmation = true }) { Text("حذف") }
         }
         if (feedback.isNotBlank()) {
             Text(feedback, color = SharePalette.Mint, style = MaterialTheme.typography.bodySmall)
@@ -341,18 +456,18 @@ private fun DiagnosticsPanel() {
     if (showClearConfirmation) {
         AlertDialog(
             onDismissRequest = { showClearConfirmation = false },
-            title = { Text("پاک کردن گزارش‌ها") },
-            text = { Text("آیا همه گزارش‌های ذخیره‌شده پاک شوند؟") },
+            title = { Text("حذف گزارش‌ها") },
+            text = { Text("همه گزارش‌های ذخیره‌شده حذف شوند؟") },
             confirmButton = {
-                TextButton(onClick = {
+                SoftSoftTextButton(onClick = {
                     DiagnosticLogger.clear()
                     entries = DiagnosticLogger.readRecent(100)
                     summary = DiagnosticLogger.summary()
-                    feedback = "گزارش‌ها پاک شدند"
+                    feedback = "گزارش‌ها حذف شدند"
                     showClearConfirmation = false
-                }) { Text("پاک کردن") }
+                }) { Text("حذف") }
             },
-            dismissButton = { TextButton(onClick = { showClearConfirmation = false }) { Text("لغو") } },
+            dismissButton = { SoftSoftTextButton(onClick = { showClearConfirmation = false }) { Text("لغو") } },
             containerColor = SharePalette.Surface,
             titleContentColor = SharePalette.Text,
             textContentColor = SharePalette.Muted
@@ -416,7 +531,7 @@ private fun UpdatePanel(
                     fontWeight = FontWeight.Bold
                 )
             }
-            TextButton(
+            SoftTextButton(
                 onClick = { if (hasDownloadedUpdate) onInstall() else onCheck() },
                 enabled = !busy,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)

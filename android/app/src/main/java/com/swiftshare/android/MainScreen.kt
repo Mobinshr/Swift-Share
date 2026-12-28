@@ -794,3 +794,86 @@ private fun DeviceItem(
 }
 
 
+@androidx.compose.runtime.Composable
+internal fun UpdatePromptDialog(
+    info: AppUpdate,
+    currentVersion: String,
+    currentVersionCode: Long,
+    busy: Boolean,
+    progress: Float,
+    status: String,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("تغییرات نسخهٔ جدید", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "نسخهٔ فعلی: " + currentVersion,
+                    color = SharePalette.Muted,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Text(
+                    "نسخهٔ جدید: " + info.version,
+                    color = SharePalette.Primary,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    info.notes.ifBlank { "بهبود عملکرد و رفع اشکال‌های برنامه." },
+                    color = SharePalette.Text,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                if (busy) {
+                    if (progress < 0f) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                            color = SharePalette.Primary,
+                            trackColor = SharePalette.SurfaceSoft
+                        )
+                        Text(
+                            "در حال دریافت…",
+                            color = SharePalette.Muted,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = progress.coerceIn(0f, 1f),
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                            color = SharePalette.Primary,
+                            trackColor = SharePalette.SurfaceSoft
+                        )
+                        Text(
+                            (progress.coerceIn(0f, 1f) * 100).toInt().toString() + "٪",
+                            color = SharePalette.Muted,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+                if (status.isNotBlank()) {
+                    Text(status, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDownload,
+                enabled = !busy,
+                modifier = Modifier.height(48.dp),
+                shape = RoundedCornerShape(13.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = SharePalette.Primary,
+                    contentColor = SharePalette.Background
+                )
+            ) { Text(if (busy) "دریافت…" else "دریافت", maxLines = 1) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("بعداً") }
+        },
+        containerColor = SharePalette.Surface,
+        titleContentColor = SharePalette.Text,
+        textContentColor = SharePalette.Muted
+    )
+}

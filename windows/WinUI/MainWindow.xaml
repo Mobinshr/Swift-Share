@@ -147,7 +147,7 @@
                             <TextBlock x:Name="EmptyWifiDevicesText"
                                        Text="پس از جفت‌سازی، دستگاه مقصد اینجا نمایش داده می‌شود."
                                        Foreground="#91A7C0" TextWrapping="Wrap" FontSize="12" />
-                            <ListView x:Name="GroupDevicesList" DisplayMemberPath="Name"
+                            <ListView x:Name="GroupDevicesList" DisplayMemberPath="DisplayName"
                                       SelectionMode="Single" MaxHeight="156"
                                       Background="#0B1928" BorderBrush="#2B4561" BorderThickness="1"
                                       CornerRadius="13" SelectionChanged="GroupDevicesList_SelectionChanged" />

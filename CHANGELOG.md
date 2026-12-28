@@ -1,14 +1,5 @@
 # Changelog
 
-## [4.3.2]
-
-- Probe the selected phone-hotspot gateway, saved peer address, and UDP-discovered address with TCP Ping/Pong; classify timeout, refusal, wrong identity, missing Pong, subnet mismatch, and invalid candidates without logging raw IP addresses.
-- Separate a recently observed inbound paired phone from an outbound-confirmed transfer destination; keep queued files while requiring a successful paired-identity probe before sending.
-- Bind the Android TCP receiver to all local interfaces while accepting connections only from live Wi-Fi subnets; process each connection concurrently and serialize only incoming file approvals/transfers.
-- Keep Windows and Android Ping/Chat responsive while an incoming-file approval is pending; bound Windows approval dialogs to 60 seconds and update peer lists without clearing/rebuilding them.
-- Rebind the Android receiver only after its previously bound Wi-Fi address is no longer assigned; add privacy-safe connectivity snapshots and receiver-start diagnostics.
-- Start Android receiving after successful QR pairing or phone-to-PC file sending when the receiver is not active; correct the merged-branch cleanup shell continuation.
-
 ## [4.3.1]
 
 - Keep a recently verified paired phone visible in the Windows device list during short discovery gaps, scoped to the same active Wi-Fi address and a 90-second freshness window.

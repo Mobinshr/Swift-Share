@@ -634,7 +634,7 @@ class MainActivity : ComponentActivity() {
         groupSetupJob = lifecycleScope.launch {
             repeat(60) {
                 if (!groupCreationPending) return@launch
-                val host = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity) }
+                val host = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findAnyLocalWifiIpv4Address(context = this@MainActivity) }
                 if (wifiHotspotReservation != null && !host.isNullOrBlank()) {
                     if (wifiReceiveJob?.isActive != true) startWifiReceiving(host)
                     if (wifiServerSocket != null && wifiDiscoverySocket != null) {
@@ -734,7 +734,7 @@ class MainActivity : ComponentActivity() {
         groupSetupJob = lifecycleScope.launch {
             repeat(30) {
                 val host = withContext(Dispatchers.IO) {
-                    WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity)
+                    WifiNetworkAddressSelector.findAnyLocalWifiIpv4Address(context = this@MainActivity)
                 }
                 if (!host.isNullOrBlank()) {
                     if (wifiReceiveJob?.isActive != true) startWifiReceiving(host)
@@ -884,7 +884,7 @@ class MainActivity : ComponentActivity() {
         groupSetupJob?.cancel()
         groupSetupJob = lifecycleScope.launch {
             repeat(60) {
-                val host = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity) }
+                val host = withContext(Dispatchers.IO) { WifiNetworkAddressSelector.findAnyLocalWifiIpv4Address(context = this@MainActivity) }
                 if (!host.isNullOrBlank()) {
                     if (wifiReceiveJob?.isActive != true) startWifiReceiving(host)
                     if (wifiServerSocket != null && wifiDiscoverySocket != null) {
@@ -1441,8 +1441,8 @@ class MainActivity : ComponentActivity() {
                                 val request = DatagramPacket(buffer, buffer.size)
                                 requireNotNull(socket).receive(request)
                                 if (WifiTransport.isDiscoveryRequest(request.data, request.length) &&
-                                    WifiNetworkAddressSelector.isOnSameWifiSubnet(
-                                        bindAddress, request.address, applicationContext
+                                    WifiNetworkAddressSelector.isOnAnyWifiSubnet(
+                                        request.address, applicationContext
                                     )
                                 ) {
                                     val name = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
@@ -1621,7 +1621,7 @@ class MainActivity : ComponentActivity() {
                     val nextSecret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
                     groupInviteSecret = nextSecret
                     val localHost = withContext(Dispatchers.IO) {
-                        WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity)
+                        WifiNetworkAddressSelector.findAnyLocalWifiIpv4Address(context = this@MainActivity)
                     }
                     if (!localHost.isNullOrBlank()) {
                         val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
@@ -1730,7 +1730,7 @@ class MainActivity : ComponentActivity() {
             while (isActive && wifiMonitoringRequested) {
                 delay(1_500L)
                 val currentAddress = withContext(Dispatchers.IO) {
-                    WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity)
+                    WifiNetworkAddressSelector.findAnyLocalWifiIpv4Address(context = this@MainActivity)
                 }
                 val boundAddress = activeWifiBindAddress
                 val receiverActive = wifiReceiveJob?.isActive == true

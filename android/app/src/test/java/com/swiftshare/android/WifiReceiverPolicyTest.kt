@@ -49,6 +49,22 @@ class WifiReceiverPolicyTest {
     }
 
     @Test
+    fun wildcardReceiverAddressSelectionWorksWithMultipleWifiInterfaces() {
+        val selected = WifiNetworkAddressSelector.selectAnyAddress(
+            listOf(
+                WifiIpv4AddressCandidate(
+                    "wlan0", byteArrayOf(192.toByte(), 168.toByte(), 49, 1), 24, true
+                ),
+                WifiIpv4AddressCandidate(
+                    "swlan0", byteArrayOf(172.toByte(), 20, 10, 1), 24, true
+                )
+            )
+        )
+
+        assertTrue(selected == "172.20.10.1")
+    }
+
+    @Test
     fun monitorDoesNotRebindWhileTheOriginalAddressIsStillAssigned() {
         assertFalse(WifiReceiverMonitorPolicy.shouldRebind(
             "192.168.49.1", true, "192.168.49.2"

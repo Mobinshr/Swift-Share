@@ -15,6 +15,9 @@ internal data class WifiIpv4AddressCandidate(
 )
 
 internal object WifiNetworkAddressSelector {
+    internal fun findAnyLocalWifiIpv4Address(context: Context? = null): String? =
+        selectAnyAddress(collectCandidates(context))
+
     fun findLocalWifiIpv4Address(targetHost: String? = null, context: Context? = null): String? {
         return try {
             val target = targetHost?.let {
@@ -166,6 +169,38 @@ internal object WifiNetworkAddressSelector {
                 "; platform Wi-Fi interfaces=" + platformNames.size + "."
         } catch (_: Exception) {
             "Network interface diagnostics unavailable."
+        }
+    }
+
+    internal fun selectAnyAddress(
+        candidates: Iterable<WifiIpv4AddressCandidate>
+    ): String? {
+        return candidates.asSequence()
+            .filter { candidate ->
+                candidate.isWifi && candidate.address.size == 4 &&
+                    candidate.prefixLength in 1..30 && isUsableIpv4(candidate.address)
+            }
+            .sortedWith(
+                compareBy<WifiIpv4AddressCandidate>(
+                    { wifiInterfacePriority(it.interfaceName) },
+                    { it.interfaceName },
+                    { it.address.joinToString(".") { byte -> (byte.toInt() and 0xff).toString() } }
+                )
+            )
+            .firstOrNull()
+            ?.address
+            ?.joinToString(".") { byte -> (byte.toInt() and 0xff).toString() }
+    }
+
+    private fun wifiInterfacePriority(name: String): Int {
+        val normalized = name.lowercase()
+        return when {
+            normalized.startsWith("swlan") ||
+                normalized.startsWith("softap") ||
+                normalized.startsWith("tether") ||
+                normalized.startsWith("ap") -> 0
+            normalized.startsWith("wlan") -> 1
+            else -> 2
         }
     }
 

@@ -33,8 +33,6 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -192,7 +190,6 @@ internal fun MainScreen(
     progress: Float,
     sending: Boolean,
     onCancelSend: () -> Unit,
-    history: String,
     updateAvailable: Boolean,
     onOpenUpdates: () -> Unit,
     onSend: () -> Unit,
@@ -205,9 +202,6 @@ internal fun MainScreen(
     wifiHotspotName: String,
     wifiHotspotPassword: String,
     wifiHotspotStatus: String,
-    wifiLocationRequired: Boolean,
-    onCopyHotspotPassword: () -> Unit,
-    onRetryHotspot: () -> Unit,
     onManualHotspotSetup: () -> Unit,
     onSelectWifi: (String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -242,12 +236,6 @@ internal fun MainScreen(
         item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings, onOpenChat) }
         if (!connected) {
             item { ConnectionHeroCard(onCreateGroup = onCreateGroup, onJoinGroup = onJoinGroup) }
-            item {
-                HotspotInfoCard(
-                    ssid = wifiHotspotName, password = wifiHotspotPassword, status = wifiHotspotStatus,
-                    locationRequired = wifiLocationRequired, onCopyPassword = onCopyHotspotPassword, onRetry = onRetryHotspot
-                )
-            }
         } else {
             item {
                 ConnectedDashboard(
@@ -258,13 +246,11 @@ internal fun MainScreen(
             }
             item { ShareConversationSection(receivedItems, onOpenReceivedItem) }
         }
-        item { SecurityAssuranceCard() }
         if (!wifiHotspotStatus.isBlank() && connected) {
             item {
                 Text(wifiHotspotStatus, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
-        item { RecentActivity(history) }
     }
 
     if (showGroupInvitationDialog) {
@@ -375,39 +361,45 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
         animationSpec = infiniteRepeatable(animation = tween(760, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
         label = "update-indicator-pulse"
     )
-    Row(modifier = Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            Surface(modifier = Modifier.size(46.dp), shape = RoundedCornerShape(15.dp), color = Color(0xFF17324A), border = BorderStroke(1.dp, Color(0xFF31516D))) {
-                Box(contentAlignment = Alignment.Center) { SwiftBrandMark() }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("Swift Share", color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(17.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
                 modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenChat),
-                shape = CircleShape,
-                color = SharePalette.SurfaceRaised,
-                border = BorderStroke(1.dp, Color(0xFF2C455E))
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChatBubbleOutline,
-                        contentDescription = if (AppLanguage.currentLanguage == "en") "Open conversation" else "گفت‌وگو",
-                        tint = Color(0xFF88D8FF),
-                        modifier = Modifier.size(20.dp)
+                Icon(
+                    imageVector = Icons.Rounded.ChatBubbleOutline,
+                    contentDescription = if (AppLanguage.currentLanguage == "en") "Open conversation" else "گفت‌وگو",
+                    tint = Color(0xFF88D8FF),
+                    modifier = Modifier.size(23.dp)
+                )
+            }
+            Box(
+                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenUpdates),
+                contentAlignment = Alignment.Center
+            ) {
+                if (updateAvailable) {
+                    Box(
+                        Modifier.size(26.dp)
+                            .graphicsLayer { alpha = updatePulse * 0.30f }
+                            .background(SharePalette.Mint, CircleShape)
                     )
                 }
+                Box(
+                    Modifier.size(9.dp)
+                        .graphicsLayer { alpha = if (updateAvailable) updatePulse else 0.78f }
+                        .background(if (updateAvailable) SharePalette.Mint else SharePalette.Muted, CircleShape)
+                )
             }
-            Surface(modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenUpdates), shape = CircleShape, color = SharePalette.SurfaceRaised) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (updateAvailable) Box(Modifier.size(26.dp).graphicsLayer { alpha = updatePulse * 0.30f }.background(SharePalette.Mint, CircleShape))
-                    Box(Modifier.size(9.dp).graphicsLayer { alpha = if (updateAvailable) updatePulse else 0.78f }.background(if (updateAvailable) SharePalette.Mint else SharePalette.Muted, CircleShape))
-                }
-            }
-            Surface(modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings), shape = CircleShape, color = SharePalette.SurfaceRaised) {
-                Box(contentAlignment = Alignment.Center) { FourSquareMenuGlyph() }
+            Box(
+                modifier = Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onOpenSettings),
+                contentAlignment = Alignment.Center
+            ) {
+                FourSquareMenuGlyph()
             }
         }
     }
@@ -557,30 +549,6 @@ private fun formatShareSize(bytes: Long): String {
 }
 
 @androidx.compose.runtime.Composable
-private fun SecurityAssuranceCard() {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(11.dp)
-    ) {
-        Surface(
-            modifier = Modifier.size(38.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = Color(0xFFFFC27A).copy(alpha = 0.10f)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Info, contentDescription = null, tint = Color(0xFFFFC27A), modifier = Modifier.size(19.dp))
-            }
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("هشدار امنیت", color = Color(0xFFFFC27A), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text("انتقال Wi-Fi رمزنگاری نمی‌شود؛ فقط از هات‌اسپات خصوصی استفاده کن.", color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-
-@androidx.compose.runtime.Composable
 private fun SwiftBrandMark() {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -597,57 +565,6 @@ private fun SwiftBrandMark() {
 @androidx.compose.runtime.Composable
 private fun FourSquareMenuGlyph() {
     SwiftBrandMark()
-}
-
-
-@androidx.compose.runtime.Composable
-private fun HotspotInfoCard(
-    ssid: String, password: String, status: String, locationRequired: Boolean,
-    onCopyPassword: () -> Unit, onRetry: () -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-            .animateContentSize(animationSpec = tween(240, easing = FastOutSlowInEasing)),
-        verticalArrangement = Arrangement.spacedBy(11.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Surface(modifier = Modifier.size(38.dp), shape = RoundedCornerShape(12.dp), color = SharePalette.Primary.copy(alpha = 0.12f)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Wifi, contentDescription = null, tint = SharePalette.Primary)
-                }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("نقطه اتصال گوشی", color = SharePalette.Text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-        }
-        Text(status, color = SharePalette.Muted, style = MaterialTheme.typography.bodySmall)
-        if (ssid.isNotBlank() && password.isNotBlank()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("نام شبکه", color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall)
-                    Text(ssid, color = SharePalette.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(SharePalette.SurfaceSoft))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("رمز شبکه", color = SharePalette.Muted, style = MaterialTheme.typography.labelSmall)
-                        Text(password, color = SharePalette.Text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                    TextButton(onClick = onCopyPassword) { Text("کپی رمز") }
-                }
-            }
-        } else {
-            ActionButton(
-                modifier = Modifier.fillMaxWidth(),
-                label = if (locationRequired) "روشن‌کردن مکان‌یابی" else "تلاش دوباره",
-                icon = Icons.Rounded.Refresh,
-                accent = SharePalette.SurfaceRaised,
-                contentColor = SharePalette.Text,
-                onClick = onRetry
-            )
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(SharePalette.SurfaceSoft))
-    }
 }
 
 
@@ -872,36 +789,6 @@ private fun DeviceItem(
         }
         if (selected) {
             Icon(Icons.Rounded.CheckCircle, contentDescription = "انتخاب‌شده", tint = SharePalette.Mint)
-        }
-    }
-}
-
-
-@androidx.compose.runtime.Composable
-private fun RecentActivity(history: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(
-            modifier = Modifier.size(38.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = SharePalette.SurfaceRaised
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(19.dp))
-            }
-        }
-        Spacer(Modifier.size(10.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("آخرین فعالیت", color = SharePalette.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                history,
-                color = SharePalette.Muted,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

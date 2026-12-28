@@ -131,6 +131,7 @@ internal object AppLanguage {
         "فایل‌های دریافتی در پوشهٔ Downloads/Swift Share ذخیره می‌شوند." to "Received files are saved in Downloads/Swift Share.",
         "نسخهٔ " to "Version ",
         "به‌روزرسانی برنامه" to "App updates",
+        "به‌روزرسانی" to "Updates",
         "نسخهٔ نصب‌شده: " to "Installed version: ",
         "در حال بررسی…" to "Checking…",
         "تلاش دوباره" to "Try again",

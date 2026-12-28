@@ -325,8 +325,8 @@ public sealed partial class MainWindow
                         saved.DeviceId,
                         cancellationToken);
                     lastResult = result;
-                    probeCounts[candidate.Kind] = probeCounts.GetValueOrDefault(candidate.Kind) +
-                        (result.IsReachable ? 1 : 0);
+                    var probeResultKey = candidate.Kind + ":" + result.Status;
+                    probeCounts[probeResultKey] = probeCounts.GetValueOrDefault(probeResultKey) + 1;
 
                     if (!result.IsReachable || result.Address is null)
                         continue;
@@ -521,6 +521,17 @@ public sealed partial class MainWindow
         {
             _isDiscovering = false;
         }
+    }
+
+    private static string FormatProbeCounts(
+        IReadOnlyDictionary<string, int> counts,
+        string addressKind)
+    {
+        var statuses = Enum.GetValues<WifiPeerProbeStatus>();
+        return addressKind + "[" + string.Join(
+            ",",
+            statuses.Select(status =>
+                status + "=" + counts.GetValueOrDefault(addressKind + ":" + status))) + "]";
     }
 
     private static string GetProbeStatusMessage(WifiPeerProbeStatus status) => status switch

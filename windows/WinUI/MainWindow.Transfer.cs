@@ -671,6 +671,7 @@ public sealed partial class MainWindow
         StatusText.Text = AppLocalization.T(
             "فایل‌های تأییدنشده در صف باقی ماندند.",
             "Unconfirmed files remain queued.");
+        UpdateChatConnectionHeader();
     }
 
     private void UpdatePairedPeerFromIncomingConnection(

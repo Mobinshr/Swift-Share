@@ -83,6 +83,9 @@ public sealed partial class MainWindow
                 "Searching for the paired phone…");
             var ready = await EnsureWifiConnectionForUserActionAsync();
             target = GetChatTarget();
+            if (target?.IsReachableForSending != true &&
+                _wifiDevices.Any(peer => peer.IsReachableForSending))
+                target = _wifiDevices.First(peer => peer.IsReachableForSending);
             if (!ready || target is null)
             {
                 ChatStatusText.Text = AppLocalization.T(
@@ -109,6 +112,9 @@ public sealed partial class MainWindow
                     "The phone was seen, but outbound connectivity for chat is not confirmed.");
             var ready = await EnsureWifiConnectionForUserActionAsync();
             target = GetChatTarget();
+            if (target?.IsReachableForSending != true &&
+                _wifiDevices.Any(peer => peer.IsReachableForSending))
+                target = _wifiDevices.First(peer => peer.IsReachableForSending);
             if (!ready || target?.IsReachableForSending != true)
             {
                 if (target?.ProbeStatus is { } probeStatus)

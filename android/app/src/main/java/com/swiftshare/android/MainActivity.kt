@@ -1747,7 +1747,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     DiagnosticLogger.warning(
                         "Wi-Fi",
-                        "Receiver rebind required: previous bound Wi-Fi address is no longer assigned; " +
+                        "Receiver restart: previous listener address disappeared; " +
                             WifiNetworkAddressSelector.describeInterfaces(this@MainActivity)
                     )
                     stopWifiSocketServices()
@@ -1763,65 +1763,20 @@ class MainActivity : ComponentActivity() {
                 if (state != lastReceiverMonitorState) {
                     lastReceiverMonitorState = state
                     if (!boundAddressStillAssigned) {
-                        wifiStatus = "نشانی قبلی Wi-Fi دیگر فعال نیست؛ برای راه‌اندازی دوباره شبکه را بررسی کن."
+                        wifiStatus = if (currentAddress.isNullOrBlank()) {
+                            "هات‌اسپات گوشی در دسترس نیست؛ پس از روشن‌شدن دوباره، اتصال بازیابی می‌شود."
+                        } else {
+                            "نشانی قبلی Wi-Fi از دست رفته است؛ رابط جایگزین هنوز آمادهٔ راه‌اندازی نیست."
+                        }
                     } else if (!receiverActive) {
-                        wifiStatus = "گیرنده متوقف شده است؛ نشانی Wi-Fi قبلی هنوز فعال است و برنامه آن را بی‌دلیل دوباره راه‌اندازی نمی‌کند."
-                    }
-                    logWifiConnectivitySnapshot("monitor")
-                }
-            }
-        }
-    }
-
-    /**
-     * Keeps the manual hotspot fallback usable after users switch the hotspot
-     * off/on or Android assigns a different local IPv4 address.
-     */
-    private fun startWifiNetworkMonitor() {
-        if (wifiNetworkMonitorJob?.isActive == true) return
-        wifiNetworkMonitorJob = lifecycleScope.launch {
-            while (isActive && wifiMonitoringRequested) {
-                delay(1_500L)
-                val currentAddress = withContext(Dispatchers.IO) {
-                    WifiNetworkAddressSelector.findLocalWifiIpv4Address(context = this@MainActivity)
-                }
-                val boundAddress = activeWifiBindAddress
-                val receiverActive = wifiReceiveJob?.isActive == true
-                val boundAddressStillAssigned = !boundAddress.isNullOrBlank() &&
-                    withContext(Dispatchers.IO) {
-                        WifiNetworkAddressSelector.isLocalWifiAddressAvailable(
-                            boundAddress, this@MainActivity
-                        )
-                    }
-
-                // Preserve the exact live hotspot binding if Android temporarily
-                // exposes another Wi-Fi interface after a client joins the hotspot.
-                if (receiverActive && boundAddressStillAssigned) {
-                    if (currentAddress != boundAddress) {
+                        wifiStatus = "گیرنده متوقف شده است؛ نشانی Wi-Fi قبلی هنوز فعال است و برای جلوگیری از قطع‌و‌وصل، خودکار دوباره راه‌اندازی نمی‌شود."
+                    } else if (currentAddress != boundAddress) {
                         DiagnosticLogger.verbose(
                             "Wi-Fi",
-                            "Keeping the active hotspot listener while another Wi-Fi interface is visible."
+                            "Keeping the listener on its still-assigned Wi-Fi address; another interface is visible."
                         )
                     }
-                    continue
-                }
-
-                val replacementAddress = boundAddress?.takeIf { boundAddressStillAssigned }
-                    ?: currentAddress
-                if (replacementAddress != boundAddress ||
-                    (replacementAddress != null && !receiverActive)
-                ) {
-                    DiagnosticLogger.warning(
-                        "Wi-Fi",
-                        "Hotspot receiver route changed or stopped. Previous=" + (boundAddress ?: "none") +
-                            "; Current=" + (replacementAddress ?: "unavailable") + "."
-                    )
-                    stopWifiSocketServices()
-                    if (!replacementAddress.isNullOrBlank()) {
-                        startWifiReceiving(replacementAddress)
-                    } else {
-                        wifiStatus = "هات‌اسپات گوشی در دسترس نیست؛ پس از روشن‌شدن دوباره، اتصال به‌صورت خودکار بازیابی می‌شود."
-                    }
+                    logWifiConnectivitySnapshot("monitor")
                 }
             }
         }

@@ -72,10 +72,10 @@ public sealed partial class MainWindow : Window
         "Sweet dreams!"
     };
     private int _lastGreetingHour = -1;
-    private Border? _snowBase;
+    private Polygon? _snowBase;
     private SnowballVisual? _buildingSnowball;
     private SnowballVisual? _heldSnowball;
-    private double _snowDepth;
+    private readonly double[] _snowProfile = new double[SnowfallPhysics.ProfileSegments];
     private bool _snowPointerCaptured;
     private uint _snowPointerId;
     private Point _lastSnowPoint;
@@ -368,7 +368,7 @@ public sealed partial class MainWindow : Window
         _snowBurstParticles.Clear();
         _snowballs.Clear();
         _snowBase = null;
-        _snowDepth = 0;
+        Array.Clear(_snowProfile, 0, _snowProfile.Length);
         _snowflakesInitialized = false;
         _snowPointerCaptured = false;
         _snowGestureMode = SnowGestureMode.None;
@@ -423,10 +423,11 @@ public sealed partial class MainWindow : Window
 
         if (_snowBase is null)
         {
-            _snowBase = new Border
+            _snowBase = new Polygon
             {
-                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(242, 240, 248, 255)),
-                CornerRadius = new CornerRadius(12, 12, 2, 2),
+                Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(242, 240, 248, 255)),
+                Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(230, 255, 255, 255)),
+                StrokeThickness = 1,
                 IsHitTestVisible = false
             };
             SnowOverlayCanvas.Children.Add(_snowBase);
@@ -463,7 +464,8 @@ public sealed partial class MainWindow : Window
         EnsureSnowVisuals();
         var width = SnowOverlayCanvas.ActualWidth;
         var height = SnowOverlayCanvas.ActualHeight;
-        if (width <= 1 || height <= 1)
+        var snowBounds = ConnectionSnowBounds;
+        if (width <= 1 || height <= 1 || snowBounds.Width <= 1)
             return;
 
         var now = DateTime.UtcNow;
@@ -482,16 +484,25 @@ public sealed partial class MainWindow : Window
         foreach (var flake in _snowflakes)
         {
             flake.Y += flake.Speed * deltaSeconds;
-            var snowSurfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
-            if (SnowfallPhysics.HasLanded(flake.Y, flake.Shape.Height, snowSurfaceY))
+            var flakeX = snowBounds.X + flake.NormalizedX * Math.Max(0, snowBounds.Width - flake.Shape.Width);
+            var segment = SnowfallPhysics.SegmentIndex(
+                flakeX + flake.Shape.Width / 2d, snowBounds.X, snowBounds.Width);
+            var localDepth = segment.HasValue
+                ? SnowfallPhysics.DepthAt(_snowProfile, segment.Value)
+                : 0d;
+            var localSurfaceY = SnowfallPhysics.SurfaceY(groundY, localDepth);
+            if (segment.HasValue &&
+                SnowfallPhysics.HasLanded(
+                    flake.Y + flake.Shape.Height / 2d,
+                    flake.Shape.Height / 2d,
+                    localSurfaceY))
             {
-                var depositedSnow = 0.28 + _snowRandom.NextDouble() * 0.18;
-                _snowDepth = SnowfallPhysics.Accumulate(_snowDepth, depositedSnow, 54);
+                var depositedSnow = 0.30 + _snowRandom.NextDouble() * 0.24;
+                SnowfallPhysics.AccumulateAt(_snowProfile, segment.Value, depositedSnow, 42);
                 flake.Y = -_snowRandom.NextDouble() * height * 0.18;
                 flake.NormalizedX = _snowRandom.NextDouble();
             }
-            var snowBounds = ConnectionSnowBounds;
-            var flakeX = snowBounds.X + flake.NormalizedX * Math.Max(0, snowBounds.Width - flake.Shape.Width);
+
             Canvas.SetLeft(flake.Shape, Math.Clamp(
                 flakeX, snowBounds.X,
                 Math.Max(snowBounds.X, snowBounds.X + snowBounds.Width - flake.Shape.Width)));
@@ -502,7 +513,8 @@ public sealed partial class MainWindow : Window
         {
             if (ball.IsOnSnowPile && !ball.IsFlying)
             {
-                var currentSurfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
+                var currentSurfaceY = SnowfallPhysics.SurfaceYAt(
+                    groundY, _snowProfile, ball.X, snowBounds.X, snowBounds.Width);
                 ball.Y = currentSurfaceY - ball.Radius;
             }
 
@@ -614,10 +626,23 @@ public sealed partial class MainWindow : Window
         if (_snowBase is not null)
         {
             var snowBounds = ConnectionSnowBounds;
-            _snowBase.Width = snowBounds.Width;
-            _snowBase.Height = _snowDepth;
-            Canvas.SetLeft(_snowBase, snowBounds.X);
-            Canvas.SetTop(_snowBase, SnowGroundY - _snowDepth);
+            if (snowBounds.Width > 1)
+            {
+                var groundY = SnowGroundY;
+                var points = new PointCollection
+                {
+                    new Point(snowBounds.X, groundY)
+                };
+                for (var index = 0; index < _snowProfile.Length; index++)
+                {
+                    var x = snowBounds.X + snowBounds.Width * index /
+                        Math.Max(1, _snowProfile.Length - 1);
+                    var y = groundY - _snowProfile[index];
+                    points.Add(new Point(x, y));
+                }
+                points.Add(new Point(snowBounds.X + snowBounds.Width, groundY));
+                _snowBase.Points = points;
+            }
         }
 
         foreach (var ball in _snowballs)
@@ -683,8 +708,10 @@ public sealed partial class MainWindow : Window
         {
             var groundY = SnowGroundY;
             var snowBounds = ConnectionSnowBounds;
-            var snowSurfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
-            var snowTouchZone = snowSurfaceY - Math.Max(_snowDepth, 8) - 25;
+            var localDepth = SnowfallPhysics.DepthAtX(
+                _snowProfile, position.X, snowBounds.X, snowBounds.Width);
+            var snowSurfaceY = SnowfallPhysics.SurfaceY(groundY, localDepth);
+            var snowTouchZone = snowSurfaceY - Math.Max(localDepth, 8) - 25;
             if (position.X < snowBounds.X || position.X > snowBounds.X + snowBounds.Width ||
                 position.Y < snowTouchZone || position.Y > groundY + 12)
                 return;
@@ -772,12 +799,17 @@ public sealed partial class MainWindow : Window
                     snowBounds.X + _buildingSnowball.Radius,
                     Math.Max(snowBounds.X + _buildingSnowball.Radius,
                         snowBounds.X + snowBounds.Width - _buildingSnowball.Radius));
-                _buildingSnowball.Y = SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth) - _buildingSnowball.Radius;
-                _snowDepth = Math.Max(0, _snowDepth - Math.Abs(deltaX) * 0.035);
+                _buildingSnowball.Y = SnowfallPhysics.SurfaceYAt(
+                    SnowGroundY, _snowProfile, _buildingSnowball.X,
+                    snowBounds.X, snowBounds.Width) - _buildingSnowball.Radius;
+                var rollingSegment = SnowfallPhysics.SegmentIndex(
+                    _buildingSnowball.X, snowBounds.X, snowBounds.Width);
+                if (rollingSegment.HasValue)
+                    SnowfallPhysics.EraseAt(_snowProfile, rollingSegment.Value, Math.Abs(deltaX) * 0.035);
                 break;
 
             case SnowGestureMode.Clearing:
-                _snowDepth = Math.Max(0, _snowDepth - Math.Abs(deltaY) * 0.2);
+                Array.Clear(_snowProfile, 0, _snowProfile.Length);
                 foreach (var ball in _snowballs.Where(ball => !ball.IsFlying && !ReferenceEquals(ball, _heldSnowball)).ToArray())
                 {
                     _snowballs.Remove(ball);
@@ -810,14 +842,16 @@ public sealed partial class MainWindow : Window
     private void EraseSnowUnderMouse(Point position)
     {
         var snowBounds = ConnectionSnowBounds;
-        if (snowBounds.Width <= 1 || _snowDepth <= 0.01)
+        var localDepth = SnowfallPhysics.DepthAtX(
+            _snowProfile, position.X, snowBounds.X, snowBounds.Width);
+        if (snowBounds.Width <= 1 || localDepth <= 0.01)
         {
             _hasLastSnowHoverPoint = false;
             return;
         }
 
         var groundY = SnowGroundY;
-        var surfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
+        var surfaceY = SnowfallPhysics.SurfaceY(groundY, localDepth);
         const double brushRadius = 28;
         var isOverSnow = position.X >= snowBounds.X && position.X <= snowBounds.X + snowBounds.Width &&
             position.Y >= surfaceY - brushRadius &&
@@ -836,7 +870,10 @@ public sealed partial class MainWindow : Window
             var distance = Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
             if (distance > 0.5)
             {
-                _snowDepth = SnowfallPhysics.Erase(_snowDepth, distance, 0.20);
+                var segment = SnowfallPhysics.SegmentIndex(
+                    position.X, snowBounds.X, snowBounds.Width);
+                if (segment.HasValue)
+                    SnowfallPhysics.EraseAt(_snowProfile, segment.Value, distance * 0.20);
 
                 foreach (var ball in _snowballs.Where(ball =>
                     !ball.IsFlying &&

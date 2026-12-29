@@ -218,6 +218,9 @@ public sealed partial class MainWindow
         ConversationPanel.Visibility = _wifiDevices.Count == 0
             ? Visibility.Collapsed
             : Visibility.Visible;
+        GroupConnectionCheck.Visibility = _wifiDevices.Any(peer => peer.IsReachableForSending)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private void RememberConfirmedWifiPeer(WifiPeer peer, byte[] pairingSecret, IPAddress localAddress)

@@ -47,6 +47,22 @@ public sealed class SnowfallPhysicsTests
     }
 
     [Fact]
+    public void SnowfallSupportIsLimitedToTheConnectionCardWidth()
+    {
+        Assert.False(SnowfallPhysics.IsInsideSupport(9d, 10d, 90d));
+        Assert.True(SnowfallPhysics.IsInsideSupport(50d, 10d, 90d));
+        Assert.False(SnowfallPhysics.IsInsideSupport(91d, 10d, 90d));
+    }
+
+    [Fact]
+    public void UnsupportedFlakesFadeBeforeReachingTheCardTopEdge()
+    {
+        Assert.Equal(1d, SnowfallPhysics.EdgeFadeAlpha(20d, 100d, 40d));
+        Assert.Equal(0.5d, SnowfallPhysics.EdgeFadeAlpha(80d, 100d, 40d));
+        Assert.Equal(0d, SnowfallPhysics.EdgeFadeAlpha(100d, 100d, 40d));
+    }
+
+    [Fact]
     public void SurfaceNeverMovesBelowTheTopOfTheCanvas()
     {
         Assert.Equal(0d, SnowfallPhysics.SurfaceY(10d, 50d));

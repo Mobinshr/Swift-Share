@@ -746,6 +746,7 @@ public sealed partial class MainWindow
                 ProbeStatus = status
             };
 
+        UpdateDeviceUi();
         var message = GetProbeStatusMessage(status);
         GroupConnectionStatus.Text = message;
         WifiStatusText.Text = message;

@@ -275,8 +275,12 @@ internal fun SettingsScreen(
                     onCheckedChange = onKeepScreenOnChange
                 )
                 PreferenceSwitchRow(
-                    title = "بارش برف تعاملی",
-                    description = "برف روی کادر جمع می‌شود؛ گلوله بساز، آن را بردار و پرتاب کن تا به کادر بخورد و پخش شود. با کشیدن رو به بالا هم برف را پاک کن.",
+                    title = if (language == "en") "Interactive snowfall" else "بارش برف تعاملی",
+                    description = if (language == "en") {
+                        "Build as many snowballs as you like. Drag one anywhere across the app, then flick to throw it or release gently to make it burst at that spot. Swipe upward on the snow pile to clear it."
+                    } else {
+                        "هرچقدر می‌خواهی گلوله بساز؛ آن را به هر قسمت برنامه بکش و با حرکت سریع پرتاب کن یا آرام رها کن تا همان‌جا پخش شود. با کشیدن رو به بالا روی توده، برف را پاک کن."
+                    },
                     checked = snowEffectEnabled,
                     onCheckedChange = onSnowEffectChange
                 )

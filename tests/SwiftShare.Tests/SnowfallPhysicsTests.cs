@@ -1,0 +1,101 @@
+using SwiftShare;
+using Xunit;
+
+namespace SwiftShare.Tests;
+
+public sealed class SnowfallPhysicsTests
+{
+    [Fact]
+    public void AccumulatedSnowRaisesTheCollisionSurface()
+    {
+        var depth = SnowfallPhysics.Accumulate(4d, 2d, 22d);
+
+        Assert.Equal(6d, depth);
+        Assert.Equal(94d, SnowfallPhysics.SurfaceY(100d, depth));
+    }
+
+    [Fact]
+    public void MouseBrushingReducesSnowBasedOnTravelDistance()
+    {
+        Assert.Equal(8d, SnowfallPhysics.Erase(10d, 20d, 0.1d));
+    }
+
+    [Fact]
+    public void MouseBrushingCannotMakeSnowDepthNegative()
+    {
+        Assert.Equal(0d, SnowfallPhysics.Erase(2d, 100d, 0.1d));
+        Assert.Equal(5d, SnowfallPhysics.Erase(5d, -10d, 0.1d));
+    }
+
+    [Fact]
+    public void AccumulationCannotExceedTheConfiguredMaximum()
+    {
+        Assert.Equal(22d, SnowfallPhysics.Accumulate(21.8d, 2d, 22d));
+    }
+
+    [Fact]
+    public void NegativeDepositsDoNotRemoveExistingSnow()
+    {
+        Assert.Equal(5d, SnowfallPhysics.Accumulate(5d, -3d, 22d));
+    }
+
+    [Fact]
+    public void ParticleOnlyLandsWhenItsLowerEdgeReachesTheSnowSurface()
+    {
+        Assert.False(SnowfallPhysics.HasLanded(80d, 4d, 85d));
+        Assert.True(SnowfallPhysics.HasLanded(81d, 4d, 85d));
+    }
+
+    [Fact]
+    public void SnowfallSupportIsLimitedToTheConnectionCardWidth()
+    {
+        Assert.False(SnowfallPhysics.IsInsideSupport(9d, 10d, 90d));
+        Assert.True(SnowfallPhysics.IsInsideSupport(50d, 10d, 90d));
+        Assert.False(SnowfallPhysics.IsInsideSupport(91d, 10d, 90d));
+    }
+
+    [Fact]
+    public void UnsupportedFlakesFadeBeforeReachingTheCardTopEdge()
+    {
+        Assert.Equal(1d, SnowfallPhysics.EdgeFadeAlpha(20d, 100d, 40d));
+        Assert.Equal(0.5d, SnowfallPhysics.EdgeFadeAlpha(80d, 100d, 40d));
+        Assert.Equal(0d, SnowfallPhysics.EdgeFadeAlpha(100d, 100d, 40d));
+    }
+
+    [Fact]
+    public void SurfaceNeverMovesBelowTheTopOfTheCanvas()
+    {
+        Assert.Equal(0d, SnowfallPhysics.SurfaceY(10d, 50d));
+    }
+
+    [Fact]
+    public void SnowOnlyAccumulatesInsideTheMeasuredSupport()
+    {
+        Assert.Null(SnowfallPhysics.SegmentIndex(9d, 10d, 80d));
+        Assert.Equal(0, SnowfallPhysics.SegmentIndex(10d, 10d, 80d));
+        Assert.Equal(31, SnowfallPhysics.SegmentIndex(90d, 10d, 80d));
+    }
+
+    [Fact]
+    public void AFlakeBuildsALocalDriftInsteadOfAUniformBlanket()
+    {
+        var profile = new double[SnowfallPhysics.ProfileSegments];
+        SnowfallPhysics.AccumulateAt(profile, 15, 2d, 22d);
+
+        Assert.True(profile[15] > profile[14]);
+        Assert.True(profile[15] > profile[20]);
+    }
+
+    [Fact]
+    public void BrushingRemovesSnowOnlyNearThePointer()
+    {
+        var profile = new double[SnowfallPhysics.ProfileSegments];
+        SnowfallPhysics.AccumulateAt(profile, 15, 3d, 22d);
+        var untouched = profile[2];
+
+        SnowfallPhysics.EraseAt(profile, 15, 2d);
+
+        Assert.True(profile[15] < 3d);
+        Assert.Equal(untouched, profile[2]);
+    }
+}

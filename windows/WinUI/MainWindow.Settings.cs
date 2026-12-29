@@ -304,7 +304,7 @@ public sealed partial class MainWindow
             _preferences.SaveFolder = saveFolder.Text.Trim();
         Directory.CreateDirectory(_preferences.SaveFolder);
         _preferences.Save();
-        RefreshTransferDisplayRequest();
+        RefreshTransferExecutionState();
         AppDiagnostics.Configure(_preferences.DiagnosticsEnabled, _preferences.DiagnosticsLevel);
         AppLocalization.Apply(_preferences.Language);
         ApplyLanguageToUi();

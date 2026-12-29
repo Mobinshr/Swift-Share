@@ -146,7 +146,7 @@ internal object SnowfallPhysics {
         scoopRate: Float = 0.20f
     ): SnowScoopResult {
         if (profile.isEmpty() || right <= left || traveledDistance <= 0f || scoopRate <= 0f) {
-            return SnowScoopResult(profile, 0f)
+            return SnowScoopResult(profile, 0f, 0f)
         }
 
         val segmentWidth = (right - left) / profile.size

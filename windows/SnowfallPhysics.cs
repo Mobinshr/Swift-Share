@@ -81,4 +81,15 @@ internal static class SnowfallPhysics
 
     internal static bool HasLanded(double particleCenterY, double particleRadius, double surfaceY) =>
         particleCenterY + Math.Max(0d, particleRadius) >= surfaceY;
+
+    internal static bool IsInsideSupport(double x, double left, double right) =>
+        right > left && x >= left && x <= right;
+
+    internal static double EdgeFadeAlpha(double y, double groundY, double fadeDistance)
+    {
+        if (fadeDistance <= 0d)
+            return y < groundY ? 1d : 0d;
+
+        return Math.Clamp((groundY - y) / fadeDistance, 0d, 1d);
+    }
 }

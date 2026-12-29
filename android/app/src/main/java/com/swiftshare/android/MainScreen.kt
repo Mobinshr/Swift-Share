@@ -376,7 +376,7 @@ internal fun MainScreen(
                             val snowSurfaceY = SnowfallPhysics.surfaceY(localGroundY, localDepth)
                             flake.alpha = 0.82f + (index % 4) * 0.045f
                             if (SnowfallPhysics.hasLanded(
-                                    flake.yPx + flake.radiusPx,
+                                    flake.yPx,
                                     flake.radiusPx,
                                     snowSurfaceY
                                 )) {

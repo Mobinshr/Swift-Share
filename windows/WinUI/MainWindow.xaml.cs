@@ -41,12 +41,12 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherQueueTimer _snowTimer;
     private readonly List<SnowflakeVisual> _snowflakes = new();
     private readonly List<SnowBurstVisual> _snowBurstParticles = new();
+    private readonly List<SnowballVisual> _snowballs = new();
     private readonly Random _snowRandom = new();
     private Border? _snowBase;
-    private Ellipse? _snowball;
+    private SnowballVisual? _buildingSnowball;
+    private SnowballVisual? _heldSnowball;
     private double _snowDepth;
-    private double _snowballSize;
-    private Point _snowballCenter;
     private bool _snowPointerCaptured;
     private uint _snowPointerId;
     private Point _lastSnowPoint;
@@ -58,10 +58,7 @@ public sealed partial class MainWindow : Window
     private DateTime _snowLastMoveUtc;
     private DateTime _snowLastFrameUtc;
     private SnowGestureMode _snowGestureMode;
-    private bool _snowballInFlight;
     private bool _isWindowActive = true;
-    private double _snowballVelocityX;
-    private double _snowballVelocityY;
     private bool _updateBlinkPhase;
     private bool _chatBlinkPhase;
     private bool _hasUnreadChatMessages;
@@ -92,6 +89,18 @@ public sealed partial class MainWindow : Window
         public double VelocityX { get; set; }
         public double VelocityY { get; set; }
         public double Life { get; set; }
+    }
+
+    private sealed class SnowballVisual
+    {
+        public Ellipse Shape { get; set; } = new();
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double Radius { get; set; }
+        public double VelocityX { get; set; }
+        public double VelocityY { get; set; }
+        public bool IsFlying { get; set; }
+        public bool IsOnSnowPile { get; set; }
     }
 
     private string[] _pendingWifiFiles = Array.Empty<string>();
@@ -251,7 +260,26 @@ public sealed partial class MainWindow : Window
     }
 
 
-    private double SnowGroundY => Math.Max(12, SnowOverlayCanvas.ActualHeight - 10);
+    private double SnowGroundY
+    {
+        get
+        {
+            try
+            {
+                if (SnowPileAnchor.ActualHeight > 1 && SnowOverlayCanvas.ActualHeight > 1)
+                {
+                    var anchorPoint = SnowPileAnchor.TransformToVisual(SnowOverlayCanvas)
+                        .TransformPoint(new Point(0, SnowPileAnchor.ActualHeight - 10));
+                    return Math.Clamp(anchorPoint.Y, 12, Math.Max(12, SnowOverlayCanvas.ActualHeight - 10));
+                }
+            }
+            catch
+            {
+                // During initial layout, keep the pile at a safe fallback position.
+            }
+            return Math.Max(12, SnowOverlayCanvas.ActualHeight - 120);
+        }
+    }
 
     private void ConfigureSnowEffect(bool enabled)
     {
@@ -259,21 +287,23 @@ public sealed partial class MainWindow : Window
         {
             _snowTimer.Stop();
             SnowOverlayCanvas.Visibility = Visibility.Collapsed;
+            SnowPileAnchor.Height = 0;
+            SnowPileAnchor.Margin = new Thickness(0);
             SnowOverlayCanvas.Children.Clear();
             _snowflakes.Clear();
             _snowBurstParticles.Clear();
+            _snowballs.Clear();
             _snowBase = null;
-            _snowball = null;
             _snowDepth = 0;
-            _snowballSize = 0;
-            _snowballInFlight = false;
-            _snowballVelocityX = 0;
-            _snowballVelocityY = 0;
             _snowPointerCaptured = false;
             _snowGestureMode = SnowGestureMode.None;
+            _buildingSnowball = null;
+            _heldSnowball = null;
             return;
         }
 
+        SnowPileAnchor.Height = 118;
+        SnowPileAnchor.Margin = new Thickness(0, 0, 0, -10);
         SnowOverlayCanvas.Visibility = Visibility.Visible;
         EnsureSnowVisuals();
         if (_isWindowActive && SnowOverlayCanvas.ActualWidth > 1)
@@ -320,19 +350,6 @@ public sealed partial class MainWindow : Window
             SnowOverlayCanvas.Children.Add(flake.Shape);
         }
 
-        if (_snowball is null)
-        {
-            _snowball = new Ellipse
-            {
-                Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(250, 247, 252, 255)),
-                Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(190, 255, 255, 255)),
-                StrokeThickness = 1,
-                Visibility = Visibility.Collapsed,
-                IsHitTestVisible = false
-            };
-            SnowOverlayCanvas.Children.Add(_snowball);
-        }
-
         UpdateSnowVisuals();
     }
 
@@ -369,44 +386,51 @@ public sealed partial class MainWindow : Window
             Canvas.SetTop(flake.Shape, flake.Y);
         }
 
-        if (_snowballInFlight && _snowball is not null && _snowball.Visibility == Visibility.Visible)
+        foreach (var ball in _snowballs.ToArray())
         {
-            var radius = Math.Max(5, _snowballSize / 2);
-            var nextX = _snowballCenter.X + _snowballVelocityX * deltaSeconds;
-            var nextY = _snowballCenter.Y + _snowballVelocityY * deltaSeconds;
-            var nextVelocityX = _snowballVelocityX;
-            var nextVelocityY = _snowballVelocityY + 1_700 * deltaSeconds;
-
-            if (nextX - radius < 0)
+            if (ball.IsOnSnowPile && !ball.IsFlying)
             {
-                nextX = radius;
+                var currentSurfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
+                ball.Y = currentSurfaceY - ball.Radius;
+            }
+
+            if (!ball.IsFlying)
+                continue;
+
+            var nextX = ball.X + ball.VelocityX * deltaSeconds;
+            var nextY = ball.Y + ball.VelocityY * deltaSeconds;
+            var nextVelocityX = ball.VelocityX;
+            var nextVelocityY = ball.VelocityY + 1_700 * deltaSeconds;
+
+            if (nextX - ball.Radius < 0)
+            {
+                nextX = ball.Radius;
                 nextVelocityX = Math.Abs(nextVelocityX) * 0.58;
             }
-            else if (nextX + radius > width)
+            else if (nextX + ball.Radius > width)
             {
-                nextX = width - radius;
+                nextX = width - ball.Radius;
                 nextVelocityX = -Math.Abs(nextVelocityX) * 0.58;
             }
 
-            if (nextY - radius < 2)
+            if (nextY - ball.Radius < 2)
             {
-                nextY = radius + 2;
+                nextY = ball.Radius + 2;
                 nextVelocityY = Math.Abs(nextVelocityY) * 0.56;
             }
 
-            var snowSurfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
-            if (SnowfallPhysics.HasLanded(nextY, radius, snowSurfaceY) && nextVelocityY > 0)
+            if (SnowfallPhysics.HasLanded(nextY, ball.Radius, height - 4) && nextVelocityY > 0)
             {
-                _snowballCenter = new Point(
-                    Math.Clamp(nextX, radius, Math.Max(radius, width - radius)),
-                    snowSurfaceY - radius);
-                ScatterSnowballOnCard(radius, snowSurfaceY);
+                ball.X = Math.Clamp(nextX, ball.Radius, Math.Max(ball.Radius, width - ball.Radius));
+                ball.Y = height - ball.Radius - 2;
+                ScatterSnowballAt(ball, new Point(ball.X, ball.Y));
             }
             else
             {
-                _snowballCenter = new Point(nextX, nextY);
-                _snowballVelocityX = nextVelocityX;
-                _snowballVelocityY = nextVelocityY;
+                ball.X = nextX;
+                ball.Y = nextY;
+                ball.VelocityX = nextVelocityX;
+                ball.VelocityY = nextVelocityY;
             }
         }
 
@@ -433,19 +457,16 @@ public sealed partial class MainWindow : Window
         UpdateSnowVisuals();
     }
 
-    private void ScatterSnowballOnCard(double radius, double impactSurfaceY)
+    private void ScatterSnowballAt(SnowballVisual ball, Point impact)
     {
-        if (_snowball is not null)
-            _snowball.Visibility = Visibility.Collapsed;
+        _snowballs.Remove(ball);
+        SnowOverlayCanvas.Children.Remove(ball.Shape);
+        if (ReferenceEquals(_buildingSnowball, ball))
+            _buildingSnowball = null;
+        if (ReferenceEquals(_heldSnowball, ball))
+            _heldSnowball = null;
 
-        _snowballInFlight = false;
-        _snowballVelocityX = 0;
-        _snowballVelocityY = 0;
-        _snowDepth = SnowfallPhysics.Accumulate(_snowDepth, radius * 0.24, 22);
-
-        var impactX = _snowballCenter.X;
-        var impactY = impactSurfaceY - 2;
-        const int particleCount = 16;
+        const int particleCount = 18;
         for (var index = 0; index < particleCount; index++)
         {
             var angle = Math.PI * 2 * index / particleCount;
@@ -460,8 +481,8 @@ public sealed partial class MainWindow : Window
                     Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(240, 255, 255, 255)),
                     IsHitTestVisible = false
                 },
-                X = impactX,
-                Y = impactY,
+                X = impact.X,
+                Y = impact.Y,
                 VelocityX = Math.Cos(angle) * speed,
                 VelocityY = Math.Sin(angle) * speed - 95,
                 Life = 0.62
@@ -469,8 +490,6 @@ public sealed partial class MainWindow : Window
             _snowBurstParticles.Add(particle);
             SnowOverlayCanvas.Children.Add(particle.Shape);
         }
-
-        _snowballSize = 0;
     }
 
     private void UpdateSnowVisuals()
@@ -488,13 +507,14 @@ public sealed partial class MainWindow : Window
             Canvas.SetTop(_snowBase, SnowGroundY - _snowDepth);
         }
 
-        if (_snowball is not null && _snowball.Visibility == Visibility.Visible)
+        foreach (var ball in _snowballs)
         {
-            var diameter = Math.Max(10, _snowballSize);
-            _snowball.Width = diameter;
-            _snowball.Height = diameter;
-            Canvas.SetLeft(_snowball, Math.Clamp(_snowballCenter.X - diameter / 2, 0, Math.Max(0, width - diameter)));
-            Canvas.SetTop(_snowball, Math.Clamp(_snowballCenter.Y - diameter / 2, 0, Math.Max(0, height - diameter)));
+            var diameter = Math.Max(10, ball.Radius * 2);
+            ball.Shape.Width = diameter;
+            ball.Shape.Height = diameter;
+            ball.Shape.Visibility = Visibility.Visible;
+            Canvas.SetLeft(ball.Shape, Math.Clamp(ball.X - ball.Radius, 0, Math.Max(0, width - diameter)));
+            Canvas.SetTop(ball.Shape, Math.Clamp(ball.Y - ball.Radius, 0, Math.Max(0, height - diameter)));
         }
     }
 
@@ -511,27 +531,45 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void SnowOverlayCanvas_PointerPressed(object sender, PointerRoutedEventArgs e)
+    private SnowballVisual CreateSnowballVisual()
     {
-        if (!_preferences.SnowEffectEnabled || _snowballInFlight)
+        var ball = new SnowballVisual
+        {
+            Shape = new Ellipse
+            {
+                Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(250, 247, 252, 255)),
+                Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(190, 255, 255, 255)),
+                StrokeThickness = 1,
+                IsHitTestVisible = false
+            }
+        };
+        SnowOverlayCanvas.Children.Add(ball.Shape);
+        _snowballs.Add(ball);
+        return ball;
+    }
+
+    private void RootGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_preferences.SnowEffectEnabled || _snowPointerCaptured)
             return;
 
-        var position = e.GetCurrentPoint(SnowOverlayCanvas).Position;
-        var radius = Math.Max(5, _snowballSize / 2);
-        var canPickUpSnowball = _snowball is not null &&
-            _snowball.Visibility == Visibility.Visible &&
-            _snowballSize >= 12 &&
-            Math.Sqrt(Math.Pow(position.X - _snowballCenter.X, 2) + Math.Pow(position.Y - _snowballCenter.Y, 2)) <= radius + 15;
+        var position = e.GetCurrentPoint(RootGrid).Position;
+        var pickedBall = _snowballs.LastOrDefault(ball =>
+            !ball.IsFlying &&
+            Math.Sqrt(Math.Pow(position.X - ball.X, 2) + Math.Pow(position.Y - ball.Y, 2)) <= ball.Radius + 15);
 
-        if (canPickUpSnowball)
+        if (pickedBall is not null)
         {
+            _heldSnowball = pickedBall;
+            _heldSnowball.IsOnSnowPile = false;
             _snowGestureMode = SnowGestureMode.Holding;
-            _snowHoldOffset = new Point(_snowballCenter.X - position.X, _snowballCenter.Y - position.Y);
+            _snowHoldOffset = new Point(_heldSnowball.X - position.X, _heldSnowball.Y - position.Y);
         }
         else
         {
             var groundY = SnowGroundY;
-            var snowTouchZone = groundY - Math.Max(_snowDepth, 8) - 25;
+            var snowSurfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
+            var snowTouchZone = snowSurfaceY - Math.Max(_snowDepth, 8) - 25;
             if (position.Y < snowTouchZone || position.Y > groundY + 12)
                 return;
             _snowGestureMode = SnowGestureMode.Pending;
@@ -544,18 +582,24 @@ public sealed partial class MainWindow : Window
         _snowPointerVelocity = new Point(0, 0);
         _snowGestureStartedUtc = DateTime.UtcNow;
         _snowLastMoveUtc = _snowGestureStartedUtc;
-        _snowPointerCaptured = SnowOverlayCanvas.CapturePointer(e.Pointer);
+        _snowPointerCaptured = RootGrid.CapturePointer(e.Pointer);
         if (!_snowPointerCaptured)
+        {
             _snowGestureMode = SnowGestureMode.None;
-        e.Handled = _snowPointerCaptured;
+            _heldSnowball = null;
+            return;
+        }
+
+        e.Handled = true;
+        UpdateSnowVisuals();
     }
 
-    private void SnowOverlayCanvas_PointerMoved(object sender, PointerRoutedEventArgs e)
+    private void RootGrid_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (!_snowPointerCaptured || e.Pointer.PointerId != _snowPointerId)
             return;
 
-        var position = e.GetCurrentPoint(SnowOverlayCanvas).Position;
+        var position = e.GetCurrentPoint(RootGrid).Position;
         var now = DateTime.UtcNow;
         var elapsed = Math.Clamp((now - _snowLastMoveUtc).TotalSeconds, 0.008, 0.12);
         var deltaX = position.X - _lastSnowPoint.X;
@@ -581,33 +625,40 @@ public sealed partial class MainWindow : Window
         switch (_snowGestureMode)
         {
             case SnowGestureMode.Rolling:
-                _snowballInFlight = false;
-                _snowballSize = Math.Min(64, _snowballSize + Math.Abs(deltaX) * 0.16);
+                _buildingSnowball ??= CreateSnowballVisual();
+                _buildingSnowball.Radius = Math.Min(32, _buildingSnowball.Radius + Math.Abs(deltaX) * 0.16);
+                _buildingSnowball.IsOnSnowPile = true;
+                _buildingSnowball.X = Math.Clamp(
+                    position.X,
+                    _buildingSnowball.Radius,
+                    Math.Max(_buildingSnowball.Radius, SnowOverlayCanvas.ActualWidth - _buildingSnowball.Radius));
+                _buildingSnowball.Y = SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth) - _buildingSnowball.Radius;
                 _snowDepth = Math.Max(0, _snowDepth - Math.Abs(deltaX) * 0.035);
-                var rollingSurfaceY = SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth);
-                _snowballCenter = new Point(
-                    Math.Clamp(position.X, _snowballSize / 2, Math.Max(_snowballSize / 2, SnowOverlayCanvas.ActualWidth - _snowballSize / 2)),
-                    rollingSurfaceY - _snowballSize / 2);
-                if (_snowball is not null)
-                    _snowball.Visibility = _snowballSize >= 8 ? Visibility.Visible : Visibility.Collapsed;
-                _snowballVelocityX = 0;
-                _snowballVelocityY = 0;
                 break;
 
             case SnowGestureMode.Clearing:
                 _snowDepth = Math.Max(0, _snowDepth - Math.Abs(deltaY) * 0.2);
-                _snowballSize = 0;
-                _snowballInFlight = false;
-                if (_snowball is not null)
-                    _snowball.Visibility = Visibility.Collapsed;
+                foreach (var ball in _snowballs.Where(ball => !ball.IsFlying && !ReferenceEquals(ball, _heldSnowball)).ToArray())
+                {
+                    _snowballs.Remove(ball);
+                    SnowOverlayCanvas.Children.Remove(ball.Shape);
+                }
+                _buildingSnowball = null;
                 break;
 
             case SnowGestureMode.Holding:
-                var radius = Math.Max(5, _snowballSize / 2);
-                var holdingSurfaceY = SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth);
-                _snowballCenter = new Point(
-                    Math.Clamp(position.X + _snowHoldOffset.X, radius, Math.Max(radius, SnowOverlayCanvas.ActualWidth - radius)),
-                    Math.Clamp(position.Y + _snowHoldOffset.Y, radius + 2, Math.Max(radius + 2, holdingSurfaceY - radius)));
+                if (_heldSnowball is not null)
+                {
+                    var ball = _heldSnowball;
+                    ball.X = Math.Clamp(
+                        position.X + _snowHoldOffset.X,
+                        ball.Radius,
+                        Math.Max(ball.Radius, SnowOverlayCanvas.ActualWidth - ball.Radius));
+                    ball.Y = Math.Clamp(
+                        position.Y + _snowHoldOffset.Y,
+                        ball.Radius + 2,
+                        Math.Max(ball.Radius + 2, SnowOverlayCanvas.ActualHeight - ball.Radius - 2));
+                }
                 break;
         }
 
@@ -616,12 +667,21 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void SnowOverlayCanvas_PointerReleased(object sender, PointerRoutedEventArgs e)
+    private void RootGrid_PointerReleased(object sender, PointerRoutedEventArgs e)
     {
         if (!_snowPointerCaptured || e.Pointer.PointerId != _snowPointerId)
             return;
 
-        if (_snowGestureMode == SnowGestureMode.Holding && _snowballSize >= 12)
+        if (_snowGestureMode == SnowGestureMode.Rolling)
+        {
+            if (_buildingSnowball is not null && _buildingSnowball.Radius < 6)
+            {
+                _snowballs.Remove(_buildingSnowball);
+                SnowOverlayCanvas.Children.Remove(_buildingSnowball.Shape);
+            }
+            _buildingSnowball = null;
+        }
+        else if (_snowGestureMode == SnowGestureMode.Holding && _heldSnowball is not null)
         {
             var elapsed = Math.Max(0.04, (DateTime.UtcNow - _snowGestureStartedUtc).TotalSeconds);
             var averageVelocityX = (_snowGestureLatestPoint.X - _snowGestureStart.X) / elapsed;
@@ -631,21 +691,41 @@ public sealed partial class MainWindow : Window
             var speed = Math.Sqrt(velocityX * velocityX + velocityY * velocityY);
             if (speed > 285)
             {
-                _snowballVelocityX = Math.Clamp(velocityX, -1_700, 1_700);
-                _snowballVelocityY = Math.Clamp(velocityY, -1_700, 1_700);
-                _snowballInFlight = true;
+                _heldSnowball.VelocityX = Math.Clamp(velocityX, -1_700, 1_700);
+                _heldSnowball.VelocityY = Math.Clamp(velocityY, -1_700, 1_700);
+                _heldSnowball.IsFlying = true;
             }
             else
             {
-                _snowballCenter = new Point(_snowballCenter.X, SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth) - _snowballSize / 2);
+                ScatterSnowballAt(_heldSnowball, new Point(_heldSnowball.X, _heldSnowball.Y));
             }
         }
 
+        _heldSnowball = null;
         _snowPointerCaptured = false;
         _snowGestureMode = SnowGestureMode.None;
-        SnowOverlayCanvas.ReleasePointerCapture(e.Pointer);
+        RootGrid.ReleasePointerCapture(e.Pointer);
         UpdateSnowVisuals();
         e.Handled = true;
+    }
+
+    private void RootGrid_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_snowPointerCaptured)
+            return;
+
+        if (_heldSnowball is not null)
+            _heldSnowball.IsFlying = false;
+        if (_buildingSnowball is not null && _buildingSnowball.Radius < 6)
+        {
+            _snowballs.Remove(_buildingSnowball);
+            SnowOverlayCanvas.Children.Remove(_buildingSnowball.Shape);
+        }
+        _heldSnowball = null;
+        _buildingSnowball = null;
+        _snowPointerCaptured = false;
+        _snowGestureMode = SnowGestureMode.None;
+        UpdateSnowVisuals();
     }
 
     private void MainContentScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)

@@ -1,3 +1,4 @@
+using Xunit;
 using SwiftShare;
 
 namespace SwiftShare.Tests;

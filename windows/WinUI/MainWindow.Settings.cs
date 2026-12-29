@@ -73,8 +73,8 @@ public sealed partial class MainWindow
         var snowEffectHint = new TextBlock
         {
             Text = AppLocalization.T(
-                "برف روی کادر بالایی جمع می‌شود؛ حرکت افقی گلولهٔ برفی می‌سازد و حرکت رو به بالا آن را پاک می‌کند.",
-                "Snow piles on the top card. Drag horizontally to roll a snowball, or swipe upward to clear it."),
+                "برف روی کادر جمع می‌شود؛ گلوله بساز، لمسش کن و با حرکت سریع پرتابش کن تا پس از برخورد پخش شود. حرکت رو به بالا برف را پاک می‌کند.",
+                "Build a snowball, pick it up, and flick to throw it. It falls under gravity and bursts into snow on the card; swipe upward to clear the snow."),
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 145, 167, 192)),
             FontSize = 11,
             TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [4.3.9]
+
+- Refine snowfall on Android and Windows with individually varied wind gusts, gentle vertical flutter, more natural drift, and a denser mix of flake sizes.
+- Increase the snow surface profile from 32 to 64 segments so drifts, landing points, and the path carved by a snowball are more detailed.
+- Make snowball building depend on real snow: rolling removes a rounded, radius-sized strip from the exact path under the ball, and the ball grows only in proportion to snow actually collected; bare areas do not create artificial snow.
+- Keep snow removal local and add regression tests proving that snow outside the rolling footprint remains untouched and an empty surface cannot produce a snowball.
+
 ## [4.3.8]
 
 - Increase Windows in-app updater download concurrency from four to six HTTP byte-range workers for large installers.

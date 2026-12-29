@@ -42,7 +42,7 @@ class SnowfallPhysicsTest {
     fun snowOnlyAccumulatesInsideTheMeasuredSupport() {
         assertEquals(null, SnowfallPhysics.segmentIndex(9f, 10f, 90f))
         assertEquals(0, SnowfallPhysics.segmentIndex(10f, 10f, 90f))
-        assertEquals(31, SnowfallPhysics.segmentIndex(90f, 10f, 90f))
+        assertEquals(63, SnowfallPhysics.segmentIndex(90f, 10f, 90f))
     }
 
     @Test
@@ -53,6 +53,29 @@ class SnowfallPhysicsTest {
         assertTrue(next[15] > next[14])
         assertTrue(next[15] > next[20])
         assertEquals(0f, profile[15], 0.0001f)
+    }
+
+    @Test
+    fun rollingSnowballScoopsOnlyItsRoundedTrackAndLeavesTheOriginalProfileUntouched() {
+        val profile = FloatArray(SnowfallPhysics.PROFILE_SEGMENTS) { 8f }
+        val centerIndex = SnowfallPhysics.segmentIndex(50f, 0f, 100f)!!
+
+        val scoop = SnowfallPhysics.scoopAt(profile, 50f, 0f, 100f, 12f, 10f)
+
+        assertTrue(scoop.removedDepth > 0f)
+        assertTrue(scoop.profile[centerIndex] < profile[centerIndex])
+        assertEquals(8f, scoop.profile[0], 0.0001f)
+        assertEquals(8f, profile[centerIndex], 0.0001f)
+    }
+
+    @Test
+    fun rollingOnBareSurfaceCannotCreateSnow() {
+        val empty = FloatArray(SnowfallPhysics.PROFILE_SEGMENTS)
+
+        val scoop = SnowfallPhysics.scoopAt(empty, 50f, 0f, 100f, 12f, 20f)
+
+        assertEquals(0f, scoop.removedDepth, 0.0001f)
+        assertTrue(scoop.profile.all { it == 0f })
     }
 
     @Test

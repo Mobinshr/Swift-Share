@@ -104,6 +104,9 @@ public sealed partial class MainWindow : Window
         public double Speed { get; set; }
         public double Wind { get; set; }
         public double DriftPhase { get; set; }
+        public double GustAmplitude { get; set; }
+        public double GustFrequency { get; set; }
+        public double VerticalFlutter { get; set; }
         public double Opacity { get; set; } = 1d;
     }
 
@@ -459,7 +462,7 @@ public sealed partial class MainWindow : Window
             SnowOverlayCanvas.Children.Add(_snowBase);
         }
 
-        while (_snowflakes.Count < 34)
+        while (_snowflakes.Count < 42)
         {
             var radius = 1.8 + _snowRandom.NextDouble() * 3.8;
             var flake = new SnowflakeVisual
@@ -478,6 +481,9 @@ public sealed partial class MainWindow : Window
                 Speed = 22.0 + _snowRandom.NextDouble() * 54.0,
                 Wind = (_snowRandom.NextDouble() - 0.5) * 28.0,
                 DriftPhase = _snowRandom.NextDouble() * Math.PI * 2,
+                GustAmplitude = 3.5 + _snowRandom.NextDouble() * 8.5,
+                GustFrequency = 0.55 + _snowRandom.NextDouble() * 1.15,
+                VerticalFlutter = 1.2 + _snowRandom.NextDouble() * 3.8,
                 Opacity = 0.76 + _snowRandom.NextDouble() * 0.24
             };
             _snowflakes.Add(flake);
@@ -518,14 +524,20 @@ public sealed partial class MainWindow : Window
         var sideFadeDistance = 76d;
         foreach (var flake in _snowflakes)
         {
-            var sway = Math.Sin(now.TimeOfDay.TotalSeconds * 1.65 + flake.DriftPhase) * 10d;
-            flake.X += (flake.Wind + sway * 0.18d) * deltaSeconds;
+            var elapsedSeconds = now.TimeOfDay.TotalSeconds;
+            var phase = elapsedSeconds * 1.65d + flake.DriftPhase;
+            var sway = Math.Sin(phase) * 10d;
+            var gust = Math.Sin(elapsedSeconds * flake.GustFrequency + flake.DriftPhase * 1.73d) *
+                flake.GustAmplitude;
+            var flutter = Math.Sin(elapsedSeconds * 2.45d + flake.DriftPhase * 1.31d) *
+                flake.VerticalFlutter;
+            flake.X += (flake.Wind + gust + sway * 0.12d) * deltaSeconds;
             if (flake.X < -flake.Shape.Width)
                 flake.X = width + flake.Shape.Width;
             else if (flake.X > width + flake.Shape.Width)
                 flake.X = -flake.Shape.Width;
 
-            flake.Y += flake.Speed * deltaSeconds;
+            flake.Y += (flake.Speed + flutter) * deltaSeconds;
             var centerX = flake.X + flake.Shape.Width / 2d;
             var segment = SnowfallPhysics.SegmentIndex(centerX, snowBounds.X, snowBounds.Width);
             if (segment.HasValue)
@@ -540,7 +552,8 @@ public sealed partial class MainWindow : Window
                     flake.Shape.Height / 2d,
                     localSurfaceY))
                 {
-                    var depositedSnow = 0.30 + _snowRandom.NextDouble() * 0.24;
+                    var depositedSnow = 0.18 + flake.Shape.Width * 0.055 +
+                        _snowRandom.NextDouble() * 0.16;
                     SnowfallPhysics.AccumulateAt(_snowProfile, segment.Value, depositedSnow, 42);
                     flake.Y = -(12 + _snowRandom.NextDouble() * 48);
                     flake.X = _snowRandom.NextDouble() * width;
@@ -856,11 +869,21 @@ public sealed partial class MainWindow : Window
         {
             case SnowGestureMode.Rolling:
                 _buildingSnowball ??= CreateSnowballVisual();
-                _buildingSnowball.Radius = Math.Min(32, _buildingSnowball.Radius + Math.Abs(deltaX) * 0.16);
                 _buildingSnowball.IsOnSnowPile = true;
                 var snowBounds = ConnectionSnowBounds;
+                var rollingX = Math.Clamp(
+                    position.X, snowBounds.X, snowBounds.X + snowBounds.Width);
+                var collectedSnow = SnowfallPhysics.ScoopAt(
+                    _snowProfile,
+                    rollingX,
+                    snowBounds.X,
+                    snowBounds.Width,
+                    _buildingSnowball.Radius,
+                    Math.Abs(deltaX));
+                _buildingSnowball.Radius = Math.Min(
+                    32, _buildingSnowball.Radius + collectedSnow * 0.55);
                 _buildingSnowball.X = Math.Clamp(
-                    position.X,
+                    rollingX,
                     snowBounds.X + _buildingSnowball.Radius,
                     Math.Max(snowBounds.X + _buildingSnowball.Radius,
                         snowBounds.X + snowBounds.Width - _buildingSnowball.Radius));
@@ -868,10 +891,6 @@ public sealed partial class MainWindow : Window
                 _buildingSnowball.Y = SnowfallPhysics.SurfaceYAt(
                     rollingGroundY, _snowProfile, _buildingSnowball.X,
                     snowBounds.X, snowBounds.Width) - _buildingSnowball.Radius;
-                var rollingSegment = SnowfallPhysics.SegmentIndex(
-                    _buildingSnowball.X, snowBounds.X, snowBounds.Width);
-                if (rollingSegment.HasValue)
-                    SnowfallPhysics.EraseAt(_snowProfile, rollingSegment.Value, Math.Abs(deltaX) * 0.035);
                 break;
 
             case SnowGestureMode.Clearing:

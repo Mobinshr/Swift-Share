@@ -2,7 +2,7 @@ namespace SwiftShare;
 
 internal static class SnowfallPhysics
 {
-    internal const int ProfileSegments = 32;
+    internal const int ProfileSegments = 64;
 
     internal static double SurfaceY(double groundY, double snowDepth) =>
         Math.Max(0d, groundY - Math.Max(0d, snowDepth));
@@ -97,6 +97,47 @@ internal static class SnowfallPhysics
             var spread = distance switch { 0 => 1d, 1 => 0.62d, _ => 0.24d };
             profile[target] = Math.Max(0d, profile[target] - amount * spread);
         }
+    }
+
+    internal static double ScoopAt(
+        double[] profile,
+        double centerX,
+        double left,
+        double width,
+        double snowballRadius,
+        double traveledDistance,
+        double scoopRate = 0.20d)
+    {
+        if (profile.Length == 0 || width <= 0d || traveledDistance <= 0d || scoopRate <= 0d)
+            return 0d;
+
+        var segmentWidth = width / profile.Length;
+        var footprintRadius = Math.Max(
+            Math.Max(0d, snowballRadius) * 0.82d,
+            segmentWidth * 0.75d);
+        var removedWeighted = 0d;
+        var totalWeight = 0d;
+
+        for (var index = 0; index < profile.Length; index++)
+        {
+            var segmentCenter = left + (index + 0.5d) * segmentWidth;
+            var normalizedDistance = Math.Abs(segmentCenter - centerX) / footprintRadius;
+            if (normalizedDistance > 1d)
+                continue;
+
+            var weight = Math.Max(0d, 1d - normalizedDistance * normalizedDistance);
+            if (weight <= 0d)
+                continue;
+
+            var available = Math.Max(0d, profile[index]);
+            var requested = traveledDistance * scoopRate * weight;
+            var removed = Math.Min(available, requested);
+            profile[index] = Math.Max(0d, available - removed);
+            removedWeighted += removed * weight;
+            totalWeight += weight;
+        }
+
+        return totalWeight > 0d ? removedWeighted / totalWeight : 0d;
     }
 
     internal static double MaximumDepth(double[] profile) =>

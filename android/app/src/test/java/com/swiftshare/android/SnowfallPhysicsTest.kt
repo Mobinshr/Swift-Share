@@ -59,6 +59,20 @@ class SnowfallPhysicsTest {
     }
 
     @Test
+    fun snowfallSupportIsLimitedToTheConnectionCardWidth() {
+        assertFalse(SnowfallPhysics.isInsideSupport(9f, 10f, 90f))
+        assertTrue(SnowfallPhysics.isInsideSupport(50f, 10f, 90f))
+        assertFalse(SnowfallPhysics.isInsideSupport(91f, 10f, 90f))
+    }
+
+    @Test
+    fun unsupportedFlakesFadeBeforeReachingTheCardTopEdge() {
+        assertEquals(1f, SnowfallPhysics.edgeFadeAlpha(20f, 100f, 40f), 0.0001f)
+        assertEquals(0.5f, SnowfallPhysics.edgeFadeAlpha(80f, 100f, 40f), 0.0001f)
+        assertEquals(0f, SnowfallPhysics.edgeFadeAlpha(100f, 100f, 40f), 0.0001f)
+    }
+
+    @Test
     fun inactiveGesturesDoNotConsumeScrollingTouches() {
         assertFalse(SnowfallPhysics.shouldConsumeDrag(-1))
         assertFalse(SnowfallPhysics.shouldConsumeDrag(0))

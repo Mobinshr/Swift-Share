@@ -37,12 +37,41 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherQueueTimer _updateTimer;
     private readonly DispatcherQueueTimer _updateBlinkTimer;
     private readonly DispatcherQueueTimer _chatBlinkTimer;
+    private readonly DispatcherQueueTimer _greetingTimer;
     private readonly DispatcherQueueTimer _wifiDiscoveryTimer;
     private readonly DispatcherQueueTimer _snowTimer;
     private readonly List<SnowflakeVisual> _snowflakes = new();
     private readonly List<SnowBurstVisual> _snowBurstParticles = new();
     private readonly List<SnowballVisual> _snowballs = new();
     private readonly Random _snowRandom = new();
+    private static readonly string[] HourlyGreetings =
+    {
+        "Still up? Take it easy!",
+        "Hope your night is peaceful!",
+        "Quiet hours, what are you up to!",
+        "A new day is getting closer!",
+        "Ready for a fresh start!",
+        "Good morning!",
+        "Rise and shine!",
+        "How's your morning going!",
+        "Have a wonderful morning!",
+        "What's on your agenda today!",
+        "Take a little break!",
+        "How is your day going!",
+        "Enjoy your day!",
+        "How's everything going!",
+        "What are you working on!",
+        "Hope your afternoon is going well!",
+        "How has your day been!",
+        "Good evening!",
+        "How are you doing tonight!",
+        "What are you up to this evening!",
+        "Time to slow down a little!",
+        "How was your day!",
+        "Have a peaceful night!",
+        "Sweet dreams!"
+    };
+    private int _lastGreetingHour = -1;
     private Border? _snowBase;
     private SnowballVisual? _buildingSnowball;
     private SnowballVisual? _heldSnowball;
@@ -65,7 +94,6 @@ public sealed partial class MainWindow : Window
     private bool _updateBlinkPhase;
     private bool _chatBlinkPhase;
     private bool _hasUnreadChatMessages;
-    private bool? _mainContentUsesCompactLayout;
 
     private sealed class SnowflakeVisual
     {
@@ -178,20 +206,20 @@ public sealed partial class MainWindow : Window
             {
                 _snowTimer.Stop();
             }
-            else if (_preferences.SnowEffectEnabled && SnowOverlayCanvas.ActualWidth > 1)
+            else if (ShouldShowSnowfall && SnowOverlayCanvas.ActualWidth > 1)
             {
                 _snowLastFrameUtc = DateTime.UtcNow;
                 _snowTimer.Start();
             }
         };
         SnowOverlayCanvas.SizeChanged += SnowOverlayCanvas_SizeChanged;
+        ConnectionCardBorder.SizeChanged += (_, _) => UpdateSnowVisuals();
         MainContentScrollViewer.SizeChanged += MainContentScrollViewer_SizeChanged;
         _preferences.PreferredTransport = "wifi";
         _preferences.Save();
 
         GroupDevicesList.ItemsSource = _wifiDevices;
         IncomingShareList.ItemsSource = _incomingShares;
-        VersionText.Text = "v" + UpdateManager.CurrentVersion;
 
         _wifiDiscoveryTimer = DispatcherQueue.CreateTimer();
         _wifiDiscoveryTimer.Interval = TimeSpan.FromSeconds(20);
@@ -229,7 +257,12 @@ public sealed partial class MainWindow : Window
                 ? 0
                 : _chatBlinkPhase ? 0.48 : 0.04;
         };
+        _greetingTimer = DispatcherQueue.CreateTimer();
+        _greetingTimer.Interval = TimeSpan.FromMinutes(1);
+        _greetingTimer.IsRepeating = true;
+        _greetingTimer.Tick += (_, _) => UpdateHourlyGreeting();
         ApplyLanguageToUi();
+        UpdateHourlyGreeting();
 
         _updateTimer.Tick += async (_, _) =>
         {
@@ -246,6 +279,7 @@ public sealed partial class MainWindow : Window
         {
             AttachSoftButtonInteractions(RootGrid);
             ConfigureSnowEffect(_preferences.SnowEffectEnabled);
+            _greetingTimer.Start();
             if (_isStarted) return;
             _isStarted = true;
             AppDiagnostics.Info("Startup", $"WinUI 3 main window ready. Version={UpdateManager.CurrentVersion}");
@@ -266,6 +300,7 @@ public sealed partial class MainWindow : Window
             _updateTimer.Stop();
             _updateBlinkTimer.Stop();
             _chatBlinkTimer.Stop();
+            _greetingTimer.Stop();
             _snowTimer.Stop();
             ReleaseTransferExecutionStateOnClose();
             _wifiConnectionRequested = false;
@@ -275,52 +310,92 @@ public sealed partial class MainWindow : Window
     }
 
 
+    private bool ShouldShowSnowfall =>
+        _preferences.SnowEffectEnabled &&
+        !_wifiDevices.Any(peer => peer.IsReachableForSending);
+
+    private Rect ConnectionSnowBounds
+    {
+        get
+        {
+            try
+            {
+                if (ConnectionCardBorder.ActualWidth > 1 && SnowOverlayCanvas.ActualWidth > 1)
+                {
+                    var topLeft = ConnectionCardBorder.TransformToVisual(SnowOverlayCanvas)
+                        .TransformPoint(new Point(0, 0));
+                    return new Rect(topLeft.X, topLeft.Y,
+                        ConnectionCardBorder.ActualWidth, ConnectionCardBorder.ActualHeight);
+                }
+            }
+            catch
+            {
+                // Initial layout can briefly make the transform unavailable.
+            }
+
+            return new Rect(0, 0, 0, 0);
+        }
+    }
+
     private double SnowGroundY
     {
         get
         {
             try
             {
-                if (SnowPileAnchor.ActualHeight > 1 && SnowOverlayCanvas.ActualHeight > 1)
+                if (SnowPileAnchor.ActualHeight > 0 && SnowOverlayCanvas.ActualHeight > 1)
                 {
-                    var anchorPoint = SnowPileAnchor.TransformToVisual(SnowOverlayCanvas)
-                        .TransformPoint(new Point(0, SnowPileAnchor.ActualHeight - 10));
-                    return Math.Clamp(anchorPoint.Y, 12, Math.Max(12, SnowOverlayCanvas.ActualHeight - 10));
+                    var point = SnowPileAnchor.TransformToVisual(SnowOverlayCanvas)
+                        .TransformPoint(new Point(0, SnowPileAnchor.ActualHeight));
+                    return Math.Clamp(point.Y, 0, SnowOverlayCanvas.ActualHeight);
                 }
             }
             catch
             {
                 // During initial layout, keep the pile at a safe fallback position.
             }
-            return Math.Max(12, SnowOverlayCanvas.ActualHeight - 120);
+
+            return Math.Max(0, ConnectionSnowBounds.Y);
         }
+    }
+
+    private void ClearSnowEffectState()
+    {
+        _snowTimer.Stop();
+        SnowOverlayCanvas.Visibility = Visibility.Collapsed;
+        SnowOverlayCanvas.Children.Clear();
+        _snowflakes.Clear();
+        _snowBurstParticles.Clear();
+        _snowballs.Clear();
+        _snowBase = null;
+        _snowDepth = 0;
+        _snowflakesInitialized = false;
+        _snowPointerCaptured = false;
+        _snowGestureMode = SnowGestureMode.None;
+        _hasLastSnowHoverPoint = false;
+        _buildingSnowball = null;
+        _heldSnowball = null;
     }
 
     private void ConfigureSnowEffect(bool enabled)
     {
         if (!enabled)
         {
-            _snowTimer.Stop();
-            SnowOverlayCanvas.Visibility = Visibility.Collapsed;
-            SnowPileAnchor.Height = 0;
-            SnowPileAnchor.Margin = new Thickness(0);
-            SnowOverlayCanvas.Children.Clear();
-            _snowflakes.Clear();
-            _snowBurstParticles.Clear();
-            _snowballs.Clear();
-            _snowBase = null;
-            _snowDepth = 0;
-            _snowflakesInitialized = false;
-            _snowPointerCaptured = false;
-            _snowGestureMode = SnowGestureMode.None;
-            _hasLastSnowHoverPoint = false;
-            _buildingSnowball = null;
-            _heldSnowball = null;
+            ClearSnowEffectState();
             return;
         }
 
-        SnowPileAnchor.Height = 118;
-        SnowPileAnchor.Margin = new Thickness(0, 0, 0, -10);
+        UpdateSnowEffectVisibility();
+    }
+
+    private void UpdateSnowEffectVisibility()
+    {
+        if (!ShouldShowSnowfall)
+        {
+            ClearSnowEffectState();
+            return;
+        }
+
         SnowOverlayCanvas.Visibility = Visibility.Visible;
         EnsureSnowVisuals();
         if (_isWindowActive && SnowOverlayCanvas.ActualWidth > 1)
@@ -330,9 +405,19 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void UpdateHourlyGreeting()
+    {
+        var hour = DateTime.Now.Hour;
+        if (hour == _lastGreetingHour)
+            return;
+
+        _lastGreetingHour = hour;
+        HourlyGreetingText.Text = HourlyGreetings[hour];
+    }
+
     private void EnsureSnowVisuals()
     {
-        if (!_preferences.SnowEffectEnabled || SnowOverlayCanvas.ActualWidth <= 1 ||
+        if (!ShouldShowSnowfall || SnowOverlayCanvas.ActualWidth <= 1 ||
             SnowOverlayCanvas.ActualHeight <= 1)
             return;
 
@@ -372,7 +457,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateSnowEffectFrame()
     {
-        if (!_preferences.SnowEffectEnabled)
+        if (!ShouldShowSnowfall)
             return;
 
         EnsureSnowVisuals();
@@ -401,11 +486,15 @@ public sealed partial class MainWindow : Window
             if (SnowfallPhysics.HasLanded(flake.Y, flake.Shape.Height, snowSurfaceY))
             {
                 var depositedSnow = 0.28 + _snowRandom.NextDouble() * 0.18;
-                _snowDepth = SnowfallPhysics.Accumulate(_snowDepth, depositedSnow, 22);
+                _snowDepth = SnowfallPhysics.Accumulate(_snowDepth, depositedSnow, 54);
                 flake.Y = -_snowRandom.NextDouble() * height * 0.18;
                 flake.NormalizedX = _snowRandom.NextDouble();
             }
-            Canvas.SetLeft(flake.Shape, Math.Clamp(flake.NormalizedX * width, 0, Math.Max(0, width - flake.Shape.Width)));
+            var snowBounds = ConnectionSnowBounds;
+            var flakeX = snowBounds.X + flake.NormalizedX * Math.Max(0, snowBounds.Width - flake.Shape.Width);
+            Canvas.SetLeft(flake.Shape, Math.Clamp(
+                flakeX, snowBounds.X,
+                Math.Max(snowBounds.X, snowBounds.X + snowBounds.Width - flake.Shape.Width)));
             Canvas.SetTop(flake.Shape, flake.Y);
         }
 
@@ -524,9 +613,10 @@ public sealed partial class MainWindow : Window
 
         if (_snowBase is not null)
         {
-            _snowBase.Width = width;
+            var snowBounds = ConnectionSnowBounds;
+            _snowBase.Width = snowBounds.Width;
             _snowBase.Height = _snowDepth;
-            Canvas.SetLeft(_snowBase, 0);
+            Canvas.SetLeft(_snowBase, snowBounds.X);
             Canvas.SetTop(_snowBase, SnowGroundY - _snowDepth);
         }
 
@@ -543,7 +633,7 @@ public sealed partial class MainWindow : Window
 
     private void SnowOverlayCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!_preferences.SnowEffectEnabled)
+        if (!ShouldShowSnowfall)
             return;
         EnsureSnowVisuals();
         UpdateSnowVisuals();
@@ -573,7 +663,7 @@ public sealed partial class MainWindow : Window
 
     private void RootGrid_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (!_preferences.SnowEffectEnabled || _snowPointerCaptured)
+        if (!ShouldShowSnowfall || _snowPointerCaptured)
             return;
 
         _hasLastSnowHoverPoint = false;
@@ -592,9 +682,11 @@ public sealed partial class MainWindow : Window
         else
         {
             var groundY = SnowGroundY;
+            var snowBounds = ConnectionSnowBounds;
             var snowSurfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
             var snowTouchZone = snowSurfaceY - Math.Max(_snowDepth, 8) - 25;
-            if (position.Y < snowTouchZone || position.Y > groundY + 12)
+            if (position.X < snowBounds.X || position.X > snowBounds.X + snowBounds.Width ||
+                position.Y < snowTouchZone || position.Y > groundY + 12)
                 return;
             _snowGestureMode = SnowGestureMode.Pending;
         }
@@ -620,7 +712,7 @@ public sealed partial class MainWindow : Window
 
     private void RootGrid_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (!_preferences.SnowEffectEnabled)
+        if (!ShouldShowSnowfall)
             return;
 
         var pointerPoint = e.GetCurrentPoint(RootGrid);
@@ -674,10 +766,12 @@ public sealed partial class MainWindow : Window
                 _buildingSnowball ??= CreateSnowballVisual();
                 _buildingSnowball.Radius = Math.Min(32, _buildingSnowball.Radius + Math.Abs(deltaX) * 0.16);
                 _buildingSnowball.IsOnSnowPile = true;
+                var snowBounds = ConnectionSnowBounds;
                 _buildingSnowball.X = Math.Clamp(
                     position.X,
-                    _buildingSnowball.Radius,
-                    Math.Max(_buildingSnowball.Radius, SnowOverlayCanvas.ActualWidth - _buildingSnowball.Radius));
+                    snowBounds.X + _buildingSnowball.Radius,
+                    Math.Max(snowBounds.X + _buildingSnowball.Radius,
+                        snowBounds.X + snowBounds.Width - _buildingSnowball.Radius));
                 _buildingSnowball.Y = SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth) - _buildingSnowball.Radius;
                 _snowDepth = Math.Max(0, _snowDepth - Math.Abs(deltaX) * 0.035);
                 break;
@@ -715,8 +809,8 @@ public sealed partial class MainWindow : Window
 
     private void EraseSnowUnderMouse(Point position)
     {
-        var width = SnowOverlayCanvas.ActualWidth;
-        if (width <= 1 || _snowDepth <= 0.01)
+        var snowBounds = ConnectionSnowBounds;
+        if (snowBounds.Width <= 1 || _snowDepth <= 0.01)
         {
             _hasLastSnowHoverPoint = false;
             return;
@@ -725,7 +819,7 @@ public sealed partial class MainWindow : Window
         var groundY = SnowGroundY;
         var surfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
         const double brushRadius = 28;
-        var isOverSnow = position.X >= 0 && position.X <= width &&
+        var isOverSnow = position.X >= snowBounds.X && position.X <= snowBounds.X + snowBounds.Width &&
             position.Y >= surfaceY - brushRadius &&
             position.Y <= groundY + 10;
 
@@ -826,44 +920,12 @@ public sealed partial class MainWindow : Window
 
     private void MainContentScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        // Base the breakpoint on the stable viewport, not the content grid whose
-        // own column changes can alter its measured width and cause layout oscillation.
         var viewportWidth = e.NewSize.Width;
         if (!double.IsFinite(viewportWidth) || viewportWidth <= 0)
             return;
 
-        var contentWidth = Math.Min(1220d, Math.Max(0d, viewportWidth - 52d));
-        MainContentGrid.Width = contentWidth;
-
-        var compact = contentWidth < 920d;
-        if (_mainContentUsesCompactLayout == compact)
-            return;
-
-        _mainContentUsesCompactLayout = compact;
-        if (compact)
-        {
-            MainContentGrid.RowSpacing = 20;
-            MainContentGrid.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
-            MainContentGrid.ColumnDefinitions[1].Width = new GridLength(0);
-            MainContentGrid.ColumnSpacing = 0;
-            Grid.SetColumn(TransferPanel, 0);
-            Grid.SetRow(TransferPanel, 1);
-            Grid.SetColumn(ConversationPanel, 0);
-            Grid.SetColumnSpan(ConversationPanel, 1);
-            Grid.SetRow(ConversationPanel, 2);
-        }
-        else
-        {
-            MainContentGrid.RowSpacing = 18;
-            MainContentGrid.ColumnDefinitions[0].Width = new GridLength(1.12, GridUnitType.Star);
-            MainContentGrid.ColumnDefinitions[1].Width = new GridLength(0.88, GridUnitType.Star);
-            MainContentGrid.ColumnSpacing = 20;
-            Grid.SetColumn(TransferPanel, 1);
-            Grid.SetRow(TransferPanel, 0);
-            Grid.SetColumn(ConversationPanel, 0);
-            Grid.SetColumnSpan(ConversationPanel, 2);
-            Grid.SetRow(ConversationPanel, 1);
-        }
+        MainContentGrid.Width = Math.Min(860d, Math.Max(0d, viewportWidth - 48d));
+        UpdateSnowVisuals();
     }
 
     private void ApplyLanguageToUi()
@@ -875,8 +937,6 @@ public sealed partial class MainWindow : Window
         ChatPageTitle.Text = english ? "Conversation" : "گفت‌وگو";
         ChatInputText.PlaceholderText = english ? "Write a message…" : "پیامت را بنویس…";
         ConnectionTitleText.Text = english ? "Direct connection" : "اتصال مستقیم";
-        TransferStateLabelText.Text = english ? "Transfer status" : "وضعیت انتقال";
-        EncryptedBadgeText.Text = english ? "Unencrypted" : "بدون رمزنگاری";
         CreateGroupButton.Content = english ? "Create group" : "ایجاد گروه";
         JoinGroupButton.Content = english ? "Join group" : "پیوستن به گروه";
         DevicesTitleText.Text = english ? "Paired devices" : "دستگاه‌های جفت‌شده";
@@ -884,7 +944,6 @@ public sealed partial class MainWindow : Window
             ? "After pairing, the destination device appears here."
             : "پس از جفت‌سازی، دستگاه مقصد اینجا نمایش داده می‌شود.";
         RefreshDevicesButton.Content = english ? "Search again" : "جست‌وجوی دوباره";
-        TransferTitleText.Text = english ? "File transfer" : "انتقال فایل";
         TransferQueueText.Text = english ? "File 1 of 1" : "فایل ۱ از ۱";
         TransferEtaText.Text = "";
         TransferActivityText.Text = "";
@@ -896,10 +955,6 @@ public sealed partial class MainWindow : Window
             : "هنوز فایلی دریافت نشده است.";
         ConversationEmptyText.Visibility = _incomingShares.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         IncomingShareCountText.Text = english ? $"{_incomingShares.Count} files" : $"{_incomingShares.Count} فایل";
-        SecurityTitleText.Text = english ? "Connection warning" : "هشدار امنیت اتصال";
-        SecurityDetailsText.Text = english
-            ? "Wi-Fi traffic is unencrypted. Use a private hotspot only."
-            : "انتقال Wi-Fi رمزنگاری نمی‌شود؛ فقط از هات‌اسپات خصوصی استفاده کن.";
         InvitationCopyButton.Content = english ? "Copy invitation" : "کپی کد دعوت";
         RefreshUpdateIndicator();
         GroupConnectionStatus.Text = english

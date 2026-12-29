@@ -10,6 +10,7 @@
 - Accumulate snow only when flakes land and make the snow pile affect rolling and thrown-snowball collisions.
 - Expand the snow interaction over the entire app: build and keep multiple snowballs without a fixed count limit, drag any ball to any screen area, and flick it to throw or release gently to burst it at the chosen spot.
 - On Windows, brush accumulated snow and resting snowballs away by moving the mouse over them without pressing any mouse button; ordinary controls remain unaffected.
+- Center the Windows direct-connection screen, move transfer progress above it, place the snowfall along the card's top edge, hide the snow when a paired device is reachable, and show an English local-time greeting that changes each hour.
 
 ## [4.3.6]
 

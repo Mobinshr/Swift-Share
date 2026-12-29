@@ -18,6 +18,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.animateContentSize
+import kotlin.math.sin
+import kotlin.math.abs
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import kotlin.math.cos
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -211,6 +222,8 @@ internal fun MainScreen(
     onSelectWifi: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenChat: () -> Unit,
+    hasUnreadChatMessages: Boolean,
+    snowEffectEnabled: Boolean,
     onCreateGroup: () -> Unit,
     onJoinGroup: () -> Unit,
     groupInvitation: String,
@@ -238,12 +251,13 @@ internal fun MainScreen(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings, onOpenChat) }
+        item { HomeTopBar(updateAvailable, hasUnreadChatMessages, onOpenUpdates, onOpenSettings, onOpenChat) }
         item {
             ConnectionStatusBanner(
                 connected = connected,
                 deviceName = wifiDevices.firstOrNull { it.host == selectedWifiHost }?.name
-                    ?: wifiDevices.firstOrNull()?.name
+                    ?: wifiDevices.firstOrNull()?.name,
+                snowEffectEnabled = snowEffectEnabled
             )
         }
         if (sending) {
@@ -377,13 +391,29 @@ internal fun IncomingTransferDialog(
 
 
 @androidx.compose.runtime.Composable
-private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOpenSettings: () -> Unit, onOpenChat: () -> Unit) {
+private fun HomeTopBar(
+    updateAvailable: Boolean,
+    hasUnreadChatMessages: Boolean,
+    onOpenUpdates: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenChat: () -> Unit
+) {
     val updateTransition = rememberInfiniteTransition(label = "update-indicator")
     val updatePulse by updateTransition.animateFloat(
         initialValue = 1f,
         targetValue = if (updateAvailable) 0.28f else 1f,
         animationSpec = infiniteRepeatable(animation = tween(760, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
         label = "update-indicator-pulse"
+    )
+    val chatTransition = rememberInfiniteTransition(label = "chat-unread-indicator")
+    val chatUnreadPulse by chatTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (hasUnreadChatMessages) 0.48f else 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(620, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "chat-unread-pulse"
     )
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 2.dp),
@@ -395,6 +425,13 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
                 modifier = Modifier.size(42.dp).clip(CircleShape).softClickable(onClick = onOpenChat),
                 contentAlignment = Alignment.Center
             ) {
+                if (hasUnreadChatMessages) {
+                    Box(
+                        Modifier.size(30.dp)
+                            .graphicsLayer { alpha = chatUnreadPulse }
+                            .background(SharePalette.Mint, CircleShape)
+                    )
+                }
                 Icon(
                     imageVector = Icons.Rounded.ChatBubbleOutline,
                     contentDescription = if (AppLanguage.currentLanguage == "en") "Open conversation" else "گفت‌وگو",
@@ -433,7 +470,8 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
 @androidx.compose.runtime.Composable
 private fun ConnectionStatusBanner(
     connected: Boolean,
-    deviceName: String?
+    deviceName: String?,
+    snowEffectEnabled: Boolean
 ) {
     val iconScale by animateFloatAsState(
         targetValue = if (connected) 1f else 0.94f,
@@ -441,11 +479,11 @@ private fun ConnectionStatusBanner(
         label = "connection-status-scale"
     )
     Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
+        modifier = Modifier.fillMaxWidth().height(if (snowEffectEnabled) 132.dp else 44.dp),
+        contentAlignment = Alignment.BottomCenter
     ) {
         Surface(
-            modifier = Modifier.animateContentSize(
+            modifier = Modifier.heightIn(min = 44.dp).animateContentSize(
                 animationSpec = tween(240, easing = FastOutSlowInEasing)
             ),
             shape = RoundedCornerShape(50),
@@ -485,6 +523,257 @@ private fun ConnectionStatusBanner(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        if (snowEffectEnabled) {
+            SnowEffectLayer(Modifier.fillMaxSize())
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun SnowEffectLayer(modifier: Modifier = Modifier) {
+    data class BurstParticle(val position: Offset, val velocity: Offset, val life: Float)
+
+    var frame by remember { mutableStateOf(0) }
+    var snowDepth by remember { mutableFloatStateOf(0f) }
+    var snowballRadius by remember { mutableFloatStateOf(0f) }
+    var snowballCenter by remember { mutableStateOf(Offset.Zero) }
+    var snowballVelocity by remember { mutableStateOf(Offset.Zero) }
+    var snowballVisible by remember { mutableStateOf(false) }
+    var snowballInFlight by remember { mutableStateOf(false) }
+    var burstParticles by remember { mutableStateOf(emptyList<BurstParticle>()) }
+    var canvasSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+
+    val density = LocalDensity.current.density
+    val groundInsetPx = 44f * density
+    val maxSnowDepthPx = 18f * density
+    val maxBallRadiusPx = 28f * density
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(32L)
+            frame = (frame + 1) % 100_000
+            val width = canvasSize.width.toFloat()
+            val height = canvasSize.height.toFloat()
+            if (width > 1f && height > groundInsetPx) {
+                val dt = 0.032f
+                val groundY = height - groundInsetPx
+                snowDepth = (snowDepth + 0.075f).coerceAtMost(maxSnowDepthPx)
+
+                if (snowballInFlight && snowballRadius > 0f) {
+                    var nextX = snowballCenter.x + snowballVelocity.x * dt
+                    var nextY = snowballCenter.y + snowballVelocity.y * dt
+                    var nextVelocityX = snowballVelocity.x
+                    var nextVelocityY = snowballVelocity.y + 1_850f * dt
+                    if (nextX - snowballRadius < 0f) {
+                        nextX = snowballRadius
+                        nextVelocityX = abs(nextVelocityX) * 0.58f
+                    } else if (nextX + snowballRadius > width) {
+                        nextX = width - snowballRadius
+                        nextVelocityX = -abs(nextVelocityX) * 0.58f
+                    }
+                    if (nextY - snowballRadius < 2f) {
+                        nextY = snowballRadius + 2f
+                        nextVelocityY = abs(nextVelocityY) * 0.56f
+                    }
+
+                    if (nextY + snowballRadius >= groundY && nextVelocityY > 0f) {
+                        val impactX = nextX.coerceIn(snowballRadius, width - snowballRadius)
+                        snowballCenter = Offset(impactX, groundY - snowballRadius)
+                        snowballVisible = false
+                        snowballInFlight = false
+                        snowDepth = (snowDepth + snowballRadius * 0.24f).coerceAtMost(maxSnowDepthPx)
+                        val impactParticles = List(16) { index ->
+                            val angle = index * (2f * Math.PI.toFloat() / 16f)
+                            val speed = 190f + (index % 4) * 52f
+                            BurstParticle(
+                                position = Offset(impactX, groundY - 2f),
+                                velocity = Offset(
+                                    kotlin.math.cos(angle) * speed,
+                                    kotlin.math.sin(angle) * speed - 95f
+                                ),
+                                life = 0.62f
+                            )
+                        }
+                        burstParticles = burstParticles + impactParticles
+                        snowballRadius = 0f
+                        snowballVelocity = Offset.Zero
+                    } else {
+                        snowballCenter = Offset(nextX, nextY)
+                        snowballVelocity = Offset(nextVelocityX, nextVelocityY)
+                    }
+                }
+
+                burstParticles = burstParticles.mapNotNull { particle ->
+                    val nextVelocity = Offset(particle.velocity.x, particle.velocity.y + 1_050f * dt)
+                    val nextPosition = particle.position + nextVelocity * dt
+                    val nextLife = particle.life - dt
+                    if (nextLife <= 0f) null
+                    else particle.copy(position = nextPosition, velocity = nextVelocity, life = nextLife)
+                }
+            }
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .onSizeChanged { canvasSize = it }
+            .pointerInput(Unit) {
+                val groundInset = 44.dp.toPx()
+                val maxRadius = 28.dp.toPx()
+                var gestureStart = Offset.Zero
+                var holdOffset = Offset.Zero
+                var gestureMode = 0 // 0=pending/none, 1=rolling, 2=clearing, 3=holding
+                var velocityTracker = VelocityTracker()
+
+                detectDragGestures(
+                    onDragStart = { position ->
+                        gestureStart = position
+                        velocityTracker = VelocityTracker().also {
+                            it.addPosition(android.os.SystemClock.uptimeMillis(), position)
+                        }
+                        val groundY = size.height.toFloat() - groundInset
+                        val onSnowball = snowballVisible && !snowballInFlight &&
+                            snowballRadius > 5f && (position - snowballCenter).getDistance() <= snowballRadius + 18.dp.toPx()
+                        gestureMode = when {
+                            onSnowball -> {
+                                holdOffset = snowballCenter - position
+                                3
+                            }
+                            position.y >= groundY - maxOf(snowDepth, 8.dp.toPx()) - 22.dp.toPx() &&
+                                position.y <= groundY + 12.dp.toPx() -> 0
+                            else -> -1
+                        }
+                    },
+                    onDrag = { change, dragAmount ->
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        val groundY = size.height.toFloat() - groundInset
+                        val total = change.position - gestureStart
+                        if (gestureMode == 0) {
+                            if (abs(total.x) > 8.dp.toPx() && abs(total.x) > abs(total.y) * 1.15f) {
+                                gestureMode = 1
+                            } else if (total.y < -8.dp.toPx() && abs(total.y) > abs(total.x) * 1.15f) {
+                                gestureMode = 2
+                            }
+                        }
+
+                        when (gestureMode) {
+                            1 -> {
+                                snowballInFlight = false
+                                snowballVisible = true
+                                snowballRadius = (snowballRadius + abs(dragAmount.x) * 0.075f).coerceAtMost(maxRadius)
+                                val width = size.width.toFloat()
+                                snowballCenter = Offset(
+                                    change.position.x.coerceIn(snowballRadius, (width - snowballRadius).coerceAtLeast(snowballRadius)),
+                                    groundY - snowballRadius
+                                )
+                                snowballVelocity = Offset.Zero
+                                snowDepth = (snowDepth - abs(dragAmount.x) * 0.018f).coerceAtLeast(0f)
+                            }
+                            2 -> {
+                                snowDepth = (snowDepth - abs(dragAmount.y) * 0.15f).coerceAtLeast(0f)
+                                snowballVisible = false
+                                snowballInFlight = false
+                                snowballRadius = 0f
+                                snowballVelocity = Offset.Zero
+                            }
+                            3 -> {
+                                val width = size.width.toFloat()
+                                snowballCenter = Offset(
+                                    (change.position.x + holdOffset.x).coerceIn(snowballRadius, (width - snowballRadius).coerceAtLeast(snowballRadius)),
+                                    (change.position.y + holdOffset.y).coerceIn(snowballRadius + 2f, (groundY - snowballRadius).coerceAtLeast(snowballRadius + 2f))
+                                )
+                            }
+                        }
+                        change.consume()
+                    },
+                    onDragEnd = {
+                        if (gestureMode == 3 && snowballRadius > 0f) {
+                            val velocity = velocityTracker.calculateVelocity()
+                            val launchVelocity = Offset(
+                                velocity.x.coerceIn(-2_200f, 2_200f) * 0.72f,
+                                velocity.y.coerceIn(-2_200f, 2_200f) * 0.72f
+                            )
+                            val speed = kotlin.math.sqrt(
+                                launchVelocity.x * launchVelocity.x + launchVelocity.y * launchVelocity.y
+                            )
+                            if (speed > 300f) {
+                                snowballVelocity = launchVelocity
+                                snowballInFlight = true
+                            } else {
+                                val groundY = size.height.toFloat() - groundInset
+                                snowballCenter = Offset(snowballCenter.x, groundY - snowballRadius)
+                            }
+                        }
+                        gestureMode = -1
+                    },
+                    onDragCancel = {
+                        if (gestureMode == 3 && snowballRadius > 0f) {
+                            val groundY = size.height.toFloat() - groundInset
+                            snowballCenter = Offset(snowballCenter.x, groundY - snowballRadius)
+                            snowballInFlight = false
+                        }
+                        gestureMode = -1
+                    }
+                )
+            }
+    ) {
+        val widthPx = size.width.coerceAtLeast(1f)
+        val groundY = (size.height - groundInsetPx).coerceIn(0f, size.height)
+        val depthPx = snowDepth.coerceAtMost(18.dp.toPx())
+        val topY = groundY - depthPx
+        val snowPath = Path().apply {
+            moveTo(0f, groundY + 2.dp.toPx())
+            for (index in 0..18) {
+                val x = widthPx * index / 18f
+                val wave = sin(index * 1.18f + frame * 0.018f) * (1.1f + depthPx * 0.025f)
+                lineTo(x, (topY + wave).coerceIn(0f, groundY + 2.dp.toPx()))
+            }
+            lineTo(widthPx, groundY + 2.dp.toPx())
+            close()
+        }
+
+        for (index in 0 until 18) {
+            val speed = 0.78f + (index % 5) * 0.16f
+            val fallRange = (groundY - 4f).coerceAtLeast(1f)
+            val y = (frame * speed + index * 13.7f) % fallRange
+            val x = (index * 37.1f + sin(frame * 0.025f + index * 0.86f) * 15f)
+                .mod(widthPx).coerceIn(0f, widthPx)
+            drawCircle(
+                color = Color.White.copy(alpha = 0.66f + (index % 3) * 0.09f),
+                radius = (1.0f + (index % 3) * 0.48f).dp.toPx(),
+                center = Offset(x, y)
+            )
+        }
+
+        drawPath(snowPath, Color(0xFFEAF6FF).copy(alpha = 0.98f))
+        drawLine(
+            Color.White.copy(alpha = 0.95f),
+            Offset(0f, topY),
+            Offset(widthPx, topY),
+            strokeWidth = 1.dp.toPx()
+        )
+
+        burstParticles.forEach { particle ->
+            drawCircle(
+                Color.White.copy(alpha = (particle.life / 0.62f).coerceIn(0f, 1f)),
+                radius = 2.2.dp.toPx(),
+                center = particle.position
+            )
+        }
+
+        if (snowballVisible && snowballRadius > 0f) {
+            drawCircle(
+                Color(0xFFB7CAD9).copy(alpha = 0.40f),
+                radius = snowballRadius + 3.dp.toPx(),
+                center = snowballCenter + Offset(1.5f, 2f)
+            )
+            drawCircle(Color(0xFFF7FCFF), radius = snowballRadius, center = snowballCenter)
+            drawCircle(
+                Color.White.copy(alpha = 0.88f),
+                radius = snowballRadius * 0.34f,
+                center = snowballCenter + Offset(-snowballRadius * 0.3f, -snowballRadius * 0.32f)
+            )
         }
     }
 }

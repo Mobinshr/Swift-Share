@@ -72,7 +72,9 @@
             </Grid>
         </Border>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="MainContentScrollViewer" Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
             <Grid x:Name="MainContentGrid" MaxWidth="1220" HorizontalAlignment="Center"
                   Margin="26,22" RowSpacing="18" ColumnSpacing="22">
                 <Grid.RowDefinitions>
@@ -86,6 +88,11 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel x:Name="ConnectionPanel" Grid.Row="0" Grid.Column="0" Spacing="16">
+                    <Canvas x:Name="SnowOverlayCanvas" Height="118" Margin="0,0,0,-10"
+                            HorizontalAlignment="Stretch" Background="Transparent" Visibility="Collapsed"
+                            PointerPressed="SnowOverlayCanvas_PointerPressed"
+                            PointerMoved="SnowOverlayCanvas_PointerMoved"
+                            PointerReleased="SnowOverlayCanvas_PointerReleased" />
                     <Border Background="#12243A" BorderBrush="#2B4561" BorderThickness="1"
                             CornerRadius="22" Padding="22">
                         <StackPanel Spacing="15">
@@ -349,58 +356,79 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Border Grid.Row="0" Padding="22,16" Background="#0D1929"
+
+            <Border Grid.Row="0" Padding="14,10" Background="#0D1929"
                     BorderBrush="#243A52" BorderThickness="0,0,0,1">
-                <Grid ColumnSpacing="14">
+                <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Button Content="‹" Click="CloseChat_Click" Width="42" Height="42"
+                    <Button Click="CloseChat_Click" Width="40" Height="40"
                             Background="#16283C" Foreground="#F3F7FC"
-                            BorderBrush="#2C455E" BorderThickness="1" CornerRadius="21"
-                            FontSize="25" />
+                            BorderBrush="#2C455E" BorderThickness="1" CornerRadius="20"
+                            Padding="0">
+                        <FontIcon Glyph="&#xE72B;" FontSize="17" />
+                    </Button>
                     <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                         <TextBlock x:Name="ChatPageTitle" Text="گفت‌وگو"
-                                   FontSize="22" FontWeight="Bold" Foreground="#F3F7FC" />
-                        <TextBlock x:Name="ChatPageStatus" Text="در انتظار اتصال"
-                                   FontSize="12" Foreground="#83E3C5" />
+                                   FontSize="19" FontWeight="Bold" Foreground="#F3F7FC" />
+                        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                            <Border x:Name="ChatConnectionDot" Width="8" Height="8"
+                                    CornerRadius="4" Background="#7B8795"
+                                    VerticalAlignment="Center" />
+                            <TextBlock x:Name="ChatPageStatus" Text="در انتظار اتصال"
+                                       FontSize="12" Foreground="#91A7C0"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
             </Border>
+
             <ScrollViewer x:Name="ChatMessagesScroll" Grid.Row="1"
                           VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="ChatMessagesPanel" Margin="22,18" Spacing="12" />
+                <StackPanel x:Name="ChatMessagesPanel" Margin="14,12" Spacing="9" />
             </ScrollViewer>
-            <Border Grid.Row="2" Padding="16,12" Background="#0D1929"
+
+            <Border Grid.Row="2" Padding="12,10" Background="#0D1929"
                     BorderBrush="#243A52" BorderThickness="0,1,0,0">
-                <StackPanel Spacing="8">
-                    <Grid ColumnSpacing="9">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Button x:Name="ChatAttachButton" Grid.Column="0" Content="📎"
-                                Click="ChatAttach_Click" Width="48" Height="48"
-                                Background="#1B3045" Foreground="#88D8FF"
-                                BorderBrush="#38536D" BorderThickness="1" CornerRadius="14"
-                                FontSize="19" />
-                        <TextBox x:Name="ChatInputText" Grid.Column="1"
-                                 PlaceholderText="پیامت را بنویس…"
-                                 AcceptsReturn="True" TextWrapping="Wrap"
-                                 MinHeight="48" MaxHeight="110"
-                                 VerticalContentAlignment="Center"
-                                 Background="#12243A" Foreground="#F3F7FC"
-                                 BorderBrush="#38536D" />
-                        <Button x:Name="ChatSendButton" Grid.Column="2" Content="ارسال"
-                                Click="ChatSend_Click" MinWidth="76" Height="48"
-                                Background="#74E5C2" Foreground="#08131F"
-                                BorderBrush="#74E5C2" BorderThickness="1"
-                                CornerRadius="14" FontWeight="SemiBold" />
-                    </Grid>
+                <StackPanel Spacing="5">
+                    <Border Background="#15283C" BorderBrush="#2B4561"
+                            BorderThickness="1" CornerRadius="24" Padding="5">
+                        <Grid ColumnSpacing="5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="ChatAttachButton" Grid.Column="0"
+                                    Click="ChatAttach_Click" Width="38" Height="38"
+                                    Background="Transparent" Foreground="#88D8FF"
+                                    BorderThickness="0" CornerRadius="19" Padding="0"
+                                    IsEnabled="False">
+                                <FontIcon Glyph="&#xE710;" FontSize="18" />
+                            </Button>
+                            <TextBox x:Name="ChatInputText" Grid.Column="1"
+                                     PlaceholderText="پیامت را بنویس…"
+                                     AcceptsReturn="True" TextWrapping="Wrap"
+                                     MinHeight="42" MaxHeight="112"
+                                     VerticalContentAlignment="Center"
+                                     Background="Transparent" Foreground="#F3F7FC"
+                                     BorderThickness="0" Padding="6,4"
+                                     TextChanged="ChatInputText_TextChanged" />
+                            <Button x:Name="ChatSendButton" Grid.Column="2"
+                                    Click="ChatSend_Click" Width="38" Height="38"
+                                    Background="#24364A" Foreground="#91A7C0"
+                                    BorderThickness="0" CornerRadius="19" Padding="0"
+                                    IsEnabled="False">
+                                <FontIcon Glyph="&#xE74A;" FontSize="18" />
+                            </Button>
+                        </Grid>
+                    </Border>
                     <TextBlock x:Name="ChatStatusText" Text=""
-                               Foreground="#91A7C0" FontSize="11" TextWrapping="Wrap" />
+                               Foreground="#91A7C0" FontSize="11"
+                               TextWrapping="Wrap" Margin="8,0" />
                 </StackPanel>
             </Border>
         </Grid>

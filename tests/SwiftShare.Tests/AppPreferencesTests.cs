@@ -15,6 +15,7 @@ public sealed class AppPreferencesTests
             Language = "en",
             AutoCheckUpdates = false,
             DiagnosticsEnabled = true,
+            SnowEffectEnabled = true,
             DiagnosticsLevel = "VERBOSE",
             LastUpdateCheckUtc = new DateTime(2026, 12, 18, 12, 30, 0, DateTimeKind.Utc),
             UpdateAvailable = true,
@@ -30,6 +31,7 @@ public sealed class AppPreferencesTests
         Assert.Equal(preferences.Language, restored.Language);
         Assert.Equal(preferences.AutoCheckUpdates, restored.AutoCheckUpdates);
         Assert.Equal(preferences.DiagnosticsEnabled, restored.DiagnosticsEnabled);
+        Assert.Equal(preferences.SnowEffectEnabled, restored.SnowEffectEnabled);
         Assert.Equal(preferences.DiagnosticsLevel, restored.DiagnosticsLevel);
         Assert.Equal(preferences.LastUpdateCheckUtc, restored.LastUpdateCheckUtc);
         Assert.Equal(preferences.UpdateAvailable, restored.UpdateAvailable);

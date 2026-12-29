@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [4.3.6]
+
+- Bring the Windows conversation screen closer to Android with a compact connection header, live connection indicator, cleaner message bubbles, and a unified rounded composer with attachment and icon-only send actions.
+- Show sender names only for incoming messages and render shared files with their matching image, video, audio, document, archive, or generic file icon, type, and size.
+- Keep the existing chat message protocol, Wi-Fi connection flow, and file-transfer behavior unchanged.
+- Stabilize the Windows home-page responsive layout by measuring the available scroll-viewer viewport instead of the content grid, preventing width feedback and layout jumps during resize.
+- Mirror the Windows unread-conversation indicator on Android: pulse the home conversation shortcut for incoming text messages and received files while chat is closed, then clear it when the conversation is opened.
+- Add optional interactive snowfall to both home screens: snow accumulates on the top connection card, horizontal dragging rolls a snowball, a second drag picks it up and a quick release throws it with gravity; it falls back onto the card and bursts into scattered snow on impact. An upward swipe clears the snow. The effect is off by default and controlled from Settings.
+
 ## [4.3.5]
 
 - Mirror the Android soft button feedback on Windows with an optional, subtle press-scale animation preference.

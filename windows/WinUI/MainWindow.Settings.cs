@@ -73,8 +73,8 @@ public sealed partial class MainWindow
         var snowEffectHint = new TextBlock
         {
             Text = AppLocalization.T(
-                "هرچقدر می‌خواهی گلوله بساز؛ آن را به هر قسمت برنامه بکش و با حرکت سریع پرتاب کن یا آرام رها کن تا همان‌جا پخش شود. با کشیدن رو به بالا روی توده، برف را پاک کن.",
-                "Build as many snowballs as you like. Drag one anywhere across the app, then flick to throw it or release gently to make it burst at that spot. Swipe upward on the snow pile to clear it."),
+                "هرچقدر می‌خواهی گلوله بساز؛ آن را به هر قسمت برنامه بکش و با حرکت سریع پرتاب کن یا آرام رها کن تا همان‌جا پخش شود. با کشیدن رو به بالا برف را پاک کن؛ در ویندوز فقط نشانگر ماوس را بدون کلیک روی برف حرکت بده تا پاک شود.",
+                "Build as many snowballs as you like. Drag one anywhere across the app, then flick to throw it or release gently to make it burst at that spot. Swipe upward to clear the pile; on Windows, simply move the mouse over the snow without clicking to brush it away."),
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 145, 167, 192)),
             FontSize = 11,
             TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,

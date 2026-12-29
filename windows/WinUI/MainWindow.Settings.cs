@@ -64,6 +64,23 @@ public sealed partial class MainWindow
             IsChecked = _preferences.KeepDisplayAwakeDuringTransfer,
             FlowDirection = flowDirection
         };
+        var snowEffect = new CheckBox
+        {
+            Content = AppLocalization.T("بارش برف تعاملی", "Interactive snowfall"),
+            IsChecked = _preferences.SnowEffectEnabled,
+            FlowDirection = flowDirection
+        };
+        var snowEffectHint = new TextBlock
+        {
+            Text = AppLocalization.T(
+                "برف روی کادر بالایی جمع می‌شود؛ حرکت افقی گلولهٔ برفی می‌سازد و حرکت رو به بالا آن را پاک می‌کند.",
+                "Snow piles on the top card. Drag horizontally to roll a snowball, or swipe upward to clear it."),
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 145, 167, 192)),
+            FontSize = 11,
+            TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+            TextAlignment = textAlignment,
+            FlowDirection = flowDirection
+        };
         var diagnostics = new CheckBox
         {
             Content = AppLocalization.T("ثبت گزارش عیب‌یابی", "Enable diagnostic logging"),
@@ -221,6 +238,8 @@ public sealed partial class MainWindow
         AddHeading("تجربهٔ کاربری و نمایش", "Interaction and display");
         panel.Children.Add(uiAnimations);
         panel.Children.Add(keepDisplayAwake);
+        panel.Children.Add(snowEffect);
+        panel.Children.Add(snowEffectHint);
         panel.Children.Add(new Border
         {
             Height = 1,
@@ -292,6 +311,7 @@ public sealed partial class MainWindow
         _preferences.AutoCheckUpdates = autoUpdates.IsChecked == true;
         _preferences.UiAnimationsEnabled = uiAnimations.IsChecked == true;
         _preferences.KeepDisplayAwakeDuringTransfer = keepDisplayAwake.IsChecked == true;
+        _preferences.SnowEffectEnabled = snowEffect.IsChecked == true;
         _preferences.DiagnosticsEnabled = diagnostics.IsChecked == true;
         _preferences.DiagnosticsLevel = level.SelectedIndex switch
         {
@@ -304,6 +324,7 @@ public sealed partial class MainWindow
             _preferences.SaveFolder = saveFolder.Text.Trim();
         Directory.CreateDirectory(_preferences.SaveFolder);
         _preferences.Save();
+        ConfigureSnowEffect(_preferences.SnowEffectEnabled);
         RefreshTransferExecutionState();
         AppDiagnostics.Configure(_preferences.DiagnosticsEnabled, _preferences.DiagnosticsLevel);
         AppLocalization.Apply(_preferences.Language);

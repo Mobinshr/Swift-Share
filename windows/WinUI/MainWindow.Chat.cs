@@ -18,6 +18,7 @@ public sealed partial class MainWindow
         string? Text = null,
         string? FileName = null,
         string? FileKind = null,
+        string? FileGlyph = null,
         long FileSizeBytes = 0,
         string? FilePath = null);
 
@@ -60,14 +61,41 @@ public sealed partial class MainWindow
     private void UpdateChatConnectionHeader()
     {
         var target = GetChatTarget();
+        var connected = target?.IsReachableForSending == true;
         ChatPageStatus.Text = target is null
             ? AppLocalization.T("ابتدا گوشی را جفت کن.", "Pair a phone to start chatting.")
-            : target.IsReachableForSending
+            : connected
                 ? AppLocalization.T("متصل با ", "Connected to ") + target.Name
                 : AppLocalization.T("گوشی دیده شده؛ اتصال خروجی تأیید نشده است: ", "Phone seen; outbound connection not confirmed: ") +
                     target.Name;
-        ChatSendButton.IsEnabled = target is not null && !_chatSending;
-        ChatAttachButton.IsEnabled = target is not null && _sendCancellation is null;
+
+        var indicatorColor = connected
+            ? Windows.UI.Color.FromArgb(255, 116, 229, 194)
+            : target is null
+                ? Windows.UI.Color.FromArgb(255, 123, 135, 149)
+                : Windows.UI.Color.FromArgb(255, 255, 194, 122);
+        ChatConnectionDot.Background = new SolidColorBrush(indicatorColor);
+        ChatPageStatus.Foreground = new SolidColorBrush(connected
+            ? Windows.UI.Color.FromArgb(255, 131, 227, 197)
+            : Windows.UI.Color.FromArgb(255, 145, 167, 192));
+        UpdateChatComposerState();
+    }
+
+    private void ChatInputText_TextChanged(object sender, TextChangedEventArgs e) =>
+        UpdateChatComposerState();
+
+    private void UpdateChatComposerState()
+    {
+        var hasTarget = GetChatTarget() is not null;
+        var canSend = hasTarget && !_chatSending && !string.IsNullOrWhiteSpace(ChatInputText.Text);
+        ChatSendButton.IsEnabled = canSend;
+        ChatSendButton.Background = new SolidColorBrush(canSend
+            ? Windows.UI.Color.FromArgb(255, 116, 229, 194)
+            : Windows.UI.Color.FromArgb(255, 36, 54, 74));
+        ChatSendButton.Foreground = new SolidColorBrush(canSend
+            ? Windows.UI.Color.FromArgb(255, 8, 19, 31)
+            : Windows.UI.Color.FromArgb(255, 145, 167, 192));
+        ChatAttachButton.IsEnabled = hasTarget && _sendCancellation is null;
     }
 
     private async Task SendChatMessageAsync()
@@ -195,13 +223,14 @@ public sealed partial class MainWindow
     {
         if (!File.Exists(path)) return;
         var file = new FileInfo(path);
-        var (kind, _) = GetSharePresentation(path);
+        var (kind, glyph) = GetSharePresentation(path);
         _chatMessages.Add(new ChatConversationMessage(
             senderName,
             DateTime.Now.ToString("HH:mm"),
             outgoing,
             FileName: file.Name,
             FileKind: kind,
+            FileGlyph: glyph,
             FileSizeBytes: file.Length,
             FilePath: path));
         if (!outgoing && ChatPage.Visibility != Visibility.Visible)
@@ -254,16 +283,17 @@ public sealed partial class MainWindow
             foreach (var message in _chatMessages)
             {
                 var content = new StackPanel { Spacing = 6 };
-                content.Children.Add(new TextBlock
+                if (!message.Outgoing)
                 {
-                    Text = message.Outgoing ? AppLocalization.T("شما", "You") : message.SenderName,
-                    Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(
-                        255, message.Outgoing ? (byte)116 : (byte)136,
-                        message.Outgoing ? (byte)229 : (byte)216,
-                        message.Outgoing ? (byte)194 : (byte)255)),
-                    FontSize = 11,
-                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
-                });
+                    content.Children.Add(new TextBlock
+                    {
+                        Text = message.SenderName,
+                        Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 136, 216, 255)),
+                        FontSize = 11,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+                }
 
                 if (message.Text is not null)
                 {
@@ -278,21 +308,37 @@ public sealed partial class MainWindow
 
                 if (message.FileName is not null)
                 {
-                    var fileContent = new StackPanel { Spacing = 4, Orientation = Orientation.Horizontal };
-                    fileContent.Children.Add(new TextBlock
+                    var fileRow = new Grid { ColumnSpacing = 10 };
+                    fileRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });
+                    fileRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                    var fileIcon = new Border
                     {
-                        Text = "📎",
-                        FontSize = 23,
-                        VerticalAlignment = VerticalAlignment.Center
-                    });
-                    var labels = new StackPanel { Spacing = 2 };
+                        Width = 42,
+                        Height = 42,
+                        CornerRadius = new CornerRadius(12),
+                        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 27, 59, 80)),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = new TextBlock
+                        {
+                            Text = message.FileGlyph ?? "📦",
+                            FontSize = 21,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center
+                        }
+                    };
+                    Grid.SetColumn(fileIcon, 0);
+                    fileRow.Children.Add(fileIcon);
+
+                    var labels = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
                     labels.Children.Add(new TextBlock
                     {
                         Text = message.FileName,
                         Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 243, 247, 252)),
                         FontSize = 13,
                         FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                        TextWrapping = TextWrapping.Wrap
+                        TextWrapping = TextWrapping.Wrap,
+                        MaxWidth = 390
                     });
                     labels.Children.Add(new TextBlock
                     {
@@ -300,10 +346,21 @@ public sealed partial class MainWindow
                         Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 168, 184, 204)),
                         FontSize = 11
                     });
-                    fileContent.Children.Add(labels);
+                    Grid.SetColumn(labels, 1);
+                    fileRow.Children.Add(labels);
+
+                    var fileCard = new Border
+                    {
+                        Child = fileRow,
+                        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(70, 9, 22, 38)),
+                        BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(90, 136, 216, 255)),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(13),
+                        Padding = new Thickness(9)
+                    };
                     var open = new Button
                     {
-                        Content = fileContent,
+                        Content = fileCard,
                         Tag = message,
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                         Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),

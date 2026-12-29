@@ -210,8 +210,6 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(ChatOpenButton, english ? "Open conversation" : "گفت‌وگو");
         ChatPageTitle.Text = english ? "Conversation" : "گفت‌وگو";
         ChatInputText.PlaceholderText = english ? "Write a message…" : "پیامت را بنویس…";
-        ChatSendButton.Content = english ? "Send" : "ارسال";
-        ChatAttachButton.Content = "📎";
         ConnectionTitleText.Text = english ? "Direct connection" : "اتصال مستقیم";
         TransferStateLabelText.Text = english ? "Transfer status" : "وضعیت انتقال";
         EncryptedBadgeText.Text = english ? "Unencrypted" : "بدون رمزنگاری";

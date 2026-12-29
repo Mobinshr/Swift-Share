@@ -144,6 +144,18 @@ public sealed partial class MainWindow : Window
     internal MainWindow(AppPreferences preferences)
     {
         InitializeComponent();
+        RootGrid.AddHandler(
+            UIElement.PointerPressedEvent,
+            new PointerEventHandler(RootGrid_PointerPressed),
+            true);
+        RootGrid.AddHandler(
+            UIElement.PointerMovedEvent,
+            new PointerEventHandler(RootGrid_PointerMoved),
+            true);
+        RootGrid.AddHandler(
+            UIElement.PointerReleasedEvent,
+            new PointerEventHandler(RootGrid_PointerReleased),
+            true);
         var windowId = Win32Interop.GetWindowIdFromWindow(
             WinRT.Interop.WindowNative.GetWindowHandle(this));
         var appWindow = AppWindow.GetFromWindowId(windowId);

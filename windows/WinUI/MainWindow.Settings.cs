@@ -228,7 +228,7 @@ public sealed partial class MainWindow
             Margin = new Thickness(0, 3, 0, 2)
         });
         AddHeading("دربارهٔ برنامه", "About");
-        var versionRow = new Grid { ColumnSpacing = 12, Padding = new Thickness(13, 10, 13, 10) };
+        var versionRow = new Grid { ColumnSpacing = 12 };
         versionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         versionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var versionLabel = new TextBlock
@@ -250,6 +250,7 @@ public sealed partial class MainWindow
         versionRow.Children.Add(installedVersion);
         panel.Children.Add(new Border
         {
+            Padding = new Thickness(13, 10, 13, 10),
             Background = new SolidColorBrush(ColorHelper.FromArgb(255, 18, 36, 58)),
             BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(255, 43, 69, 97)),
             BorderThickness = new Thickness(1),

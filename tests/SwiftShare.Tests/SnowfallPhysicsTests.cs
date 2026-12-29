@@ -15,6 +15,19 @@ public sealed class SnowfallPhysicsTests
     }
 
     [Fact]
+    public void MouseBrushingReducesSnowBasedOnTravelDistance()
+    {
+        Assert.Equal(8d, SnowfallPhysics.Erase(10d, 20d, 0.1d));
+    }
+
+    [Fact]
+    public void MouseBrushingCannotMakeSnowDepthNegative()
+    {
+        Assert.Equal(0d, SnowfallPhysics.Erase(2d, 100d, 0.1d));
+        Assert.Equal(5d, SnowfallPhysics.Erase(5d, -10d, 0.1d));
+    }
+
+    [Fact]
     public void AccumulationCannotExceedTheConfiguredMaximum()
     {
         Assert.Equal(22d, SnowfallPhysics.Accumulate(21.8d, 2d, 22d));

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [4.3.8]
+
+- Increase Windows in-app updater download concurrency from four to six HTTP byte-range workers for large installers.
+- Enable multiple HTTP/2 connections in the updater's connection pool so server stream limits do not unnecessarily serialize parallel range downloads.
+- Add a regression test that verifies six range requests can run concurrently and still reassemble the installer byte-for-byte.
+
 ## [4.3.7]
 
 - Fix Android snow gestures so touches outside recognized snow interactions no longer consume page scrolling.

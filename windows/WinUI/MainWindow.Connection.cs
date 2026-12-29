@@ -221,6 +221,7 @@ public sealed partial class MainWindow
         GroupConnectionCheck.Visibility = _wifiDevices.Any(peer => peer.IsReachableForSending)
             ? Visibility.Visible
             : Visibility.Collapsed;
+        UpdateSnowEffectVisibility();
     }
 
     private void RememberConfirmedWifiPeer(WifiPeer peer, byte[] pairingSecret, IPAddress localAddress)

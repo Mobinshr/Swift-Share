@@ -159,15 +159,12 @@ public sealed partial class MainWindow
                 var previousState = SetThreadExecutionState(ExecutionState.Continuous);
                 if (previousState == 0)
                     throw new Win32Exception(Marshal.GetLastWin32Error());
+                _executionStateActive = false;
                 AppDiagnostics.Info("Power", "System/display execution request released after file transfer activity ended.");
             }
             catch (Exception error)
             {
                 AppDiagnostics.Warning("Power", "Could not release the system/display execution request: " + error.Message);
-            }
-            finally
-            {
-                _executionStateActive = false;
             }
         }
     }

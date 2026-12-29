@@ -24,6 +24,27 @@ public sealed partial class MainWindow
         var english = AppLocalization.CurrentLanguage == "en";
         var flowDirection = english ? FlowDirection.LeftToRight : FlowDirection.RightToLeft;
         var textAlignment = english ? TextAlignment.Left : TextAlignment.Right;
+        var contentAlignment = english ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+
+        void AlignSettingsControl(Control control)
+        {
+            control.FlowDirection = flowDirection;
+            control.HorizontalAlignment = HorizontalAlignment.Stretch;
+            control.HorizontalContentAlignment = contentAlignment;
+        }
+
+        TextBlock MakeSettingsLabel(string persian, string englishText, double fontSize = 12, bool emphasized = false) => new()
+        {
+            Text = AppLocalization.T(persian, englishText),
+            FontSize = fontSize,
+            FontWeight = emphasized
+                ? Microsoft.UI.Text.FontWeights.SemiBold
+                : Microsoft.UI.Text.FontWeights.Normal,
+            TextAlignment = textAlignment,
+            FlowDirection = flowDirection,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap
+        };
 
         var language = new ComboBox
         {
@@ -34,6 +55,20 @@ public sealed partial class MainWindow
         };
         language.Items.Add("فارسی");
         language.Items.Add("انگلیسی");
+        AlignSettingsControl(language);
+        language.Items.Clear();
+        language.Items.Add(new ComboBoxItem
+        {
+            Content = "فارسی",
+            FlowDirection = flowDirection,
+            HorizontalContentAlignment = contentAlignment
+        });
+        language.Items.Add(new ComboBoxItem
+        {
+            Content = "انگلیسی",
+            FlowDirection = flowDirection,
+            HorizontalContentAlignment = contentAlignment
+        });
         language.SelectedIndex = _preferences.Language == "en" ? 1 : 0;
 
         var saveFolder = new TextBox
@@ -43,8 +78,11 @@ public sealed partial class MainWindow
             MinHeight = 40,
             FontSize = 13,
             Padding = new Thickness(12, 7, 12, 7),
+            // Keep file paths logically left-to-right, but align the field with the selected UI language.
             FlowDirection = FlowDirection.LeftToRight,
-            TextAlignment = TextAlignment.Left
+            TextAlignment = textAlignment,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = contentAlignment
         };
         var autoUpdates = new CheckBox
         {
@@ -52,24 +90,28 @@ public sealed partial class MainWindow
             IsChecked = _preferences.AutoCheckUpdates,
             FlowDirection = flowDirection
         };
+        AlignSettingsControl(autoUpdates);
         var uiAnimations = new CheckBox
         {
             Content = AppLocalization.T("بازخورد نرم دکمه‌ها", "Soft button press animations"),
             IsChecked = _preferences.UiAnimationsEnabled,
             FlowDirection = flowDirection
         };
+        AlignSettingsControl(uiAnimations);
         var keepDisplayAwake = new CheckBox
         {
             Content = AppLocalization.T("روشن ماندن صفحه هنگام انتقال فایل", "Keep display awake during file transfers"),
             IsChecked = _preferences.KeepDisplayAwakeDuringTransfer,
             FlowDirection = flowDirection
         };
+        AlignSettingsControl(keepDisplayAwake);
         var snowEffect = new CheckBox
         {
             Content = AppLocalization.T("بارش برف تعاملی", "Interactive snowfall"),
             IsChecked = _preferences.SnowEffectEnabled,
             FlowDirection = flowDirection
         };
+        AlignSettingsControl(snowEffect);
         var snowEffectHint = new TextBlock
         {
             Text = AppLocalization.T(
@@ -79,7 +121,8 @@ public sealed partial class MainWindow
             FontSize = 11,
             TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
             TextAlignment = textAlignment,
-            FlowDirection = flowDirection
+            FlowDirection = flowDirection,
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
         var diagnostics = new CheckBox
         {
@@ -87,6 +130,7 @@ public sealed partial class MainWindow
             IsChecked = _preferences.DiagnosticsEnabled,
             FlowDirection = flowDirection
         };
+        AlignSettingsControl(diagnostics);
         var level = new ComboBox
         {
             Width = 300,
@@ -94,10 +138,12 @@ public sealed partial class MainWindow
             FontSize = 13,
             FlowDirection = flowDirection
         };
-        level.Items.Add(AppLocalization.T("جزئیات کامل", "Verbose"));
-        level.Items.Add(AppLocalization.T("اطلاعات", "Information"));
-        level.Items.Add(AppLocalization.T("هشدار", "Warning"));
-        level.Items.Add(AppLocalization.T("خطا", "Error"));
+        AlignSettingsControl(level);
+        level.Items.Clear();
+        level.Items.Add(new ComboBoxItem { Content = AppLocalization.T("جزئیات کامل", "Verbose"), FlowDirection = flowDirection, HorizontalContentAlignment = contentAlignment });
+        level.Items.Add(new ComboBoxItem { Content = AppLocalization.T("اطلاعات", "Information"), FlowDirection = flowDirection, HorizontalContentAlignment = contentAlignment });
+        level.Items.Add(new ComboBoxItem { Content = AppLocalization.T("هشدار", "Warning"), FlowDirection = flowDirection, HorizontalContentAlignment = contentAlignment });
+        level.Items.Add(new ComboBoxItem { Content = AppLocalization.T("خطا", "Error"), FlowDirection = flowDirection, HorizontalContentAlignment = contentAlignment });
         level.SelectedIndex = _preferences.DiagnosticsLevel switch
         {
             "VERBOSE" => 0,
@@ -118,15 +164,20 @@ public sealed partial class MainWindow
             Padding = new Thickness(11, 9, 11, 9),
             FontFamily = new FontFamily("Consolas"),
             IsSpellCheckEnabled = false,
+            // Logs retain left-to-right token order while following the Persian right alignment.
             FlowDirection = FlowDirection.LeftToRight,
-            TextAlignment = TextAlignment.Left
+            TextAlignment = textAlignment,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = contentAlignment
         };
         var reportFeedback = new TextBlock
         {
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 131, 227, 197)),
             FontSize = 12,
             TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
-            TextAlignment = textAlignment
+            TextAlignment = textAlignment,
+            FlowDirection = flowDirection,
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
 
         Button MakeActionButton(string label) => new()
@@ -139,7 +190,9 @@ public sealed partial class MainWindow
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 231, 241, 251)),
             BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(255, 54, 83, 111)),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12)
+            CornerRadius = new CornerRadius(12),
+            FlowDirection = flowDirection,
+            HorizontalContentAlignment = contentAlignment
         };
 
         var copyReport = MakeActionButton(AppLocalization.T("کپی گزارش", "Copy report"));
@@ -169,20 +222,9 @@ public sealed partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         diagnosticsContent.Children.Add(diagnostics);
-        diagnosticsContent.Children.Add(new TextBlock
-        {
-            Text = AppLocalization.T("سطح گزارش", "Log level"),
-            FontSize = 12,
-            TextAlignment = textAlignment
-        });
+        diagnosticsContent.Children.Add(MakeSettingsLabel("سطح گزارش", "Log level"));
         diagnosticsContent.Children.Add(level);
-        diagnosticsContent.Children.Add(new TextBlock
-        {
-            Text = AppLocalization.T("گزارش‌های اخیر", "Recent logs"),
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            FontSize = 12,
-            TextAlignment = textAlignment
-        });
+        diagnosticsContent.Children.Add(MakeSettingsLabel("گزارش‌های اخیر", "Recent logs", emphasized: true));
         diagnosticsContent.Children.Add(logs);
         diagnosticsContent.Children.Add(copyReport);
         diagnosticsContent.Children.Add(export);
@@ -194,7 +236,9 @@ public sealed partial class MainWindow
             Header = AppLocalization.T("عیب‌یابی", "Diagnostics"),
             IsExpanded = false,
             Content = diagnosticsContent,
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            FlowDirection = flowDirection,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = contentAlignment
         };
 
         var panel = new StackPanel
@@ -205,29 +249,14 @@ public sealed partial class MainWindow
             FlowDirection = flowDirection,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        void AddHeading(string fa, string en) => panel.Children.Add(new TextBlock
-        {
-            Text = AppLocalization.T(fa, en),
-            TextAlignment = textAlignment,
-            FontSize = 14,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
-        });
+        void AddHeading(string fa, string en) =>
+            panel.Children.Add(MakeSettingsLabel(fa, en, 14, emphasized: true));
 
         AddHeading("عمومی", "General");
-        panel.Children.Add(new TextBlock
-        {
-            Text = AppLocalization.T("زبان برنامه", "App language"),
-            FontSize = 12,
-            TextAlignment = textAlignment
-        });
+        panel.Children.Add(MakeSettingsLabel("زبان برنامه", "App language"));
         panel.Children.Add(language);
         panel.Children.Add(autoUpdates);
-        panel.Children.Add(new TextBlock
-        {
-            Text = AppLocalization.T("پوشهٔ ذخیرهٔ فایل‌ها", "File save folder"),
-            FontSize = 12,
-            TextAlignment = textAlignment
-        });
+        panel.Children.Add(MakeSettingsLabel("پوشهٔ ذخیرهٔ فایل‌ها", "File save folder"));
         panel.Children.Add(saveFolder);
         panel.Children.Add(new Border
         {
@@ -247,22 +276,21 @@ public sealed partial class MainWindow
             Margin = new Thickness(0, 3, 0, 2)
         });
         AddHeading("دربارهٔ برنامه", "About");
-        var versionRow = new Grid { ColumnSpacing = 12 };
+        var versionRow = new Grid { ColumnSpacing = 12, FlowDirection = flowDirection };
         versionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         versionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var versionLabel = new TextBlock
-        {
-            Text = AppLocalization.T("نسخهٔ نصب‌شده", "Installed version"),
-            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 200, 216, 233)),
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        var versionLabel = MakeSettingsLabel("نسخهٔ نصب‌شده", "Installed version");
+        versionLabel.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 200, 216, 233));
+        versionLabel.VerticalAlignment = VerticalAlignment.Center;
         var installedVersion = new TextBlock
         {
             Text = "v" + UpdateManager.CurrentVersion,
             Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 131, 227, 197)),
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
-            FlowDirection = FlowDirection.LeftToRight
+            FlowDirection = FlowDirection.LeftToRight,
+            TextAlignment = textAlignment,
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
         Grid.SetColumn(installedVersion, 1);
         versionRow.Children.Add(versionLabel);

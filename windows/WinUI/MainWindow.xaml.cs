@@ -583,15 +583,15 @@ public sealed partial class MainWindow : Window
             case SnowGestureMode.Rolling:
                 _snowballInFlight = false;
                 _snowballSize = Math.Min(64, _snowballSize + Math.Abs(deltaX) * 0.16);
-                var snowSurfaceY = SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth);
+                _snowDepth = Math.Max(0, _snowDepth - Math.Abs(deltaX) * 0.035);
+                var rollingSurfaceY = SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth);
                 _snowballCenter = new Point(
                     Math.Clamp(position.X, _snowballSize / 2, Math.Max(_snowballSize / 2, SnowOverlayCanvas.ActualWidth - _snowballSize / 2)),
-                    snowSurfaceY - _snowballSize / 2);
+                    rollingSurfaceY - _snowballSize / 2);
                 if (_snowball is not null)
                     _snowball.Visibility = _snowballSize >= 8 ? Visibility.Visible : Visibility.Collapsed;
                 _snowballVelocityX = 0;
                 _snowballVelocityY = 0;
-                _snowDepth = Math.Max(0, _snowDepth - Math.Abs(deltaX) * 0.035);
                 break;
 
             case SnowGestureMode.Clearing:
@@ -604,10 +604,10 @@ public sealed partial class MainWindow : Window
 
             case SnowGestureMode.Holding:
                 var radius = Math.Max(5, _snowballSize / 2);
-                var snowSurfaceY = SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth);
+                var holdingSurfaceY = SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth);
                 _snowballCenter = new Point(
                     Math.Clamp(position.X + _snowHoldOffset.X, radius, Math.Max(radius, SnowOverlayCanvas.ActualWidth - radius)),
-                    Math.Clamp(position.Y + _snowHoldOffset.Y, radius + 2, Math.Max(radius + 2, snowSurfaceY - radius)));
+                    Math.Clamp(position.Y + _snowHoldOffset.Y, radius + 2, Math.Max(radius + 2, holdingSurfaceY - radius)));
                 break;
         }
 

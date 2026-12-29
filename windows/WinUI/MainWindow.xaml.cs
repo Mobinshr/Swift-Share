@@ -446,6 +446,8 @@ public sealed partial class MainWindow : Window
                     Width = radius,
                     Height = radius,
                     Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(220, 255, 255, 255)),
+                    Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(85, 255, 255, 255)),
+                    StrokeThickness = 0.65,
                     IsHitTestVisible = false
                 },
                 X = _snowRandom.NextDouble() * SnowOverlayCanvas.ActualWidth,
@@ -507,7 +509,7 @@ public sealed partial class MainWindow : Window
             {
                 var localDepth = SnowfallPhysics.DepthAt(_snowProfile, segment.Value);
                 var localSurfaceY = SnowfallPhysics.SurfaceY(groundY, localDepth);
-                flake.Opacity = 0.76 + (flake.DriftPhase % 0.5);
+                flake.Opacity = Math.Clamp(0.84 + Math.Sin(now.TimeOfDay.TotalSeconds * 0.42 + flake.DriftPhase) * 0.10, 0.70, 0.96);
                 if (SnowfallPhysics.HasLanded(
                     flake.Y + flake.Shape.Height / 2d,
                     flake.Shape.Height / 2d,

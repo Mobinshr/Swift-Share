@@ -56,6 +56,24 @@ class SnowfallPhysicsTest {
     }
 
     @Test
+    fun snowAccumulationTapersSmoothlyAtBothRoundedCardEdges() {
+        val leftEdge = SnowfallPhysics.accumulateAt(
+            FloatArray(SnowfallPhysics.PROFILE_SEGMENTS), 2, 10f, 42f
+        )
+        val rightEdge = SnowfallPhysics.accumulateAt(
+            FloatArray(SnowfallPhysics.PROFILE_SEGMENTS),
+            SnowfallPhysics.PROFILE_SEGMENTS - 3,
+            10f,
+            42f
+        )
+
+        assertEquals(0f, leftEdge.first(), 0.0001f)
+        assertTrue(leftEdge[1] < leftEdge[2])
+        assertEquals(0f, rightEdge.last(), 0.0001f)
+        assertTrue(rightEdge[rightEdge.lastIndex - 1] < rightEdge[rightEdge.lastIndex - 2])
+    }
+
+    @Test
     fun rollingSnowballScoopsOnlyItsRoundedTrackAndLeavesTheOriginalProfileUntouched() {
         val profile = FloatArray(SnowfallPhysics.PROFILE_SEGMENTS) { 8f }
         val centerIndex = SnowfallPhysics.segmentIndex(50f, 0f, 100f)!!

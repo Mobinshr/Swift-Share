@@ -76,9 +76,14 @@ internal static class SnowfallPhysics
 
             var distance = Math.Abs(offset);
             var spread = distance switch { 0 => 1d, 1 => 0.30d, _ => 0.10d };
+            // Fade the mound over the rounded card corners instead of ending in a hard vertical edge.
+            var edgeDistance = Math.Min(target, profile.Length - 1 - target);
+            var edgeProgress = Math.Clamp(edgeDistance / 4d, 0d, 1d);
+            var edgeTaper = edgeProgress * edgeProgress * (3d - 2d * edgeProgress);
             // Slight exposure differences form wind-swept patches and sheltered drifts.
             var exposure = Math.Clamp(0.72d + 0.28d * Math.Cos(target * 0.83d), 0.44d, 1d);
-            profile[target] = Accumulate(profile[target], depositedSnow * spread * exposure, maximumDepth);
+            profile[target] = Accumulate(
+                profile[target], depositedSnow * spread * exposure * edgeTaper, maximumDepth);
         }
     }
 

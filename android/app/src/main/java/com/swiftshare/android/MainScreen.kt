@@ -335,7 +335,7 @@ internal fun MainScreen(
                         snowflakesInitializedState.value = true
                     }
 
-                    val sideFadeDistance = 68.dp.toPx()
+                    val sideFadeDistance = 68f * density.density
                     snowflakes.forEachIndexed { index, flake ->
                         val sway = sin(snowFrameState.intValue * 0.032f + flake.swayPhase) *
                             12f * density.density

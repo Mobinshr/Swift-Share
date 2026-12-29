@@ -36,6 +36,21 @@ class WifiTransportTest {
     }
 
     @Test
+    fun disconnectRequestAndAcknowledgementUseSharedCommandBytes() {
+        val request = ByteArrayOutputStream()
+        WifiTransport.writeDisconnectRequest(request)
+        assertArrayEquals(byteArrayOf(8), request.toByteArray())
+
+        val acknowledgement = ByteArrayOutputStream()
+        WifiTransport.writeDisconnectAcknowledgement(acknowledgement)
+        assertArrayEquals(byteArrayOf(9), acknowledgement.toByteArray())
+        assertTrue(WifiTransport.readDisconnectAcknowledgement(
+            ByteArrayInputStream(acknowledgement.toByteArray())
+        ))
+        assertFalse(WifiTransport.readDisconnectAcknowledgement(ByteArrayInputStream(byteArrayOf(8))))
+    }
+
+    @Test
     fun chatMessageRejectsInvalidLengthAndMalformedUtf8() {
         assertTrue(runCatching {
             WifiTransport.readChatMessage(ByteArrayInputStream(byteArrayOf(0, 0, 0, 0)))

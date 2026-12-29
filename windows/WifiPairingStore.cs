@@ -80,6 +80,19 @@ internal static class WifiPairingStore
         File.Move(temporary, FilePath, overwrite: true);
     }
 
+    internal static bool RemovePeer(string deviceId)
+    {
+        if (!IsValidDeviceId(deviceId)) return false;
+        var peers = GetPeers().Where(item => item.DeviceId != deviceId).ToList();
+        if (!File.Exists(FilePath)) return false;
+
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        var temporary = FilePath + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(new StoreDocument { Peers = peers }));
+        File.Move(temporary, FilePath, overwrite: true);
+        return true;
+    }
+
     private static bool TryDecodeSecret(string? encoded, out byte[] secret)
     {
         secret = Array.Empty<byte>();

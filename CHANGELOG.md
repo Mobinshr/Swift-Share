@@ -7,6 +7,10 @@
 - Increase Windows in-app updater download concurrency from four to six HTTP byte-range workers for large installers.
 - Enable multiple HTTP/2 connections in the updater's connection pool so server stream limits do not unnecessarily serialize parallel range downloads.
 - Add a regression test that verifies six range requests can run concurrently and still reassemble the installer byte-for-byte.
+- Add a cancellable connection setup action to both Android and Windows while creating a group, preparing a QR scan, or completing QR pairing; cancellation returns to the initial connection screen and releases pending sockets and app-owned Wi-Fi services when no paired peers remain.
+- Add a paired-device disconnect action to both platforms. Either endpoint can request disconnect, the other endpoint acknowledges it and removes the pairing, and the initial screen returns after the final paired device is removed.
+- Show a localized “Connection disconnected” / «اتصال قطع شد» popup on both platforms for six seconds after local or remote disconnect.
+- Add shared protocol tests for the new disconnect request and acknowledgement; keep the existing file-transfer command and transfer payload unchanged.
 
 ## [4.3.7]
 

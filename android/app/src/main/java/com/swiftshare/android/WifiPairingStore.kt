@@ -65,7 +65,15 @@ internal object WifiPairingStore {
     fun save(context: Context, peer: WifiPeer) {
         val secret = peer.pairingSecret ?: throw IllegalArgumentException("Pairing key is missing.")
         require(isValidDeviceId(peer.deviceId) && secret.size == 32)
-        val peers = all(context).filterNot { it.deviceId == peer.deviceId } + peer
+        persist(context, all(context).filterNot { it.deviceId == peer.deviceId } + peer)
+    }
+
+    fun remove(context: Context, deviceId: String) {
+        if (!isValidDeviceId(deviceId)) return
+        persist(context, all(context).filterNot { it.deviceId == deviceId })
+    }
+
+    private fun persist(context: Context, peers: List<WifiPeer>) {
         val array = JSONArray()
         peers.forEach { item ->
             val itemSecret = item.pairingSecret ?: return@forEach

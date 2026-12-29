@@ -32,6 +32,23 @@ public sealed class WifiTransportTests
     }
 
     [Fact]
+    public void DisconnectRequestAndAcknowledgementUseSharedCommandBytes()
+    {
+        using var request = new MemoryStream();
+        WifiTransport.WriteDisconnectRequest(request);
+        Assert.Equal(new byte[] { 8 }, request.ToArray());
+
+        using var acknowledgement = new MemoryStream();
+        WifiTransport.WriteDisconnectAcknowledgement(acknowledgement);
+        Assert.Equal(new byte[] { 9 }, acknowledgement.ToArray());
+        acknowledgement.Position = 0;
+        Assert.True(WifiTransport.ReadDisconnectAcknowledgement(acknowledgement));
+
+        using var invalidAcknowledgement = new MemoryStream(new byte[] { 8 });
+        Assert.False(WifiTransport.ReadDisconnectAcknowledgement(invalidAcknowledgement));
+    }
+
+    [Fact]
     public void ChatMessageRejectsInvalidLengthsAndMalformedUtf8()
     {
         using var zeroLength = new MemoryStream(new byte[] { 0, 0, 0, 0 });

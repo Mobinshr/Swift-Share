@@ -39,6 +39,7 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherQueueTimer _chatBlinkTimer;
     private readonly DispatcherQueueTimer _greetingTimer;
     private readonly DispatcherQueueTimer _wifiDiscoveryTimer;
+    private readonly DispatcherQueueTimer _disconnectNoticeTimer;
     private readonly DispatcherQueueTimer _snowTimer;
     private readonly List<SnowflakeVisual> _snowflakes = new();
     private readonly List<SnowBurstVisual> _snowBurstParticles = new();
@@ -147,6 +148,9 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _wifiCancellation;
     private CancellationTokenSource? _routeRecoveryCts;
     private CancellationTokenSource? _sendCancellation;
+    private CancellationTokenSource? _groupActionCancellation;
+    private TcpClient? _activeGroupJoinClient;
+    private bool _groupActionInProgress;
     private byte[]? _wifiInvitationSecret;
     private string _currentInvitation = "";
     private bool _showGroupInvitation;
@@ -223,6 +227,15 @@ public sealed partial class MainWindow : Window
 
         GroupDevicesList.ItemsSource = _wifiDevices;
         IncomingShareList.ItemsSource = _incomingShares;
+
+        _disconnectNoticeTimer = DispatcherQueue.CreateTimer();
+        _disconnectNoticeTimer.Interval = TimeSpan.FromSeconds(6);
+        _disconnectNoticeTimer.IsRepeating = false;
+        _disconnectNoticeTimer.Tick += (_, _) =>
+        {
+            _disconnectNoticeTimer.Stop();
+            DisconnectNoticePopup.Visibility = Visibility.Collapsed;
+        };
 
         _wifiDiscoveryTimer = DispatcherQueue.CreateTimer();
         _wifiDiscoveryTimer.Interval = TimeSpan.FromSeconds(20);
@@ -305,6 +318,9 @@ public sealed partial class MainWindow : Window
             _chatBlinkTimer.Stop();
             _greetingTimer.Stop();
             _snowTimer.Stop();
+            _disconnectNoticeTimer.Stop();
+            try { _groupActionCancellation?.Cancel(); } catch { }
+            try { _activeGroupJoinClient?.Close(); } catch { }
             ReleaseTransferExecutionStateOnClose();
             _wifiConnectionRequested = false;
             CancelActiveSend();
@@ -1008,6 +1024,8 @@ public sealed partial class MainWindow : Window
         ConnectionTitleText.Text = english ? "Direct connection" : "اتصال مستقیم";
         CreateGroupButton.Content = english ? "Create group" : "ایجاد گروه";
         JoinGroupButton.Content = english ? "Join group" : "پیوستن به گروه";
+        CancelGroupActionButton.Content = english ? "Cancel connection" : "لغو اتصال";
+        DisconnectButton.Content = english ? "Disconnect" : "قطع اتصال";
         DevicesTitleText.Text = english ? "Paired devices" : "دستگاه‌های جفت‌شده";
         EmptyWifiDevicesText.Text = english
             ? "After pairing, the destination device appears here."

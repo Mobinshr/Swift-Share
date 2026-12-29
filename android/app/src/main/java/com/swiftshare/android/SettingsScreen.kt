@@ -172,13 +172,15 @@ internal fun SettingsScreen(
     uiAnimationsEnabled: Boolean,
     hapticFeedbackEnabled: Boolean,
     keepScreenOnDuringTransfer: Boolean,
+    snowEffectEnabled: Boolean,
     onLanguageChange: (String) -> Unit,
     onBack: () -> Unit,
     onCheckUpdates: () -> Unit,
     onInstallUpdate: () -> Unit,
     onUiAnimationsChange: (Boolean) -> Unit,
     onHapticFeedbackChange: (Boolean) -> Unit,
-    onKeepScreenOnChange: (Boolean) -> Unit
+    onKeepScreenOnChange: (Boolean) -> Unit,
+    onSnowEffectChange: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val installedVersion = remember(context) {
@@ -271,6 +273,12 @@ internal fun SettingsScreen(
                     description = "جلوگیری از خاموش شدن نمایشگر حین ارسال یا دریافت",
                     checked = keepScreenOnDuringTransfer,
                     onCheckedChange = onKeepScreenOnChange
+                )
+                PreferenceSwitchRow(
+                    title = "بارش برف تعاملی",
+                    description = "برف روی کادر بالایی جمع می‌شود؛ حرکت افقی گلولهٔ برفی می‌سازد و حرکت رو به بالا آن را پاک می‌کند.",
+                    checked = snowEffectEnabled,
+                    onCheckedChange = onSnowEffectChange
                 )
             }
         }

@@ -3,16 +3,27 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Foundation;
-using Windows.System.Display;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 
 namespace SwiftShare.WinUI;
 
 public sealed partial class MainWindow
 {
     private readonly HashSet<Button> _softAnimatedButtons = new();
-    private DisplayRequest? _displayRequest;
     private int _activeFileTransferCount;
-    private bool _displayRequestActive;
+    private bool _executionStateActive;
+
+    [Flags]
+    private enum ExecutionState : uint
+    {
+        Continuous = 0x80000000,
+        SystemRequired = 0x00000001,
+        DisplayRequired = 0x00000002
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern ExecutionState SetThreadExecutionState(ExecutionState flags);
 
     private void AttachSoftButtonInteractions(DependencyObject root)
     {
@@ -81,7 +92,7 @@ public sealed partial class MainWindow
             _activeFileTransferCount = begin
                 ? _activeFileTransferCount + 1
                 : Math.Max(0, _activeFileTransferCount - 1);
-            RefreshTransferDisplayRequest();
+            RefreshTransferExecutionState();
         });
     }
 
@@ -114,64 +125,69 @@ public sealed partial class MainWindow
         return completion.Task;
     }
 
-    private void RefreshTransferDisplayRequest()
+    private void RefreshTransferExecutionState()
     {
         var shouldKeepAwake =
             _preferences.KeepDisplayAwakeDuringTransfer &&
             _activeFileTransferCount > 0;
 
-        if (shouldKeepAwake && !_displayRequestActive)
+        if (shouldKeepAwake && !_executionStateActive)
         {
             try
             {
-                _displayRequest ??= new DisplayRequest();
-                _displayRequest.RequestActive();
-                _displayRequestActive = true;
-                AppDiagnostics.Info("Power", "Display-awake request activated for an active file transfer.");
+                var previousState = SetThreadExecutionState(
+                    ExecutionState.Continuous |
+                    ExecutionState.SystemRequired |
+                    ExecutionState.DisplayRequired);
+                if (previousState == 0)
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                _executionStateActive = true;
+                AppDiagnostics.Info("Power", "System/display execution request activated for an active file transfer.");
             }
             catch (Exception error)
             {
-                AppDiagnostics.Warning("Power", "Could not activate the display-awake request: " + error.Message);
+                AppDiagnostics.Warning("Power", "Could not activate the system/display execution request: " + error.Message);
             }
 
             return;
         }
 
-        if (!shouldKeepAwake && _displayRequestActive)
+        if (!shouldKeepAwake && _executionStateActive)
         {
             try
             {
-                _displayRequest?.RequestRelease();
-                AppDiagnostics.Info("Power", "Display-awake request released after file transfer activity ended.");
+                var previousState = SetThreadExecutionState(ExecutionState.Continuous);
+                if (previousState == 0)
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                AppDiagnostics.Info("Power", "System/display execution request released after file transfer activity ended.");
             }
             catch (Exception error)
             {
-                AppDiagnostics.Warning("Power", "Could not release the display-awake request: " + error.Message);
+                AppDiagnostics.Warning("Power", "Could not release the system/display execution request: " + error.Message);
             }
             finally
             {
-                _displayRequestActive = false;
+                _executionStateActive = false;
             }
         }
     }
 
-    private void ReleaseTransferDisplayRequestOnClose()
+    private void ReleaseTransferExecutionStateOnClose()
     {
         _activeFileTransferCount = 0;
-        if (!_displayRequestActive)
+        if (!_executionStateActive)
             return;
 
         try
         {
-            _displayRequest?.RequestRelease();
+            var previousState = SetThreadExecutionState(ExecutionState.Continuous);
+            if (previousState == 0)
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            _executionStateActive = false;
         }
         catch (Exception error)
         {
-            AppDiagnostics.Warning("Power", "Could not release the display-awake request during shutdown: " + error.Message);
-        }
-        finally
-        {
-            _displayRequestActive = false;
+            AppDiagnostics.Warning("Power", "Could not release the system/display execution request during shutdown: " + error.Message);
         }
     }
 }

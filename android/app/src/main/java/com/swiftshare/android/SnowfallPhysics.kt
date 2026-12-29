@@ -209,10 +209,26 @@ internal object SnowfallPhysics {
             totalWeight += weight
         }
         if (totalWeight <= 0f) return next
-        for (index in weights.indices) {
-            if (weights[index] <= 0f) continue
-            val amount = snowMass * weights[index] / totalWeight
-            next[index] = accumulate(next[index], amount, maximumDepth)
+        var remainingMass = snowMass
+        for (pass in next.indices) {
+            if (remainingMass <= 0.0001f) break
+            var availableWeight = 0f
+            for (index in weights.indices) {
+                if (weights[index] > 0f && next[index] < maximumDepth) {
+                    availableWeight += weights[index]
+                }
+            }
+            if (availableWeight <= 0f) break
+            var distributed = 0f
+            for (index in weights.indices) {
+                if (weights[index] <= 0f || next[index] >= maximumDepth) continue
+                val requested = remainingMass * weights[index] / availableWeight
+                val added = minOf(requested, (maximumDepth - next[index]).coerceAtLeast(0f))
+                next[index] += added
+                distributed += added
+            }
+            if (distributed <= 0.0001f) break
+            remainingMass -= distributed
         }
         return next
     }

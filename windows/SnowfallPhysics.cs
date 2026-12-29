@@ -218,11 +218,31 @@ internal static class SnowfallPhysics
 
         if (totalWeight <= 0d)
             return;
-        for (var index = 0; index < weights.Length; index++)
+        var remainingMass = snowMass;
+        for (var pass = 0; pass < profile.Length && remainingMass > 0.0001d; pass++)
         {
-            if (weights[index] <= 0d)
-                continue;
-            profile[index] = Accumulate(profile[index], snowMass * weights[index] / totalWeight, maximumDepth);
+            var availableWeight = 0d;
+            for (var index = 0; index < weights.Length; index++)
+            {
+                if (weights[index] > 0d && profile[index] < maximumDepth)
+                    availableWeight += weights[index];
+            }
+            if (availableWeight <= 0d)
+                break;
+
+            var distributed = 0d;
+            for (var index = 0; index < weights.Length; index++)
+            {
+                if (weights[index] <= 0d || profile[index] >= maximumDepth)
+                    continue;
+                var requested = remainingMass * weights[index] / availableWeight;
+                var added = Math.Min(requested, Math.Max(0d, maximumDepth - profile[index]));
+                profile[index] += added;
+                distributed += added;
+            }
+            if (distributed <= 0.0001d)
+                break;
+            remainingMass -= distributed;
         }
     }
 

@@ -121,6 +121,15 @@ class SnowfallPhysicsTest {
     }
 
     @Test
+    fun snowballImpactRedistributesMassWhenTheCenterIsAlreadyPacked() {
+        val profile = FloatArray(SnowfallPhysics.PROFILE_SEGMENTS)
+        for (index in 27..36) profile[index] = 42f
+        val before = profile.sum()
+        val restored = SnowfallPhysics.depositSnowMassAt(profile, 31.5f, 0f, 63f, 12f, 42f, 10f)
+        assertEquals(12f, restored.sum() - before, 0.001f)
+    }
+
+    @Test
     fun brushingRemovesSnowLocally() {
         val deposited = SnowfallPhysics.accumulateAt(
             FloatArray(SnowfallPhysics.PROFILE_SEGMENTS), 15, 3f, 18f

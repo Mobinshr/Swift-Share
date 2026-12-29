@@ -194,6 +194,16 @@ public sealed class SnowfallPhysicsTests
     }
 
     [Fact]
+    public void SnowballImpactRedistributesMassWhenTheCenterIsAlreadyPacked()
+    {
+        var profile = new double[SnowfallPhysics.ProfileSegments];
+        for (var index = 27; index <= 36; index++) profile[index] = 42d;
+        var before = profile.Sum();
+        SnowfallPhysics.DepositSnowMassAt(profile, 31.5d, 0d, 63d, 12d, 42d, 10d);
+        Assert.Equal(12d, profile.Sum() - before, 0.001d);
+    }
+
+    [Fact]
     public void BrushingRemovesSnowOnlyNearThePointer()
     {
         var profile = new double[SnowfallPhysics.ProfileSegments];

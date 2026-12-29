@@ -323,8 +323,9 @@ internal fun MainScreen(
                     val groundY = (snowGroundYState.floatValue.takeIf { it > 0f } ?: (height - groundInsetPx))
                         .coerceIn(groundInsetPx, height - 4f)
                     val snowLeft = snowGroundLeftState.floatValue.coerceIn(0f, width)
+                    val snowSupportMeasured = snowGroundRightState.floatValue > snowLeft + 1f
                     val snowRight = snowGroundRightState.floatValue
-                        .takeIf { it > snowLeft + 1f }?.coerceIn(snowLeft + 1f, width) ?: width
+                        .takeIf { snowSupportMeasured }?.coerceIn(snowLeft + 1f, width) ?: width
                     val supportWidth = (snowRight - snowLeft).coerceAtLeast(1f)
                     if (!snowflakesInitializedState.value) {
                         snowflakes.forEachIndexed { index, flake ->
@@ -343,7 +344,10 @@ internal fun MainScreen(
                         if (flake.xPx > width + flake.radiusPx) flake.xPx = -flake.radiusPx
                         flake.yPx += flake.speedPxPerSecond * dt
 
-                        val segment = SnowfallPhysics.segmentIndex(flake.xPx, snowLeft, snowRight)
+                        val segment = if (snowSupportMeasured &&
+                            SnowfallPhysics.isInsideSupport(flake.xPx, snowLeft, snowRight)) {
+                            SnowfallPhysics.segmentIndex(flake.xPx, snowLeft, snowRight)
+                        } else null
                         if (segment != null) {
                             val localDepth = SnowfallPhysics.depthAt(snowProfileState.value, segment)
                             val snowSurfaceY = SnowfallPhysics.surfaceY(groundY, localDepth)
@@ -468,8 +472,9 @@ internal fun MainScreen(
                     val groundY = (snowGroundYState.floatValue.takeIf { it > 0f } ?: (size.height - groundInsetPx))
                         .coerceIn(groundInsetPx, size.height.toFloat() - 4f)
                     val snowLeft = snowGroundLeftState.floatValue
+                    val snowSupportMeasured = snowGroundRightState.floatValue > snowLeft + 1f
                     val snowRight = snowGroundRightState.floatValue
-                        .takeIf { it > snowLeft + 1f } ?: size.width.toFloat()
+                        .takeIf { snowSupportMeasured } ?: size.width.toFloat()
                     val localDepth = SnowfallPhysics.depthAtX(
                         snowProfileState.value, down.position.x, snowLeft, snowRight
                     )
@@ -487,7 +492,7 @@ internal fun MainScreen(
                             down.consume()
                             3
                         }
-                        down.position.x in snowLeft..snowRight &&
+                        snowSupportMeasured && down.position.x in snowLeft..snowRight &&
                             down.position.y >= snowSurfaceY - maxOf(maxSnowDepth, 8.dp.toPx()) - 24.dp.toPx() &&
                             down.position.y <= groundY + 12.dp.toPx() -> 0
                         else -> -1

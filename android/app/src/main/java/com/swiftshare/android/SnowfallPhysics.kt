@@ -1,6 +1,8 @@
 package com.swiftshare.android
 
 internal object SnowfallPhysics {
+    const val PROFILE_SEGMENTS = 32
+
     fun surfaceY(groundY: Float, snowDepth: Float): Float =
         (groundY - snowDepth.coerceAtLeast(0f)).coerceAtLeast(0f)
 
@@ -10,6 +12,73 @@ internal object SnowfallPhysics {
 
     fun hasLanded(particleCenterY: Float, particleRadius: Float, surfaceY: Float): Boolean =
         particleCenterY + particleRadius.coerceAtLeast(0f) >= surfaceY
+
+    fun segmentIndex(x: Float, left: Float, right: Float, segmentCount: Int = PROFILE_SEGMENTS): Int? {
+        if (segmentCount <= 0 || right <= left || x < left || x > right) return null
+        val normalized = ((x - left) / (right - left)).coerceIn(0f, 0.999999f)
+        return (normalized * segmentCount).toInt().coerceIn(0, segmentCount - 1)
+    }
+
+    fun depthAt(profile: FloatArray, index: Int): Float =
+        profile.getOrNull(index)?.coerceAtLeast(0f) ?: 0f
+
+    fun depthAtX(profile: FloatArray, x: Float, left: Float, right: Float): Float {
+        val index = segmentIndex(x, left, right, profile.size) ?: return 0f
+        return depthAt(profile, index)
+    }
+
+    fun surfaceYAt(groundY: Float, profile: FloatArray, x: Float, left: Float, right: Float): Float =
+        surfaceY(groundY, depthAtX(profile, x, left, right))
+
+    fun accumulateAt(
+        profile: FloatArray,
+        index: Int,
+        depositedSnow: Float,
+        maximumDepth: Float
+    ): FloatArray {
+        if (index !in profile.indices || depositedSnow <= 0f) return profile
+        val next = profile.copyOf()
+        for (offset in -2..2) {
+            val target = index + offset
+            if (target !in next.indices) continue
+            val spread = when (kotlin.math.abs(offset)) {
+                0 -> 1f
+                1 -> 0.30f
+                else -> 0.10f
+            }
+            // Small exposure differences create wind-swept patches and sheltered drifts.
+            val exposure = (0.72f + 0.28f * kotlin.math.cos(target * 0.83f)).coerceIn(0.44f, 1f)
+            next[target] = accumulate(
+                next[target],
+                depositedSnow * spread * exposure,
+                maximumDepth
+            )
+        }
+        return next
+    }
+
+    fun eraseAt(
+        profile: FloatArray,
+        index: Int,
+        amount: Float
+    ): FloatArray {
+        if (index !in profile.indices || amount <= 0f) return profile
+        val next = profile.copyOf()
+        for (offset in -2..2) {
+            val target = index + offset
+            if (target !in next.indices) continue
+            val spread = when (kotlin.math.abs(offset)) {
+                0 -> 1f
+                1 -> 0.62f
+                else -> 0.24f
+            }
+            next[target] = (next[target] - amount * spread).coerceAtLeast(0f)
+        }
+        return next
+    }
+
+    fun maximumDepth(profile: FloatArray): Float =
+        profile.maxOrNull()?.coerceAtLeast(0f) ?: 0f
 
     fun shouldConsumeDrag(gestureMode: Int): Boolean = gestureMode in 1..3
 }

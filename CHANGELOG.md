@@ -8,6 +8,7 @@
 - Show sender names only for incoming messages and render shared files with their matching image, video, audio, document, archive, or generic file icon, type, and size.
 - Keep the existing chat message protocol, Wi-Fi connection flow, and file-transfer behavior unchanged.
 - Stabilize the Windows home-page responsive layout by measuring the available scroll-viewer viewport instead of the content grid, preventing width feedback and layout jumps during resize.
+- Mirror the Windows unread-conversation indicator on Android: pulse the home conversation shortcut for incoming text messages and received files while chat is closed, then clear it when the conversation is opened.
 
 ## [4.3.5]
 

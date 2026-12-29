@@ -211,6 +211,7 @@ internal fun MainScreen(
     onSelectWifi: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenChat: () -> Unit,
+    hasUnreadChatMessages: Boolean,
     onCreateGroup: () -> Unit,
     onJoinGroup: () -> Unit,
     groupInvitation: String,
@@ -238,7 +239,7 @@ internal fun MainScreen(
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { HomeTopBar(updateAvailable, onOpenUpdates, onOpenSettings, onOpenChat) }
+        item { HomeTopBar(updateAvailable, hasUnreadChatMessages, onOpenUpdates, onOpenSettings, onOpenChat) }
         item {
             ConnectionStatusBanner(
                 connected = connected,
@@ -377,13 +378,33 @@ internal fun IncomingTransferDialog(
 
 
 @androidx.compose.runtime.Composable
-private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOpenSettings: () -> Unit, onOpenChat: () -> Unit) {
+private fun HomeTopBar(
+    updateAvailable: Boolean,
+    hasUnreadChatMessages: Boolean,
+    onOpenUpdates: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenChat: () -> Unit
+) {
     val updateTransition = rememberInfiniteTransition(label = "update-indicator")
     val updatePulse by updateTransition.animateFloat(
         initialValue = 1f,
         targetValue = if (updateAvailable) 0.28f else 1f,
         animationSpec = infiniteRepeatable(animation = tween(760, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Reverse),
         label = "update-indicator-pulse"
+    )
+    val chatTransition = rememberInfiniteTransition(label = "chat-unread-indicator")
+    val chatUnreadPulse by chatTransition.animateFloat(
+        initialValue = 0.04f,
+        targetValue = if (hasUnreadChatMessages) 0.48f else 0f,
+        animationSpec = if (hasUnreadChatMessages) {
+            infiniteRepeatable(
+                animation = tween(620, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            )
+        } else {
+            tween(150, easing = FastOutSlowInEasing)
+        },
+        label = "chat-unread-pulse"
     )
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 2.dp),
@@ -395,6 +416,13 @@ private fun HomeTopBar(updateAvailable: Boolean, onOpenUpdates: () -> Unit, onOp
                 modifier = Modifier.size(42.dp).clip(CircleShape).softClickable(onClick = onOpenChat),
                 contentAlignment = Alignment.Center
             ) {
+                if (hasUnreadChatMessages) {
+                    Box(
+                        Modifier.size(30.dp)
+                            .graphicsLayer { alpha = chatUnreadPulse }
+                            .background(SharePalette.Mint, CircleShape)
+                    )
+                }
                 Icon(
                     imageVector = Icons.Rounded.ChatBubbleOutline,
                     contentDescription = if (AppLanguage.currentLanguage == "en") "Open conversation" else "گفت‌وگو",

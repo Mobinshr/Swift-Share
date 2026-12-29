@@ -240,6 +240,7 @@ class MainActivity : ComponentActivity() {
     private var appServicesStarted = false
     private var showSettings by mutableStateOf(false)
     private var showChat by mutableStateOf(false)
+    private var hasUnreadChatMessages by mutableStateOf(false)
     private var chatSending by mutableStateOf(false)
     private var chatStatus by mutableStateOf("آمادهٔ گفت‌وگو")
     private val chatMessages = mutableStateListOf<ChatMessage>()
@@ -413,6 +414,7 @@ class MainActivity : ComponentActivity() {
                             onSelectWifi = { selectWifiPeer(it) },
                             onOpenSettings = { showSettings = true },
                             onOpenChat = {
+                                hasUnreadChatMessages = false
                                 chatStatus = if (wifiPeers.isEmpty()) {
                                     "ابتدا گوشی و رایانه را جفت کن."
                                 } else {
@@ -421,6 +423,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 showChat = true
                             },
+                            hasUnreadChatMessages = hasUnreadChatMessages,
                             onCreateGroup = { createWifiGroup() },
                             onJoinGroup = { prepareToJoinGroup() },
                             groupInvitation = groupInvitation,
@@ -618,6 +621,9 @@ class MainActivity : ComponentActivity() {
 
     private fun appendChatMessage(message: ChatMessage) {
         chatMessages.add(message)
+        if (!message.outgoing && !showChat) {
+            hasUnreadChatMessages = true
+        }
         while (chatMessages.size > 100) chatMessages.removeAt(0)
     }
 

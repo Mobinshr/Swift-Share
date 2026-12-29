@@ -523,12 +523,9 @@ public sealed partial class MainWindow
         TransferProgressPanel.Visibility = Visibility.Visible;
         TransferProgress.Value = 0;
         var transferSucceeded = false;
-        var transferDisplayAwakeRequested = false;
 
         try
         {
-            await ChangeTransferDisplayAwakeAsync(true);
-            transferDisplayAwakeRequested = true;
             for (var index = 0; index < files.Length; index++)
             {
                 token.ThrowIfCancellationRequested();
@@ -613,14 +610,22 @@ public sealed partial class MainWindow
                         () => WifiPlainSession.Open(networkStream), token);
                     plainSession.Stream.WriteByte(WifiTransport.TransferCommand);
                     plainSession.Stream.Flush();
-                    transferClock.Start();
-                    await Task.Run(
-                        () => TransferProtocol.SendFileAsync(
-                            plainSession.Stream, filePath, progress, token), token);
-                    TransferEtaText.Text = "";
-                    TransferActivityText.Text = AppLocalization.T(
-                        "مقصد فایل را تأیید کرد.",
-                        "The receiver verified the file.");
+                    await ChangeTransferDisplayAwakeAsync(true);
+                    try
+                    {
+                        transferClock.Start();
+                        await Task.Run(
+                            () => TransferProtocol.SendFileAsync(
+                                plainSession.Stream, filePath, progress, token), token);
+                        TransferEtaText.Text = "";
+                        TransferActivityText.Text = AppLocalization.T(
+                            "مقصد فایل را تأیید کرد.",
+                            "The receiver verified the file.");
+                    }
+                    finally
+                    {
+                        await ChangeTransferDisplayAwakeAsync(false);
+                    }
                     AddChatFileMessage(filePath, Environment.MachineName, outgoing: true);
                     _pendingWifiFiles = files.Skip(index + 1).ToArray();
                 }
@@ -667,8 +672,6 @@ public sealed partial class MainWindow
         }
         finally
         {
-            if (transferDisplayAwakeRequested)
-                await ChangeTransferDisplayAwakeAsync(false);
             if (transferSucceeded)
             {
                 _pendingWifiFiles = Array.Empty<string>();

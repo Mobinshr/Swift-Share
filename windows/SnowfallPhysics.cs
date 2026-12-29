@@ -1,5 +1,7 @@
 namespace SwiftShare;
 
+internal readonly record struct SnowReturnVelocity(double X, double Y);
+
 internal static class SnowfallPhysics
 {
     internal const int ProfileSegments = 64;
@@ -147,6 +149,40 @@ internal static class SnowfallPhysics
 
     internal static double MaximumDepth(double[] profile) =>
         profile.Length == 0 ? 0d : Math.Max(0d, profile.Max());
+
+    internal static bool HasExitedHorizontally(double centerX, double radius, double width) =>
+        centerX + radius < 0d || centerX - radius > width;
+
+    internal static double? CardTopImpactX(
+        double previousX, double previousY, double nextX, double nextY,
+        double radius, double cardLeft, double cardTop, double cardRight)
+    {
+        if (nextY <= previousY || cardRight - cardLeft <= radius * 2d)
+            return null;
+        var previousBottom = previousY + radius;
+        var nextBottom = nextY + radius;
+        if (previousBottom > cardTop || nextBottom < cardTop)
+            return null;
+        var fraction = Math.Clamp((cardTop - previousBottom) / (nextY - previousY), 0d, 1d);
+        var impactX = previousX + (nextX - previousX) * fraction;
+        return impactX >= cardLeft + radius && impactX <= cardRight - radius ? impactX : null;
+    }
+
+    internal static double UpwardExitVelocity(
+        double centerY, double radius, double velocityY,
+        double gravity = 1_600d, double maximumSpeed = 2_800d)
+    {
+        if (velocityY >= -280d) return velocityY;
+        var distanceToExit = Math.Max(0d, centerY + radius + 12d);
+        var requiredSpeed = Math.Sqrt(2d * Math.Max(1d, gravity) * distanceToExit);
+        return -Math.Min(Math.Max(Math.Abs(velocityY), requiredSpeed), maximumSpeed);
+    }
+
+    internal static SnowReturnVelocity ReturnVelocityAtTop(
+        double velocityX, double velocityY, double retention = 0.82d) =>
+        new(
+            -velocityX * Math.Clamp(retention, 0d, 1d),
+            Math.Abs(velocityY) * Math.Clamp(retention, 0d, 1d));
 
     internal static bool HasLanded(double particleCenterY, double particleRadius, double surfaceY) =>
         particleCenterY + Math.Max(0d, particleRadius) >= surfaceY;

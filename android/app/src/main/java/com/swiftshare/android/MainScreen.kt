@@ -414,46 +414,93 @@ internal fun MainScreen(
                             )
                             ball.center = Offset(ball.center.x, currentSurface - ball.radiusPx)
                         }
-                        if (ball.isFlying) {
-                            var nextX = ball.center.x + ball.velocity.x * dt
-                            var nextY = ball.center.y + ball.velocity.y * dt
-                            var velocityX = ball.velocity.x
-                            var velocityY = ball.velocity.y + 1_850f * dt
-                            if (nextX - ball.radiusPx < 0f) {
-                                nextX = ball.radiusPx
-                                velocityX = abs(velocityX) * 0.58f
-                            } else if (nextX + ball.radiusPx > width) {
-                                nextX = width - ball.radiusPx
-                                velocityX = -abs(velocityX) * 0.58f
-                            }
-                            if (nextY - ball.radiusPx < 2f) {
-                                nextY = ball.radiusPx + 2f
-                                velocityY = abs(velocityY) * 0.56f
-                            }
+                        if (!ball.isFlying) return@forEach
 
-                            if (SnowfallPhysics.hasLanded(nextY, ball.radiusPx, height - 4f) && velocityY > 0f) {
-                                val impact = Offset(
-                                    nextX.coerceIn(ball.radiusPx, (width - ball.radiusPx).coerceAtLeast(ball.radiusPx)),
-                                    height - ball.radiusPx - 2f
-                                )
-                                snowballs.remove(ball)
-                                val burst = List(18) { index ->
-                                    val angle = index * (2f * Math.PI.toFloat() / 18f)
-                                    val speed = 180f + (index % 5) * 48f
-                                    SnowBurstParticle(
-                                        position = impact,
-                                        velocity = Offset(
-                                            kotlin.math.cos(angle) * speed,
-                                            kotlin.math.sin(angle) * speed - 100f
-                                        ),
-                                        life = 0.68f
-                                    )
-                                }
-                                snowParticlesState.value = (snowParticlesState.value + burst).takeLast(240)
-                            } else {
-                                ball.center = Offset(nextX, nextY)
-                                ball.velocity = Offset(velocityX, velocityY)
+                        if (ball.topReturnDelaySeconds > 0f) {
+                            ball.topReturnDelaySeconds = (ball.topReturnDelaySeconds - dt).coerceAtLeast(0f)
+                            if (ball.topReturnDelaySeconds == 0f) {
+                                ball.center = Offset(ball.center.x, -ball.radiusPx + 1f)
                             }
+                            ball.rotationRadians += ball.angularVelocity * dt
+                            return@forEach
+                        }
+
+                        val previous = ball.center
+                        val nextX = previous.x + ball.velocity.x * dt
+                        val nextY = previous.y + ball.velocity.y * dt
+                        val airDrag = kotlin.math.exp(-0.035f * dt)
+                        val velocityX = ball.velocity.x * airDrag
+                        val velocityY = ball.velocity.y + 1_600f * dt
+                        ball.angularVelocity = (velocityX / ball.radiusPx.coerceAtLeast(5f)) * 0.72f
+                        ball.rotationRadians += ball.angularVelocity * dt
+
+                        if (SnowfallPhysics.hasExitedHorizontally(nextX, ball.radiusPx, width)) {
+                            snowballs.remove(ball)
+                            return@forEach
+                        }
+
+                        val cardTop = snowGroundYState.floatValue
+                        val contactSurfaceY = SnowfallPhysics.surfaceYAt(
+                            cardTop, snowProfileState.value, nextX, snowLeft, snowRight
+                        )
+                        val impactX = SnowfallPhysics.cardTopImpactX(
+                            previous.x, previous.y, nextX, nextY, ball.radiusPx,
+                            snowLeft, contactSurfaceY, snowRight
+                        )
+                        if (impactX != null && velocityY > 0f) {
+                            val impactY = SnowfallPhysics.surfaceYAt(
+                                cardTop, snowProfileState.value, impactX, snowLeft, snowRight
+                            ) - ball.radiusPx
+                            snowballs.remove(ball)
+                            val impact = Offset(impactX, impactY)
+                            val burst = List(24) { index ->
+                                val angle = index * (2f * Math.PI.toFloat() / 24f)
+                                val speed = 150f + (index % 6) * 42f
+                                SnowBurstParticle(
+                                    position = impact,
+                                    velocity = Offset(
+                                        kotlin.math.cos(angle) * speed,
+                                        kotlin.math.sin(angle) * speed - 145f
+                                    ),
+                                    life = 0.72f
+                                )
+                            }
+                            snowParticlesState.value = (snowParticlesState.value + burst).takeLast(240)
+                            return@forEach
+                        }
+
+                        if (!ball.hasExitedTop && ball.velocity.y < -280f && nextY + ball.radiusPx < -2f) {
+                            val returnVelocity = SnowfallPhysics.returnVelocityAtTop(velocityX, velocityY)
+                            ball.center = Offset(nextX, -ball.radiusPx - 8f)
+                            ball.velocity = Offset(returnVelocity.x, returnVelocity.y)
+                            ball.hasExitedTop = true
+                            ball.topReturnDelaySeconds = 0.16f
+                            ball.angularVelocity = -ball.angularVelocity * 0.82f
+                            return@forEach
+                        }
+
+                        if (SnowfallPhysics.hasLanded(nextY, ball.radiusPx, height - 4f) && velocityY > 0f) {
+                            val impact = Offset(
+                                nextX.coerceIn(ball.radiusPx, (width - ball.radiusPx).coerceAtLeast(ball.radiusPx)),
+                                height - ball.radiusPx - 2f
+                            )
+                            snowballs.remove(ball)
+                            val burst = List(18) { index ->
+                                val angle = index * (2f * Math.PI.toFloat() / 18f)
+                                val speed = 170f + (index % 5) * 42f
+                                SnowBurstParticle(
+                                    position = impact,
+                                    velocity = Offset(
+                                        kotlin.math.cos(angle) * speed,
+                                        kotlin.math.sin(angle) * speed - 105f
+                                    ),
+                                    life = 0.68f
+                                )
+                            }
+                            snowParticlesState.value = (snowParticlesState.value + burst).takeLast(240)
+                        } else {
+                            ball.center = Offset(nextX, nextY)
+                            ball.velocity = Offset(velocityX, velocityY)
                         }
                     }
 
@@ -532,11 +579,30 @@ internal fun MainScreen(
                             when (gestureMode) {
                                 1 -> {
                                     if (buildingRadius >= 6.dp.toPx()) {
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        val velocity = velocityTracker.calculateVelocity()
+                                        val launch = Offset(
+                                            velocity.x.coerceIn(-2_800f, 2_800f) * 0.88f,
+                                            velocity.y.coerceIn(-2_800f, 2_800f) * 0.88f
+                                        )
+                                        val speed = kotlin.math.sqrt(launch.x * launch.x + launch.y * launch.y)
+                                        val shouldLaunch = speed > 320f
+                                        val launchVelocity = Offset(
+                                            launch.x,
+                                            SnowfallPhysics.upwardExitVelocity(
+                                                buildingCenter.y, buildingRadius, launch.y, 1_600f
+                                            )
+                                        )
                                         snowballs.add(
                                             InteractiveSnowball(
                                                 center = buildingCenter,
                                                 radiusPx = buildingRadius,
-                                                isOnSnowPile = true
+                                                velocity = if (shouldLaunch) launchVelocity else Offset.Zero,
+                                                isFlying = shouldLaunch,
+                                                isOnSnowPile = !shouldLaunch,
+                                                angularVelocity = if (shouldLaunch) {
+                                                    launchVelocity.x / buildingRadius.coerceAtLeast(5f) * 0.82f
+                                                } else 0f
                                             )
                                         )
                                     }
@@ -548,13 +614,20 @@ internal fun MainScreen(
                                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                                         val velocity = velocityTracker.calculateVelocity()
                                         val launch = Offset(
-                                            velocity.x.coerceIn(-2_400f, 2_400f) * 0.72f,
-                                            velocity.y.coerceIn(-2_400f, 2_400f) * 0.72f
+                                            velocity.x.coerceIn(-2_800f, 2_800f) * 0.88f,
+                                            velocity.y.coerceIn(-2_800f, 2_800f) * 0.88f
                                         )
                                         val speed = kotlin.math.sqrt(launch.x * launch.x + launch.y * launch.y)
                                         ball.center = change.position + holdOffset
                                         if (speed > 300f) {
-                                            ball.velocity = launch
+                                            ball.velocity = Offset(
+                                                launch.x,
+                                                SnowfallPhysics.upwardExitVelocity(
+                                                    ball.center.y, ball.radiusPx, launch.y, 1_600f
+                                                )
+                                            )
+                                            ball.angularVelocity = ball.velocity.x / ball.radiusPx.coerceAtLeast(5f) * 0.82f
+                                            ball.isOnSnowPile = false
                                             ball.isFlying = true
                                         } else {
                                             val dropBurst = List(16) { index ->
@@ -964,7 +1037,11 @@ private data class InteractiveSnowball(
     val radiusPx: Float,
     var velocity: Offset = Offset.Zero,
     var isFlying: Boolean = false,
-    var isOnSnowPile: Boolean = false
+    var isOnSnowPile: Boolean = false,
+    var rotationRadians: Float = 0f,
+    var angularVelocity: Float = 0f,
+    var hasExitedTop: Boolean = false,
+    var topReturnDelaySeconds: Float = 0f
 )
 
 private data class SnowBurstParticle(
@@ -1171,32 +1248,67 @@ private fun SnowfallCanvas(
         }
 
         snowballs.forEach { ball ->
-            drawCircle(
-                Color(0xFFB7CAD9).copy(alpha = 0.40f),
-                radius = ball.radiusPx + 3.dp.toPx(),
-                center = ball.center + Offset(1.5f, 2f)
-            )
-            drawCircle(Color(0xFFF7FCFF), radius = ball.radiusPx, center = ball.center)
-            drawCircle(
-                Color.White.copy(alpha = 0.88f),
-                radius = ball.radiusPx * 0.34f,
-                center = ball.center + Offset(-ball.radiusPx * 0.3f, -ball.radiusPx * 0.32f)
-            )
+            drawRealisticSnowball(ball.center, ball.radiusPx, ball.rotationRadians)
         }
 
         if (buildingRadius > 0f) {
-            drawCircle(
-                Color(0xFFB7CAD9).copy(alpha = 0.36f),
-                radius = buildingRadius + 3.dp.toPx(),
-                center = buildingCenter + Offset(1.5f, 2f)
-            )
-            drawCircle(Color(0xFFF7FCFF), radius = buildingRadius, center = buildingCenter)
-            drawCircle(
-                Color.White.copy(alpha = 0.88f),
-                radius = buildingRadius * 0.34f,
-                center = buildingCenter + Offset(-buildingRadius * 0.3f, -buildingRadius * 0.32f)
-            )
+            drawRealisticSnowball(buildingCenter, buildingRadius, frame * 0.025f)
         }
+    }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRealisticSnowball(
+    center: Offset,
+    radius: Float,
+    rotationRadians: Float
+) {
+    if (radius <= 0.5f) return
+    drawCircle(
+        Color(0xFF718A9B).copy(alpha = 0.34f),
+        radius = radius * 1.04f,
+        center = center + Offset(radius * 0.10f, radius * 0.16f)
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFFFFFFF),
+                Color(0xFFF0F7FC),
+                Color(0xFFD4E3EC),
+                Color(0xFFAFC4D2)
+            ),
+            center = center + Offset(-radius * 0.34f, -radius * 0.38f),
+            radius = radius * 1.48f
+        ),
+        radius = radius,
+        center = center
+    )
+    drawCircle(
+        Color(0xFF91A9B9).copy(alpha = 0.24f),
+        radius = radius * 0.70f,
+        center = center + Offset(radius * 0.12f, radius * 0.25f)
+    )
+    drawCircle(
+        Color.White.copy(alpha = 0.82f),
+        radius = radius * 0.22f,
+        center = center + Offset(-radius * 0.34f, -radius * 0.38f)
+    )
+    repeat(9) { index ->
+        val angle = rotationRadians + index * (2f * Math.PI.toFloat() / 9f)
+        val distance = radius * (0.50f + (index % 3) * 0.055f)
+        val fleck = center + Offset(
+            kotlin.math.cos(angle) * distance,
+            kotlin.math.sin(angle) * distance
+        )
+        drawCircle(
+            Color(0xFF9FB8C8).copy(alpha = 0.30f + (index % 3) * 0.06f),
+            radius = (radius * (0.045f + (index % 2) * 0.012f)).coerceAtLeast(0.65f),
+            center = fleck
+        )
+        drawCircle(
+            Color.White.copy(alpha = 0.62f),
+            radius = (radius * 0.022f).coerceAtLeast(0.4f),
+            center = fleck + Offset(-radius * 0.025f, -radius * 0.035f)
+        )
     }
 }
 
@@ -1342,13 +1454,33 @@ private fun ConnectionHeroCard(
             .animateContentSize(animationSpec = tween(280, easing = FastOutSlowInEasing))
         .background(Brush.linearGradient(listOf(Color(0xFF1B3B50), Color(0xFF14283D), SharePalette.Surface)), RoundedCornerShape(22.dp))
         .padding(19.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            Surface(modifier = Modifier.size(48.dp), shape = RoundedCornerShape(16.dp), color = SharePalette.Primary.copy(alpha = 0.14f)) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Wifi, contentDescription = null, tint = SharePalette.Primary, modifier = Modifier.size(25.dp)) }
+        Box(
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier.align(Alignment.CenterStart).size(48.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = SharePalette.Primary.copy(alpha = 0.14f)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.Wifi,
+                        contentDescription = null,
+                        tint = SharePalette.Primary,
+                        modifier = Modifier.size(25.dp)
+                    )
+                }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("اتصال مستقیم", color = SharePalette.Text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            }
+            Text(
+                "اتصال مستقیم",
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 58.dp),
+                color = SharePalette.Text,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
         }
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             ActionButton(modifier = Modifier.fillMaxWidth(), label = "ایجاد گروه", icon = Icons.Rounded.Wifi, accent = SharePalette.Primary, onClick = onCreateGroup)

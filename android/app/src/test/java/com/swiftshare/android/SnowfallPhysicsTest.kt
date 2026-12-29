@@ -128,6 +128,49 @@ class SnowfallPhysicsTest {
     }
 
     @Test
+    fun fallingSnowballHitsTheConnectionCardTopAtTheInterpolatedImpactPoint() {
+        val impactX = SnowfallPhysics.cardTopImpactX(
+            previousX = 50f,
+            previousY = 50f,
+            nextX = 70f,
+            nextY = 90f,
+            radius = 10f,
+            cardLeft = 20f,
+            cardTop = 80f,
+            cardRight = 100f
+        )
+        assertEquals(60f, impactX!!, 0.0001f)
+    }
+
+    @Test
+    fun snowballDoesNotHitCardWhenMovingUpOrOutsideItsRoundedTopSpan() {
+        assertEquals(
+            null,
+            SnowfallPhysics.cardTopImpactX(50f, 90f, 50f, 50f, 10f, 20f, 80f, 100f)
+        )
+        assertEquals(
+            null,
+            SnowfallPhysics.cardTopImpactX(5f, 50f, 5f, 90f, 10f, 20f, 80f, 100f)
+        )
+    }
+
+    @Test
+    fun horizontalSnowballThrowsExitInsteadOfBouncingAtTheScreenEdges() {
+        assertTrue(SnowfallPhysics.hasExitedHorizontally(-12f, 10f, 300f))
+        assertTrue(SnowfallPhysics.hasExitedHorizontally(312f, 10f, 300f))
+        assertFalse(SnowfallPhysics.hasExitedHorizontally(150f, 10f, 300f))
+    }
+
+    @Test
+    fun upwardThrowHasEnoughSpeedToLeaveTheTopAndReturnsWithReversedHorizontalMotion() {
+        val launchY = SnowfallPhysics.upwardExitVelocity(420f, 16f, -500f)
+        val returnVelocity = SnowfallPhysics.returnVelocityAtTop(700f, -1_400f)
+        assertTrue(launchY < -1_000f)
+        assertEquals(-574f, returnVelocity.x, 0.0001f)
+        assertEquals(1_148f, returnVelocity.y, 0.0001f)
+    }
+
+    @Test
     fun recognizedSnowGesturesConsumeTheirPointerEvents() {
         assertTrue(SnowfallPhysics.shouldConsumeDrag(1))
         assertTrue(SnowfallPhysics.shouldConsumeDrag(2))

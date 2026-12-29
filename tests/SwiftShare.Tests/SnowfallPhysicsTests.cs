@@ -136,6 +136,38 @@ public sealed class SnowfallPhysicsTests
     }
 
     [Fact]
+    public void FallingSnowballHitsTheConnectionCardTopAtTheInterpolatedImpactPoint()
+    {
+        var impactX = SnowfallPhysics.CardTopImpactX(50d, 50d, 70d, 90d, 10d, 20d, 80d, 100d);
+        Assert.Equal(60d, impactX!.Value, 0.0001d);
+    }
+
+    [Fact]
+    public void SnowballDoesNotHitCardWhenMovingUpOrOutsideItsRoundedTopSpan()
+    {
+        Assert.Null(SnowfallPhysics.CardTopImpactX(50d, 90d, 50d, 50d, 10d, 20d, 80d, 100d));
+        Assert.Null(SnowfallPhysics.CardTopImpactX(5d, 50d, 5d, 90d, 10d, 20d, 80d, 100d));
+    }
+
+    [Fact]
+    public void HorizontalSnowballThrowsExitInsteadOfBouncingAtTheScreenEdges()
+    {
+        Assert.True(SnowfallPhysics.HasExitedHorizontally(-12d, 10d, 300d));
+        Assert.True(SnowfallPhysics.HasExitedHorizontally(312d, 10d, 300d));
+        Assert.False(SnowfallPhysics.HasExitedHorizontally(150d, 10d, 300d));
+    }
+
+    [Fact]
+    public void UpwardThrowHasEnoughSpeedToLeaveTheTopAndReturnsWithReversedHorizontalMotion()
+    {
+        var launchY = SnowfallPhysics.UpwardExitVelocity(420d, 16d, -500d);
+        var returnVelocity = SnowfallPhysics.ReturnVelocityAtTop(700d, -1_400d);
+        Assert.True(launchY < -1_000d);
+        Assert.Equal(-574d, returnVelocity.X, 0.0001d);
+        Assert.Equal(1_148d, returnVelocity.Y, 0.0001d);
+    }
+
+    [Fact]
     public void BrushingRemovesSnowOnlyNearThePointer()
     {
         var profile = new double[SnowfallPhysics.ProfileSegments];

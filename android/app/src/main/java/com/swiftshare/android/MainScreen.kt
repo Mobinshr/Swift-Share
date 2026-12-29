@@ -273,13 +273,15 @@ internal fun MainScreen(
     val snowflakesInitializedState = remember { mutableStateOf(false) }
     val snowballs = remember { mutableStateListOf<InteractiveSnowball>() }
     val snowflakes = remember(density) {
-        MutableList(18) { index ->
+        MutableList(32) { index ->
             SnowfallFlake(
-                normalizedX = ((index * 37.1f) % 100f) / 100f,
+                normalizedX = ((index * 29.7f + 13f) % 100f) / 100f,
                 xPx = 0f,
                 yPx = 0f,
-                speedPxPerSecond = density.density * (12f + (index % 5) * 4f),
-                radiusPx = density.density * (1f + (index % 3) * 0.48f)
+                speedPxPerSecond = density.density * (18f + (index % 7) * 7f),
+                radiusPx = density.density * (0.65f + (index % 4) * 0.48f),
+                windPxPerSecond = density.density * (((index % 7) - 3) * 4.5f),
+                swayPhase = index * 0.91f
             )
         }
     }
@@ -327,28 +329,51 @@ internal fun MainScreen(
                     if (!snowflakesInitializedState.value) {
                         snowflakes.forEachIndexed { index, flake ->
                             flake.yPx = groundY * index / snowflakes.size.toFloat()
-                            flake.xPx = snowLeft + flake.normalizedX * supportWidth
+                            flake.xPx = flake.normalizedX * width
                         }
                         snowflakesInitializedState.value = true
                     }
 
+                    val sideFadeDistance = 68.dp.toPx()
                     snowflakes.forEachIndexed { index, flake ->
-                        flake.xPx = (snowLeft + flake.normalizedX * supportWidth +
-                            sin(snowFrameState.intValue * 0.009f + index * 0.71f) * 5f * density.density)
-                            .coerceIn(snowLeft, snowRight)
+                        val sway = sin(snowFrameState.intValue * 0.032f + flake.swayPhase) *
+                            12f * density.density
+                        flake.xPx += (flake.windPxPerSecond + sway * 0.16f) * dt
+                        if (flake.xPx < -flake.radiusPx) flake.xPx = width + flake.radiusPx
+                        if (flake.xPx > width + flake.radiusPx) flake.xPx = -flake.radiusPx
                         flake.yPx += flake.speedPxPerSecond * dt
+
                         val segment = SnowfallPhysics.segmentIndex(flake.xPx, snowLeft, snowRight)
-                        val localDepth = segment?.let { SnowfallPhysics.depthAt(snowProfileState.value, it) } ?: 0f
-                        val snowSurfaceY = SnowfallPhysics.surfaceY(groundY, localDepth)
-                        if (segment != null && SnowfallPhysics.hasLanded(flake.yPx, flake.radiusPx, snowSurfaceY)) {
-                            snowProfileState.value = SnowfallPhysics.accumulateAt(
-                                snowProfileState.value,
-                                segment,
-                                flake.radiusPx * (0.26f + (index % 3) * 0.035f),
-                                maxSnowDepthPx
+                        if (segment != null) {
+                            val localDepth = SnowfallPhysics.depthAt(snowProfileState.value, segment)
+                            val snowSurfaceY = SnowfallPhysics.surfaceY(groundY, localDepth)
+                            flake.alpha = 0.82f + (index % 4) * 0.045f
+                            if (SnowfallPhysics.hasLanded(
+                                    flake.yPx + flake.radiusPx,
+                                    flake.radiusPx,
+                                    snowSurfaceY
+                                )) {
+                                snowProfileState.value = SnowfallPhysics.accumulateAt(
+                                    snowProfileState.value,
+                                    segment,
+                                    flake.radiusPx * (0.26f + (index % 3) * 0.035f),
+                                    maxSnowDepthPx
+                                )
+                                flake.yPx = -(12f + (index % 5) * 11f) * density.density
+                                flake.normalizedX = ((index * 37.1f + snowFrameState.intValue * 0.13f) % 100f) / 100f
+                                flake.xPx = flake.normalizedX * width
+                                flake.alpha = 1f
+                            }
+                        } else {
+                            flake.alpha = SnowfallPhysics.edgeFadeAlpha(
+                                flake.yPx + flake.radiusPx, groundY, sideFadeDistance
                             )
-                            flake.yPx = -(10f + (index % 4) * 9f) * density.density
-                            flake.normalizedX = ((index * 37.1f + snowFrameState.intValue * 0.13f) % 100f) / 100f
+                            if (flake.yPx + flake.radiusPx >= groundY) {
+                                flake.normalizedX = ((index * 43.7f + snowFrameState.intValue * 0.19f) % 100f) / 100f
+                                flake.xPx = flake.normalizedX * width
+                                flake.yPx = -(14f + (index % 6) * 12f) * density.density
+                                flake.alpha = 1f
+                            }
                         }
                     }
 
@@ -850,7 +875,10 @@ private data class SnowfallFlake(
     var xPx: Float,
     var yPx: Float,
     val speedPxPerSecond: Float,
-    val radiusPx: Float
+    val radiusPx: Float,
+    val windPxPerSecond: Float,
+    val swayPhase: Float,
+    var alpha: Float = 1f
 )
 
 private data class InteractiveSnowball(
@@ -972,12 +1000,29 @@ private fun SnowfallCanvas(
         }
 
         flakes.forEachIndexed { index, flake ->
-            val x = flake.xPx.coerceIn(left, right)
-            drawCircle(
-                color = Color.White.copy(alpha = 0.66f + (index % 3) * 0.09f),
-                radius = flake.radiusPx,
-                center = Offset(x, flake.yPx)
-            )
+            val x = flake.xPx.coerceIn(0f, widthPx)
+            val alpha = (flake.alpha * (0.68f + (index % 4) * 0.075f)).coerceIn(0f, 1f)
+            if (alpha > 0.01f) {
+                val center = Offset(x, flake.yPx)
+                if (flake.radiusPx >= 1.25f.dp.toPx()) {
+                    drawCircle(
+                        Color.White.copy(alpha = alpha * 0.12f),
+                        radius = flake.radiusPx * 2.2f,
+                        center = center
+                    )
+                    drawLine(
+                        Color.White.copy(alpha = alpha * 0.20f),
+                        Offset(x - flake.windPxPerSecond * 0.035f, flake.yPx - flake.radiusPx * 2.5f),
+                        Offset(x, flake.yPx + flake.radiusPx * 1.7f),
+                        strokeWidth = (flake.radiusPx * 0.42f).coerceAtLeast(0.45f)
+                    )
+                }
+                drawCircle(
+                    color = Color.White.copy(alpha = alpha),
+                    radius = flake.radiusPx,
+                    center = center
+                )
+            }
         }
 
         drawPath(snowPath, Color(0xFFEAF6FF).copy(alpha = 0.98f))

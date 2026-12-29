@@ -278,7 +278,7 @@ internal fun MainScreen(
             )
         }
     }
-    var snowGroundYRootPx by remember { mutableFloatStateOf(0f) }
+    val snowGroundYState = remember { mutableFloatStateOf(0f) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var lifecycleStarted by remember(lifecycleOwner) {
@@ -313,7 +313,7 @@ internal fun MainScreen(
                 val width = snowCanvasSizeState.value.width.toFloat()
                 val height = snowCanvasSizeState.value.height.toFloat()
                 if (width > 1f && height > groundInsetPx) {
-                    val groundY = (snowGroundYRootPx.takeIf { it > 0f } ?: (height - groundInsetPx))
+                    val groundY = (snowGroundYState.floatValue.takeIf { it > 0f } ?: (height - groundInsetPx))
                         .coerceIn(groundInsetPx, height - 4f)
                     if (!snowflakesInitializedState.value) {
                         snowflakes.forEachIndexed { index, flake ->
@@ -396,7 +396,7 @@ internal fun MainScreen(
     }
 
     Box(
-        modifier = Modifier.fillMaxSize().pointerInput(snowEffectEnabled, snowGroundYRootPx) {
+        modifier = Modifier.fillMaxSize().pointerInput(snowEffectEnabled) {
             if (snowEffectEnabled) {
                 awaitEachGesture {
                     val down = awaitFirstDown(
@@ -415,7 +415,7 @@ internal fun MainScreen(
                     val velocityTracker = VelocityTracker().also {
                         it.addPosition(android.os.SystemClock.uptimeMillis(), down.position)
                     }
-                    val groundY = (snowGroundYRootPx.takeIf { it > 0f } ?: (size.height - groundInsetPx))
+                    val groundY = (snowGroundYState.floatValue.takeIf { it > 0f } ?: (size.height - groundInsetPx))
                         .coerceIn(groundInsetPx, size.height.toFloat() - 4f)
                     val snowSurfaceY = SnowfallPhysics.surfaceY(groundY, snowDepthState.floatValue)
                     val hitBall = snowballs.lastOrNull { ball ->
@@ -559,7 +559,7 @@ internal fun MainScreen(
                     deviceName = wifiDevices.firstOrNull { it.host == selectedWifiHost }?.name
                         ?: wifiDevices.firstOrNull()?.name,
                     snowEffectEnabled = snowEffectEnabled,
-                    onSnowGroundChanged = { snowGroundYRootPx = it }
+                    onSnowGroundChanged = { snowGroundYState.floatValue = it }
                 )
             }
             if (sending) {
@@ -598,7 +598,7 @@ internal fun MainScreen(
                 modifier = Modifier.fillMaxSize(),
                 frameState = snowFrameState,
                 snowDepthState = snowDepthState,
-                groundY = snowGroundYRootPx,
+                groundYState = snowGroundYState,
                 flakes = snowflakes,
                 snowballs = snowballs,
                 particlesState = snowParticlesState,
@@ -880,7 +880,7 @@ private fun SnowfallCanvas(
     modifier: Modifier,
     frameState: androidx.compose.runtime.MutableIntState,
     snowDepthState: androidx.compose.runtime.MutableFloatState,
-    groundY: Float,
+    groundYState: androidx.compose.runtime.MutableFloatState,
     flakes: List<SnowfallFlake>,
     snowballs: List<InteractiveSnowball>,
     particlesState: androidx.compose.runtime.MutableState<List<SnowBurstParticle>>,
@@ -890,6 +890,7 @@ private fun SnowfallCanvas(
 ) {
     val frame = frameState.intValue
     val depthPx = snowDepthState.floatValue
+    val groundY = groundYState.floatValue
     val particles = particlesState.value
     val buildingRadius = buildingRadiusState.floatValue
     val buildingCenter = buildingCenterState.value

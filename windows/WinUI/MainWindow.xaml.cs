@@ -131,12 +131,20 @@ public sealed partial class MainWindow : Window
 
     private sealed class SnowballVisual
     {
-        public Ellipse Shape { get; set; } = new();
+        public Grid Shape { get; set; } = new();
+        public Ellipse Shade { get; set; } = new();
+        public Ellipse Highlight { get; set; } = new();
+        public List<Ellipse> TextureFlecks { get; set; } = new();
+        public RotateTransform Rotation { get; set; } = new();
         public double X { get; set; }
         public double Y { get; set; }
         public double Radius { get; set; }
         public double VelocityX { get; set; }
         public double VelocityY { get; set; }
+        public double AngularVelocity { get; set; }
+        public double RotationDegrees { get; set; }
+        public double TopReturnDelaySeconds { get; set; }
+        public bool HasExitedTop { get; set; }
         public bool IsFlying { get; set; }
         public bool IsOnSnowPile { get; set; }
     }
@@ -593,26 +601,58 @@ public sealed partial class MainWindow : Window
             if (!ball.IsFlying)
                 continue;
 
-            var nextX = ball.X + ball.VelocityX * deltaSeconds;
-            var nextY = ball.Y + ball.VelocityY * deltaSeconds;
-            var nextVelocityX = ball.VelocityX;
-            var nextVelocityY = ball.VelocityY + 1_700 * deltaSeconds;
-
-            if (nextX - ball.Radius < 0)
+            if (ball.TopReturnDelaySeconds > 0)
             {
-                nextX = ball.Radius;
-                nextVelocityX = Math.Abs(nextVelocityX) * 0.58;
-            }
-            else if (nextX + ball.Radius > width)
-            {
-                nextX = width - ball.Radius;
-                nextVelocityX = -Math.Abs(nextVelocityX) * 0.58;
+                ball.TopReturnDelaySeconds = Math.Max(0, ball.TopReturnDelaySeconds - deltaSeconds);
+                if (ball.TopReturnDelaySeconds <= 0)
+                    ball.Y = -ball.Radius + 1;
+                ball.RotationDegrees += ball.AngularVelocity * deltaSeconds * 180d / Math.PI;
+                continue;
             }
 
-            if (nextY - ball.Radius < 2)
+            var previousX = ball.X;
+            var previousY = ball.Y;
+            var nextX = previousX + ball.VelocityX * deltaSeconds;
+            var nextY = previousY + ball.VelocityY * deltaSeconds;
+            var airDrag = Math.Exp(-0.035d * deltaSeconds);
+            var nextVelocityX = ball.VelocityX * airDrag;
+            var nextVelocityY = ball.VelocityY + 1_600d * deltaSeconds;
+            ball.AngularVelocity = nextVelocityX / Math.Max(ball.Radius, 5d) * 0.72d;
+            ball.RotationDegrees += ball.AngularVelocity * deltaSeconds * 180d / Math.PI;
+
+            if (SnowfallPhysics.HasExitedHorizontally(nextX, ball.Radius, width))
             {
-                nextY = ball.Radius + 2;
-                nextVelocityY = Math.Abs(nextVelocityY) * 0.56;
+                _snowballs.Remove(ball);
+                SnowOverlayCanvas.Children.Remove(ball.Shape);
+                continue;
+            }
+
+            var predictedSurfaceY = SnowfallPhysics.SurfaceYAt(
+                snowBounds.Y, _snowProfile, nextX, snowBounds.X, snowBounds.Width);
+            var impactX = SnowfallPhysics.CardTopImpactX(
+                previousX, previousY, nextX, nextY, ball.Radius,
+                snowBounds.X, predictedSurfaceY, snowBounds.Right);
+            if (impactX.HasValue && nextVelocityY > 0)
+            {
+                var impactY = SnowfallPhysics.SurfaceYAt(
+                    snowBounds.Y, _snowProfile, impactX.Value, snowBounds.X, snowBounds.Width) - ball.Radius;
+                ball.X = impactX.Value;
+                ball.Y = impactY;
+                ScatterSnowballAt(ball, new Point(ball.X, ball.Y));
+                continue;
+            }
+
+            if (!ball.HasExitedTop && ball.VelocityY < -280 && nextY + ball.Radius < -2)
+            {
+                var returnVelocity = SnowfallPhysics.ReturnVelocityAtTop(nextVelocityX, nextVelocityY);
+                ball.X = nextX;
+                ball.Y = -ball.Radius - 8;
+                ball.VelocityX = returnVelocity.X;
+                ball.VelocityY = returnVelocity.Y;
+                ball.HasExitedTop = true;
+                ball.TopReturnDelaySeconds = 0.16;
+                ball.AngularVelocity = -ball.AngularVelocity * 0.82;
+                continue;
             }
 
             if (SnowfallPhysics.HasLanded(nextY, ball.Radius, height - 4) && nextVelocityY > 0)
@@ -730,7 +770,30 @@ public sealed partial class MainWindow : Window
             ball.Shape.Height = diameter;
             ball.Shape.Visibility = Visibility.Visible;
             Canvas.SetLeft(ball.Shape, Math.Clamp(ball.X - ball.Radius, 0, Math.Max(0, width - diameter)));
-            Canvas.SetTop(ball.Shape, Math.Clamp(ball.Y - ball.Radius, 0, Math.Max(0, height - diameter)));
+            Canvas.SetTop(ball.Shape, ball.Y - ball.Radius);
+            ball.Rotation.CenterX = diameter * 0.5;
+            ball.Rotation.CenterY = diameter * 0.5;
+            ball.Rotation.Angle = ball.RotationDegrees;
+            ball.Shade.Width = diameter * 0.70;
+            ball.Shade.Height = diameter * 0.34;
+            ball.Highlight.Width = diameter * 0.28;
+            ball.Highlight.Height = diameter * 0.18;
+            ball.Highlight.Margin = new Thickness(diameter * 0.22, diameter * 0.18, 0, 0);
+            for (var index = 0; index < ball.TextureFlecks.Count; index++)
+            {
+                var fleck = ball.TextureFlecks[index];
+                fleck.Width = Math.Max(1.2, diameter * 0.055);
+                fleck.Height = Math.Max(1.0, diameter * 0.04);
+                var angle = ball.RotationDegrees * Math.PI / 180d +
+                    index * Math.PI * 2d / ball.TextureFlecks.Count;
+                var centerX = diameter * 0.5 + Math.Cos(angle) * diameter * 0.29;
+                var centerY = diameter * 0.5 + Math.Sin(angle) * diameter * 0.29;
+                fleck.Margin = new Thickness(
+                    centerX - fleck.Width * 0.5,
+                    centerY - fleck.Height * 0.5,
+                    0,
+                    0);
+            }
         }
     }
 
@@ -749,15 +812,60 @@ public sealed partial class MainWindow : Window
 
     private SnowballVisual CreateSnowballVisual()
     {
+        var shape = new Grid { IsHitTestVisible = false };
+        var body = new Ellipse
+        {
+            Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 238, 247, 252)),
+            Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(235, 255, 255, 255)),
+            StrokeThickness = 1
+        };
+        var shade = new Ellipse
+        {
+            Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(92, 113, 143, 160)),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Width = 36,
+            Height = 18
+        };
+        var highlight = new Ellipse
+        {
+            Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(220, 255, 255, 255)),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Width = 15,
+            Height = 10,
+            Margin = new Thickness(10, 8, 0, 0)
+        };
+        var flecks = new List<Ellipse>();
+        shape.Children.Add(new Ellipse
+        {
+            Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(72, 81, 110, 128)),
+            Margin = new Thickness(1, 2, -1, -1)
+        });
+        shape.Children.Add(body);
+        shape.Children.Add(shade);
+        shape.Children.Add(highlight);
+        for (var index = 0; index < 8; index++)
+        {
+            var fleck = new Ellipse
+            {
+                Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(105, 143, 173, 190)),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            flecks.Add(fleck);
+            shape.Children.Add(fleck);
+        }
+
+        var rotation = new RotateTransform();
+        shape.RenderTransform = rotation;
         var ball = new SnowballVisual
         {
-            Shape = new Ellipse
-            {
-                Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(250, 247, 252, 255)),
-                Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(190, 255, 255, 255)),
-                StrokeThickness = 1,
-                IsHitTestVisible = false
-            }
+            Shape = shape,
+            Shade = shade,
+            Highlight = highlight,
+            TextureFlecks = flecks,
+            Rotation = rotation
         };
         SnowOverlayCanvas.Children.Add(ball.Shape);
         _snowballs.Add(ball);
@@ -985,10 +1093,33 @@ public sealed partial class MainWindow : Window
 
         if (_snowGestureMode == SnowGestureMode.Rolling)
         {
-            if (_buildingSnowball is not null && _buildingSnowball.Radius < 6)
+            if (_buildingSnowball is not null)
             {
-                _snowballs.Remove(_buildingSnowball);
-                SnowOverlayCanvas.Children.Remove(_buildingSnowball.Shape);
+                if (_buildingSnowball.Radius < 6)
+                {
+                    _snowballs.Remove(_buildingSnowball);
+                    SnowOverlayCanvas.Children.Remove(_buildingSnowball.Shape);
+                }
+                else
+                {
+                    var elapsed = Math.Max(0.04, (DateTime.UtcNow - _snowGestureStartedUtc).TotalSeconds);
+                    var averageVelocityX = (_snowGestureLatestPoint.X - _snowGestureStart.X) / elapsed;
+                    var averageVelocityY = (_snowGestureLatestPoint.Y - _snowGestureStart.Y) / elapsed;
+                    var velocityX = (_snowPointerVelocity.X * 0.62 + averageVelocityX * 0.38) * 0.92;
+                    var velocityY = (_snowPointerVelocity.Y * 0.62 + averageVelocityY * 0.38) * 0.92;
+                    var speed = Math.Sqrt(velocityX * velocityX + velocityY * velocityY);
+                    if (speed > 320)
+                    {
+                        _buildingSnowball.VelocityX = Math.Clamp(velocityX, -2_800, 2_800);
+                        _buildingSnowball.VelocityY = SnowfallPhysics.UpwardExitVelocity(
+                            _buildingSnowball.Y, _buildingSnowball.Radius,
+                            Math.Clamp(velocityY, -2_800, 2_800), 1_600);
+                        _buildingSnowball.AngularVelocity =
+                            _buildingSnowball.VelocityX / Math.Max(_buildingSnowball.Radius, 5) * 0.82;
+                        _buildingSnowball.IsOnSnowPile = false;
+                        _buildingSnowball.IsFlying = true;
+                    }
+                }
             }
             _buildingSnowball = null;
         }
@@ -1000,10 +1131,15 @@ public sealed partial class MainWindow : Window
             var velocityX = (_snowPointerVelocity.X * 0.62 + averageVelocityX * 0.38) * 0.82;
             var velocityY = (_snowPointerVelocity.Y * 0.62 + averageVelocityY * 0.38) * 0.82;
             var speed = Math.Sqrt(velocityX * velocityX + velocityY * velocityY);
-            if (speed > 285)
+            if (speed > 300)
             {
-                _heldSnowball.VelocityX = Math.Clamp(velocityX, -1_700, 1_700);
-                _heldSnowball.VelocityY = Math.Clamp(velocityY, -1_700, 1_700);
+                _heldSnowball.VelocityX = Math.Clamp(velocityX, -2_800, 2_800);
+                _heldSnowball.VelocityY = SnowfallPhysics.UpwardExitVelocity(
+                    _heldSnowball.Y, _heldSnowball.Radius,
+                    Math.Clamp(velocityY, -2_800, 2_800), 1_600);
+                _heldSnowball.AngularVelocity =
+                    _heldSnowball.VelocityX / Math.Max(_heldSnowball.Radius, 5) * 0.82;
+                _heldSnowball.IsOnSnowPile = false;
                 _heldSnowball.IsFlying = true;
             }
             else

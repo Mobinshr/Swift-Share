@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [4.3.12]
+
+- Make the Android and Windows snowball-building gesture capable of collecting snow and immediately throwing the newly formed ball on the same release flick; keep slow releases resting on the snow pile.
+- Make thrown snowballs burst when they land on the actual snow surface at the top of the Direct connection card, instead of passing through it and falling to the bottom of the screen.
+- Make left and right throws leave the viewport permanently; an upward throw exits the top edge, briefly disappears, then returns down the mirrored trajectory.
+- Add gravity-based upward launch correction, air resistance, spin, and a shaded, textured snowball appearance on both platforms.
+- Center the Android Direct connection heading while keeping the waiting-for-connection status centered below it.
+- Add regression tests for card-top impact interpolation, horizontal exits, and top-exit return velocity on Android and Windows.
+
 ## [4.3.11]
 
 - Fix the Windows Settings dialog's Persian right-to-left layout by sizing its content to the available viewport, stretching labels and controls across the full width, and aligning combo-box values and options to the selected language direction.

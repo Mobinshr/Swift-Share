@@ -269,7 +269,7 @@ internal fun MainScreen(
 
     val density = LocalDensity.current
     val groundInsetPx = with(density) { 44.dp.toPx() }
-    val maxSnowDepthPx = with(density) { 18.dp.toPx() }
+    val maxSnowDepthPx = with(density) { 42.dp.toPx() }
     val maxSnowballRadiusPx = with(density) { 28.dp.toPx() }
     val snowFrameState = remember { mutableIntStateOf(0) }
     val snowProfileState = remember {

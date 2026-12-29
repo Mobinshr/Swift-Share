@@ -10,6 +10,9 @@
 - Add a cancellable connection setup action to both Android and Windows while creating a group, preparing a QR scan, or completing QR pairing; cancellation returns to the initial connection screen and releases pending sockets and app-owned Wi-Fi services when no paired peers remain.
 - Add a paired-device disconnect action to both platforms. Either endpoint can request disconnect, the other endpoint acknowledges it and removes the pairing, and the initial screen returns after the final paired device is removed.
 - Show a localized “Connection disconnected” / «اتصال قطع شد» popup on both platforms for six seconds after local or remote disconnect.
+- Remove the rounded Android waiting-status capsule and place the Wi-Fi glyph with its status text in a clean, unboxed 62 dp strip directly above the connection card, so accumulated snow gradually covers the label like the Windows greeting.
+- Match the snowfall's surface and lower contour to the rounded top corners of the direct-connection card on both platforms, removing the floating straight edge and corner gaps; align snowflake landing, snowball resting, and brushing geometry with the same curved contour.
+- Raise Android's snow-depth ceiling to match the Windows mound so the snowfall can progressively cover the status text.
 - Add shared protocol tests for the new disconnect request and acknowledgement; keep the existing file-transfer command and transfer payload unchanged.
 
 ## [4.3.7]

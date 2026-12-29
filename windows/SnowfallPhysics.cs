@@ -7,6 +7,29 @@ internal static class SnowfallPhysics
     internal static double SurfaceY(double groundY, double snowDepth) =>
         Math.Max(0d, groundY - Math.Max(0d, snowDepth));
 
+    internal static double RoundedGroundY(
+        double groundY,
+        double x,
+        double left,
+        double width,
+        double cornerRadius)
+    {
+        if (width <= 0d || cornerRadius <= 0d)
+            return groundY;
+
+        var right = left + width;
+        var radius = Math.Min(cornerRadius, width * 0.5d);
+        var distanceFromLeft = Math.Clamp(x - left, 0d, radius);
+        var distanceFromRight = Math.Clamp(right - x, 0d, radius);
+        var leftOffset = radius - Math.Sqrt(Math.Max(
+            0d,
+            radius * radius - (radius - distanceFromLeft) * (radius - distanceFromLeft)));
+        var rightOffset = radius - Math.Sqrt(Math.Max(
+            0d,
+            radius * radius - (radius - distanceFromRight) * (radius - distanceFromRight)));
+        return groundY + Math.Max(leftOffset, rightOffset);
+    }
+
     internal static double Accumulate(double currentDepth, double depositedSnow, double maximumDepth) =>
         Math.Clamp(
             Math.Max(0d, currentDepth) + Math.Max(0d, depositedSnow),

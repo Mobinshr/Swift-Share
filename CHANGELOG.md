@@ -6,7 +6,7 @@
 
 - Fix Android snow gestures so touches outside recognized snow interactions no longer consume page scrolling.
 - Localize the interactive snowfall setting in Persian and English.
-- Match Windows snowfall to a time-based 30 FPS update loop and pause it while the window is inactive.
+- Match Windows snowfall to a time-based 30 FPS update loop; pause the Android and Windows effects when their screens are not active.
 - Accumulate snow only when flakes land, make the snow pile affect rolling and thrown-snowball collisions, and cover the shared snowfall physics with unit tests.
 
 ## [4.3.6]

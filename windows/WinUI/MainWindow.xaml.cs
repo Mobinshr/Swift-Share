@@ -628,7 +628,6 @@ public sealed partial class MainWindow : Window
         {
             var properties = pointerPoint.Properties;
             var isMouseHover = e.Pointer.PointerDeviceType == Windows.Devices.Input.PointerDeviceType.Mouse &&
-                !properties.IsInContact &&
                 !properties.IsLeftButtonPressed &&
                 !properties.IsRightButtonPressed &&
                 !properties.IsMiddleButtonPressed &&

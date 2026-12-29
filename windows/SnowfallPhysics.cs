@@ -11,6 +11,12 @@ internal static class SnowfallPhysics
             0d,
             Math.Max(0d, maximumDepth));
 
+    internal static double Erase(double currentDepth, double traveledDistance, double erasePerPixel) =>
+        Math.Max(
+            0d,
+            Math.Max(0d, currentDepth) -
+            Math.Max(0d, traveledDistance) * Math.Max(0d, erasePerPixel));
+
     internal static bool HasLanded(double particleCenterY, double particleRadius, double surfaceY) =>
         particleCenterY + Math.Max(0d, particleRadius) >= surfaceY;
 }

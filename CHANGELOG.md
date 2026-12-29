@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [4.3.13]
+
+- Replace Windows round snow particles with rotating six-armed branched snowflakes, and center snowfall over the direct-connection card on both platforms.
+- Synchronize Android snowfall visibility and cleanup with connection state, matching Windows behavior.
+- Improve snowdrift formation with a normalized Gaussian accumulation kernel and interpolated snow-surface depth for smoother contours and contact.
+- Use swept landing interpolation for falling flakes and a display-synchronized 60 FPS animation loop on Android, with a matching 60 FPS Windows update timer.
+- Track the actual snow removed while rolling a snowball; when a thrown ball hits the connection-card snow line, merge that snow mass into the pile instead of bursting it into particles.
+- Add cross-platform regression tests for interpolated surface depth, exact flake landing, and conservation of collected snow mass.
+
 ## [4.3.12]
 
 - Make the Android and Windows snowball-building gesture capable of collecting snow and immediately throwing the newly formed ball on the same release flick; keep slow releases resting on the snow pile.

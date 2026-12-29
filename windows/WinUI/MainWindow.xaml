@@ -72,7 +72,9 @@
             </Grid>
         </Border>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="MainContentScrollViewer" Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
             <Grid x:Name="MainContentGrid" MaxWidth="1220" HorizontalAlignment="Center"
                   Margin="26,22" RowSpacing="18" ColumnSpacing="22">
                 <Grid.RowDefinitions>

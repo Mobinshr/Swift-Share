@@ -36,6 +36,7 @@ public sealed partial class MainWindow : Window
     private bool _updateBlinkPhase;
     private bool _chatBlinkPhase;
     private bool _hasUnreadChatMessages;
+    private bool? _mainContentUsesCompactLayout;
 
     private string[] _pendingWifiFiles = Array.Empty<string>();
     private bool _sendQueuePausedByUser;
@@ -86,7 +87,7 @@ public sealed partial class MainWindow : Window
             appWindow.SetIcon(iconPath);
         appWindow.Resize(new SizeInt32(1160, 720));
         _preferences = preferences;
-        MainContentGrid.SizeChanged += MainContentGrid_SizeChanged;
+        MainContentScrollViewer.SizeChanged += MainContentScrollViewer_SizeChanged;
         _preferences.PreferredTransport = "wifi";
         _preferences.Save();
 
@@ -173,9 +174,22 @@ public sealed partial class MainWindow : Window
         };
     }
 
-    private void MainContentGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    private void MainContentScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var compact = e.NewSize.Width < 920;
+        // Base the breakpoint on the stable viewport, not the content grid whose
+        // own column changes can alter its measured width and cause layout oscillation.
+        var viewportWidth = e.NewSize.Width;
+        if (!double.IsFinite(viewportWidth) || viewportWidth <= 0)
+            return;
+
+        var contentWidth = Math.Min(1220d, Math.Max(0d, viewportWidth - 52d));
+        MainContentGrid.Width = contentWidth;
+
+        var compact = contentWidth < 920d;
+        if (_mainContentUsesCompactLayout == compact)
+            return;
+
+        _mainContentUsesCompactLayout = compact;
         if (compact)
         {
             MainContentGrid.RowSpacing = 20;

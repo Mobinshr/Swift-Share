@@ -7,6 +7,7 @@
 - Bring the Windows conversation screen closer to Android with a compact connection header, live connection indicator, cleaner message bubbles, and a unified rounded composer with attachment and icon-only send actions.
 - Show sender names only for incoming messages and render shared files with their matching image, video, audio, document, archive, or generic file icon, type, and size.
 - Keep the existing chat message protocol, Wi-Fi connection flow, and file-transfer behavior unchanged.
+- Stabilize the Windows home-page responsive layout by measuring the available scroll-viewer viewport instead of the content grid, preventing width feedback and layout jumps during resize.
 
 ## [4.3.5]
 

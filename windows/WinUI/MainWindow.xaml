@@ -88,7 +88,7 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel x:Name="ConnectionPanel" Grid.Row="0" Grid.Column="0" Spacing="16">
-                    <Canvas x:Name="SnowOverlayCanvas" Height="34" Margin="0,0,0,-16"
+                    <Canvas x:Name="SnowOverlayCanvas" Height="118" Margin="0,0,0,-10"
                             HorizontalAlignment="Stretch" Background="Transparent" Visibility="Collapsed"
                             PointerPressed="SnowOverlayCanvas_PointerPressed"
                             PointerMoved="SnowOverlayCanvas_PointerMoved"

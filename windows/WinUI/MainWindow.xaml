@@ -400,7 +400,7 @@
                                     Background="Transparent" Foreground="#88D8FF"
                                     BorderThickness="0" CornerRadius="19" Padding="0"
                                     IsEnabled="False">
-                                <FontIcon Glyph="&#xE723;" FontSize="18" />
+                                <FontIcon Glyph="&#xE710;" FontSize="18" />
                             </Button>
                             <TextBox x:Name="ChatInputText" Grid.Column="1"
                                      PlaceholderText="پیامت را بنویس…"

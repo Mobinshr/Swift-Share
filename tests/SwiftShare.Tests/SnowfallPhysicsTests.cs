@@ -51,4 +51,35 @@ public sealed class SnowfallPhysicsTests
     {
         Assert.Equal(0d, SnowfallPhysics.SurfaceY(10d, 50d));
     }
+
+    [Fact]
+    public void SnowOnlyAccumulatesInsideTheMeasuredSupport()
+    {
+        Assert.Null(SnowfallPhysics.SegmentIndex(9d, 10d, 80d));
+        Assert.Equal(0, SnowfallPhysics.SegmentIndex(10d, 10d, 80d));
+        Assert.Equal(31, SnowfallPhysics.SegmentIndex(90d, 10d, 80d));
+    }
+
+    [Fact]
+    public void AFlakeBuildsALocalDriftInsteadOfAUniformBlanket()
+    {
+        var profile = new double[SnowfallPhysics.ProfileSegments];
+        SnowfallPhysics.AccumulateAt(profile, 15, 2d, 22d);
+
+        Assert.True(profile[15] > profile[14]);
+        Assert.True(profile[15] > profile[20]);
+    }
+
+    [Fact]
+    public void BrushingRemovesSnowOnlyNearThePointer()
+    {
+        var profile = new double[SnowfallPhysics.ProfileSegments];
+        SnowfallPhysics.AccumulateAt(profile, 15, 3d, 22d);
+        var untouched = profile[2];
+
+        SnowfallPhysics.EraseAt(profile, 15, 2d);
+
+        Assert.True(profile[15] < 3d);
+        Assert.Equal(untouched, profile[2]);
+    }
 }

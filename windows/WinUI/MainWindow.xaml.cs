@@ -627,7 +627,7 @@ public sealed partial class MainWindow : Window
         if (!_snowPointerCaptured)
         {
             var properties = pointerPoint.Properties;
-            var isMouseHover = e.Pointer.PointerDeviceType == Windows.Devices.Input.PointerDeviceType.Mouse &&
+            var isMouseHover = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse &&
                 !properties.IsLeftButtonPressed &&
                 !properties.IsRightButtonPressed &&
                 !properties.IsMiddleButtonPressed &&

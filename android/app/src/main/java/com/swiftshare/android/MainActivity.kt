@@ -235,6 +235,7 @@ class MainActivity : ComponentActivity() {
     private var uiAnimationsEnabled by mutableStateOf(true)
     private var hapticFeedbackEnabled by mutableStateOf(false)
     private var keepScreenOnDuringTransfer by mutableStateOf(false)
+    private var snowEffectEnabled by mutableStateOf(false)
     private var showPermissionsIntro by mutableStateOf(false)
     private var dontShowPermissionsIntro by mutableStateOf(false)
     private var appServicesStarted = false
@@ -326,6 +327,7 @@ class MainActivity : ComponentActivity() {
         uiAnimationsEnabled = appPreferences.getBoolean(PREF_UI_ANIMATIONS, true)
         hapticFeedbackEnabled = appPreferences.getBoolean(PREF_UI_HAPTICS, false)
         keepScreenOnDuringTransfer = appPreferences.getBoolean(PREF_KEEP_SCREEN_ON, false)
+        snowEffectEnabled = appPreferences.getBoolean("snow_effect_enabled", false)
         AppLanguage.currentLanguage = language
         dontShowPermissionsIntro = appPreferences.getBoolean(PERMISSIONS_INTRO_SEEN, false)
         showPermissionsIntro = !dontShowPermissionsIntro
@@ -366,13 +368,15 @@ class MainActivity : ComponentActivity() {
                             uiAnimationsEnabled = uiAnimationsEnabled,
                             hapticFeedbackEnabled = hapticFeedbackEnabled,
                             keepScreenOnDuringTransfer = keepScreenOnDuringTransfer,
+                            snowEffectEnabled = snowEffectEnabled,
                             onLanguageChange = { saveLanguage(it) },
                             onBack = { showSettings = false },
                             onCheckUpdates = { checkForUpdates(showFeedback = true) },
                             onInstallUpdate = { installDownloadedUpdate() },
                             onUiAnimationsChange = { saveUiBooleanPreference(PREF_UI_ANIMATIONS, it); uiAnimationsEnabled = it },
                             onHapticFeedbackChange = { saveUiBooleanPreference(PREF_UI_HAPTICS, it); hapticFeedbackEnabled = it },
-                            onKeepScreenOnChange = { saveUiBooleanPreference(PREF_KEEP_SCREEN_ON, it); keepScreenOnDuringTransfer = it }
+                            onKeepScreenOnChange = { saveUiBooleanPreference(PREF_KEEP_SCREEN_ON, it); keepScreenOnDuringTransfer = it },
+                            onSnowEffectChange = { saveUiBooleanPreference("snow_effect_enabled", it); snowEffectEnabled = it }
                         )
                     } else if (showChat) {
                         ChatScreen(
@@ -424,6 +428,7 @@ class MainActivity : ComponentActivity() {
                                 showChat = true
                             },
                             hasUnreadChatMessages = hasUnreadChatMessages,
+                            snowEffectEnabled = snowEffectEnabled,
                             onCreateGroup = { createWifiGroup() },
                             onJoinGroup = { prepareToJoinGroup() },
                             groupInvitation = groupInvitation,

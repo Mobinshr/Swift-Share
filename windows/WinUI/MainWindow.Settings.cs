@@ -46,6 +46,21 @@ public sealed partial class MainWindow
             TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap
         };
 
+        ComboBoxItem MakeSettingsOption(string value) => new()
+        {
+            Content = new TextBlock
+            {
+                Text = value,
+                FontSize = 13,
+                TextAlignment = textAlignment,
+                FlowDirection = flowDirection,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap
+            },
+            FlowDirection = flowDirection,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+
         var language = new ComboBox
         {
             Width = 300,
@@ -56,25 +71,16 @@ public sealed partial class MainWindow
         language.Items.Add("فارسی");
         language.Items.Add("انگلیسی");
         AlignSettingsControl(language);
+        language.HorizontalAlignment = contentAlignment;
+        language.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         language.Items.Clear();
-        language.Items.Add(new ComboBoxItem
-        {
-            Content = "فارسی",
-            FlowDirection = flowDirection,
-            HorizontalContentAlignment = contentAlignment
-        });
-        language.Items.Add(new ComboBoxItem
-        {
-            Content = "انگلیسی",
-            FlowDirection = flowDirection,
-            HorizontalContentAlignment = contentAlignment
-        });
+        language.Items.Add(MakeSettingsOption("فارسی"));
+        language.Items.Add(MakeSettingsOption("انگلیسی"));
         language.SelectedIndex = _preferences.Language == "en" ? 1 : 0;
 
         var saveFolder = new TextBox
         {
             Text = _preferences.SaveFolder,
-            Width = 390,
             MinHeight = 40,
             FontSize = 13,
             Padding = new Thickness(12, 7, 12, 7),
@@ -139,11 +145,13 @@ public sealed partial class MainWindow
             FlowDirection = flowDirection
         };
         AlignSettingsControl(level);
+        level.HorizontalAlignment = contentAlignment;
+        level.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         level.Items.Clear();
-        level.Items.Add(new ComboBoxItem { Content = AppLocalization.T("جزئیات کامل", "Verbose"), FlowDirection = flowDirection, HorizontalContentAlignment = contentAlignment });
-        level.Items.Add(new ComboBoxItem { Content = AppLocalization.T("اطلاعات", "Information"), FlowDirection = flowDirection, HorizontalContentAlignment = contentAlignment });
-        level.Items.Add(new ComboBoxItem { Content = AppLocalization.T("هشدار", "Warning"), FlowDirection = flowDirection, HorizontalContentAlignment = contentAlignment });
-        level.Items.Add(new ComboBoxItem { Content = AppLocalization.T("خطا", "Error"), FlowDirection = flowDirection, HorizontalContentAlignment = contentAlignment });
+        level.Items.Add(MakeSettingsOption(AppLocalization.T("جزئیات کامل", "Verbose")));
+        level.Items.Add(MakeSettingsOption(AppLocalization.T("اطلاعات", "Information")));
+        level.Items.Add(MakeSettingsOption(AppLocalization.T("هشدار", "Warning")));
+        level.Items.Add(MakeSettingsOption(AppLocalization.T("خطا", "Error")));
         level.SelectedIndex = _preferences.DiagnosticsLevel switch
         {
             "VERBOSE" => 0,
@@ -159,7 +167,6 @@ public sealed partial class MainWindow
             AcceptsReturn = true,
             TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
             Height = 150,
-            MinWidth = 390,
             FontSize = 12,
             Padding = new Thickness(11, 9, 11, 9),
             FontFamily = new FontFamily("Consolas"),
@@ -244,7 +251,7 @@ public sealed partial class MainWindow
         var panel = new StackPanel
         {
             Spacing = 13,
-            MinWidth = 420,
+            MinWidth = 0,
             Margin = new Thickness(4, 2, 4, 4),
             FlowDirection = flowDirection,
             HorizontalAlignment = HorizontalAlignment.Stretch
@@ -316,6 +323,28 @@ public sealed partial class MainWindow
         AttachSoftButtonInteraction(export);
         AttachSoftButtonInteraction(deleteLogs);
 
+        var settingsScrollViewer = new ScrollViewer
+        {
+            Content = panel,
+            MaxHeight = 560,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollMode = ScrollMode.Enabled,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            FlowDirection = flowDirection,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        settingsScrollViewer.SizeChanged += (_, args) =>
+        {
+            var viewportWidth = args.NewSize.Width;
+            if (double.IsFinite(viewportWidth) && viewportWidth > 0)
+            {
+                panel.Width = Math.Max(
+                    0,
+                    viewportWidth - panel.Margin.Left - panel.Margin.Right);
+            }
+        };
+
         var dialog = new ContentDialog
         {
             Title = new TextBlock
@@ -328,13 +357,7 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Stretch
             },
             FlowDirection = flowDirection,
-            Content = new ScrollViewer
-            {
-                Content = panel,
-                MaxHeight = 560,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                FlowDirection = flowDirection
-            },
+            Content = settingsScrollViewer,
             PrimaryButtonText = AppLocalization.T("ذخیره", "Save"),
             CloseButtonText = AppLocalization.T("بستن", "Close"),
             DefaultButton = ContentDialogButton.Primary,

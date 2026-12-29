@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [4.3.6]
+
+- Bring the Windows conversation screen closer to Android with a compact connection header, live connection indicator, cleaner message bubbles, and a unified rounded composer with attachment and icon-only send actions.
+- Show sender names only for incoming messages and render shared files with their matching image, video, audio, document, archive, or generic file icon, type, and size.
+- Keep the existing chat message protocol, Wi-Fi connection flow, and file-transfer behavior unchanged.
+
 ## [4.3.5]
 
 - Mirror the Android soft button feedback on Windows with an optional, subtle press-scale animation preference.

@@ -230,6 +230,10 @@
                                         HorizontalAlignment="Stretch" MinWidth="0"
                                         Padding="14,12" />
                             </Grid>
+                            <Button x:Name="CancelGroupActionButton" Content="Cancel connection"
+                                    Click="CancelGroupAction_Click" Visibility="Collapsed"
+                                    HorizontalAlignment="Stretch" Padding="12,9"
+                                    Style="{StaticResource SecondaryButtonStyle}" />
 
                             <Border Height="1" Background="#2B4561" Margin="0,2" />
                             <Grid ColumnSpacing="10">
@@ -274,6 +278,11 @@
                                     Click="Send_Click" Style="{StaticResource AccentButtonStyle}"
                                     HorizontalAlignment="Stretch" Padding="14,12"
                                     Margin="0,5,0,0" />
+                            <Button x:Name="DisconnectButton" Content="Disconnect"
+                                    Click="DisconnectSelectedPeer_Click" Visibility="Collapsed"
+                                    HorizontalAlignment="Stretch" Padding="14,11"
+                                    Background="#472936" Foreground="#FFE9EF"
+                                    BorderBrush="#8B485F" BorderThickness="1" CornerRadius="12" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -482,5 +491,14 @@
                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                 Background="Transparent" Visibility="Collapsed"
                 IsHitTestVisible="False" />
+        <Border x:Name="DisconnectNoticePopup" Grid.RowSpan="2"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                Margin="20,20,20,28" Padding="18,12"
+                CornerRadius="16" Background="#173B3B"
+                BorderBrush="#477B72" BorderThickness="1"
+                Visibility="Collapsed" IsHitTestVisible="False">
+            <TextBlock x:Name="DisconnectNoticeText" Text="Connection disconnected"
+                       Foreground="White" FontSize="14" FontWeight="SemiBold" />
+        </Border>
     </Grid>
 </Window>

@@ -41,6 +41,8 @@ internal object WifiTransport {
     const val COMMAND_PONG = 5
     const val COMMAND_CHAT_MESSAGE = 6
     const val ACK_CHAT_MESSAGE = 7
+    const val COMMAND_DISCONNECT = 8
+    const val ACK_DISCONNECT = 9
     const val MAX_CHAT_MESSAGE_BYTES = 8192
     private const val REQUEST = "SWIFT-SHARE-DISCOVER/2"
     private const val RESPONSE_PREFIX = "SWIFT-SHARE-DEVICE/2"
@@ -171,6 +173,19 @@ internal object WifiTransport {
 
     fun readChatMessageAcknowledgement(input: InputStream): Boolean =
         input.read() == ACK_CHAT_MESSAGE
+
+    fun writeDisconnectRequest(output: OutputStream) {
+        output.write(COMMAND_DISCONNECT)
+        output.flush()
+    }
+
+    fun writeDisconnectAcknowledgement(output: OutputStream) {
+        output.write(ACK_DISCONNECT)
+        output.flush()
+    }
+
+    fun readDisconnectAcknowledgement(input: InputStream): Boolean =
+        input.read() == ACK_DISCONNECT
 
     fun writePingResponse(output: OutputStream, deviceId: String) {
         require(isValidDeviceId(deviceId))

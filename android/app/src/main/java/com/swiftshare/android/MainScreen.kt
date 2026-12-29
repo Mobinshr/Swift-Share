@@ -18,7 +18,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import kotlin.math.sin
 import kotlin.math.abs
 import androidx.compose.ui.input.pointer.pointerInput
@@ -239,7 +244,13 @@ internal fun MainScreen(
     groupInvitation: String,
     showGroupInvitationDialog: Boolean,
     onDismissGroupInvitation: () -> Unit,
-    onCopyGroupInvitation: () -> Unit
+    onCopyGroupInvitation: () -> Unit,
+    showGroupJoinProgressDialog: Boolean,
+    onCancelGroupSetup: () -> Unit,
+    onDisconnect: () -> Unit,
+    canDisconnect: Boolean,
+    disconnectNoticeVisible: Boolean,
+    disconnectNoticeText: String
 ) {
     val connected = wifiDevices.isNotEmpty()
     val qrBitmap = remember(groupInvitation) {
@@ -258,7 +269,7 @@ internal fun MainScreen(
 
     val density = LocalDensity.current
     val groundInsetPx = with(density) { 44.dp.toPx() }
-    val maxSnowDepthPx = with(density) { 18.dp.toPx() }
+    val maxSnowDepthPx = with(density) { 42.dp.toPx() }
     val maxSnowballRadiusPx = with(density) { 28.dp.toPx() }
     val snowFrameState = remember { mutableIntStateOf(0) }
     val snowProfileState = remember {
@@ -669,7 +680,8 @@ internal fun MainScreen(
                     ConnectedDashboard(
                         wifiDevices = wifiDevices, selectedWifiHost = selectedWifiHost, wifiStatus = wifiStatus,
                         wifiReceiving = wifiReceiving, sending = sending, progress = progress,
-                        onSelectWifi = onSelectWifi, onSend = onSend, onCancelSend = onCancelSend
+                        onSelectWifi = onSelectWifi, onSend = onSend, onCancelSend = onCancelSend,
+                        onDisconnect = onDisconnect, canDisconnect = canDisconnect
                     )
                 }
                 item { ShareConversationSection(receivedItems, onOpenReceivedItem) }
@@ -696,6 +708,24 @@ internal fun MainScreen(
                 buildingCenterState = buildingSnowballCenterState,
                 onSizeChanged = { snowCanvasSizeState.value = it }
             )
+        }
+
+        AnimatedVisibility(
+            visible = disconnectNoticeVisible,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 22.dp),
+            enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 },
+            exit = fadeOut(tween(220)) + slideOutVertically(tween(220)) { it / 3 }
+        ) {
+            Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF173B3B), shadowElevation = 12.dp) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SharePalette.Mint)
+                    Text(disconnectNoticeText, color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 
@@ -756,13 +786,31 @@ internal fun MainScreen(
                     }
                 }
             },
-            dismissButton = { SoftTextButton(onClick = onDismissGroupInvitation) { Text("بستن") } },
+            dismissButton = { SoftTextButton(onClick = onDismissGroupInvitation) { Text("لغو اتصال") } },
             containerColor = SharePalette.Surface,
             titleContentColor = SharePalette.Text,
             textContentColor = SharePalette.Muted
         )
     }
 
+    if (showGroupJoinProgressDialog) {
+        AlertDialog(
+            onDismissRequest = onCancelGroupSetup,
+            title = { Text("در حال آماده‌سازی اتصال") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(wifiStatus, color = SharePalette.Muted)
+                }
+            },
+            confirmButton = {
+                SoftTextButton(onClick = onCancelGroupSetup) { Text("لغو اتصال") }
+            },
+            containerColor = SharePalette.Surface,
+            titleContentColor = SharePalette.Text,
+            textContentColor = SharePalette.Muted
+        )
+    }
 }
 
 
@@ -1243,7 +1291,8 @@ private fun ConnectionHeroCard(
 private fun ConnectedDashboard(
     wifiDevices: List<WifiPeer>, selectedWifiHost: String, wifiStatus: String,
     wifiReceiving: Boolean, sending: Boolean, progress: Float,
-    onSelectWifi: (String) -> Unit, onSend: () -> Unit, onCancelSend: () -> Unit
+    onSelectWifi: (String) -> Unit, onSend: () -> Unit, onCancelSend: () -> Unit,
+    onDisconnect: () -> Unit, canDisconnect: Boolean
 ) {
     Column(modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(280, easing = FastOutSlowInEasing))
         .background(Brush.linearGradient(listOf(Color(0xFF173B3B), SharePalette.Surface, SharePalette.SurfaceRaised)), RoundedCornerShape(22.dp))
@@ -1251,6 +1300,15 @@ private fun ConnectedDashboard(
         Text("دستگاه‌های جفت‌شده", color = SharePalette.Muted, style = MaterialTheme.typography.labelLarge)
         wifiDevices.forEach { peer -> DeviceItem(name = peer.name, detail = peer.host, selected = selectedWifiHost == peer.host, icon = Icons.Rounded.Devices, onClick = { onSelectWifi(peer.host) }) }
         ActionButton(modifier = Modifier.fillMaxWidth(), label = if (sending) "در حال ارسال…" else "انتخاب فایل و ارسال", icon = Icons.Rounded.Send, accent = SharePalette.Primary, enabled = !sending, onClick = onSend)
+        ActionButton(
+            modifier = Modifier.fillMaxWidth(),
+            label = "قطع اتصال",
+            icon = Icons.Rounded.Close,
+            accent = Color(0xFF5A2D3A),
+            contentColor = Color.White,
+            enabled = canDisconnect,
+            onClick = onDisconnect
+        )
         if (!sending && progress > 0f) {
             ConnectionCard(wifiReceiving, wifiStatus, progress, sending = false, onCancelSend = onCancelSend)
         } else if (!sending) {

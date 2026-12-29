@@ -81,7 +81,7 @@ internal fun WifiQrScannerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    SoftTextButton(onClick = onDismiss) { Text(AppLanguage.text("بستن")) }
+                    SoftTextButton(onClick = onDismiss) { Text(AppLanguage.text("لغو اتصال")) }
                 }
             }
         }

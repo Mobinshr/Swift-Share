@@ -39,6 +39,7 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherQueueTimer _chatBlinkTimer;
     private readonly DispatcherQueueTimer _greetingTimer;
     private readonly DispatcherQueueTimer _wifiDiscoveryTimer;
+    private readonly DispatcherQueueTimer _disconnectNoticeTimer;
     private readonly DispatcherQueueTimer _snowTimer;
     private readonly List<SnowflakeVisual> _snowflakes = new();
     private readonly List<SnowBurstVisual> _snowBurstParticles = new();
@@ -147,6 +148,9 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _wifiCancellation;
     private CancellationTokenSource? _routeRecoveryCts;
     private CancellationTokenSource? _sendCancellation;
+    private CancellationTokenSource? _groupActionCancellation;
+    private TcpClient? _activeGroupJoinClient;
+    private bool _groupActionInProgress;
     private byte[]? _wifiInvitationSecret;
     private string _currentInvitation = "";
     private bool _showGroupInvitation;
@@ -223,6 +227,15 @@ public sealed partial class MainWindow : Window
 
         GroupDevicesList.ItemsSource = _wifiDevices;
         IncomingShareList.ItemsSource = _incomingShares;
+
+        _disconnectNoticeTimer = DispatcherQueue.CreateTimer();
+        _disconnectNoticeTimer.Interval = TimeSpan.FromSeconds(6);
+        _disconnectNoticeTimer.IsRepeating = false;
+        _disconnectNoticeTimer.Tick += (_, _) =>
+        {
+            _disconnectNoticeTimer.Stop();
+            DisconnectNoticePopup.Visibility = Visibility.Collapsed;
+        };
 
         _wifiDiscoveryTimer = DispatcherQueue.CreateTimer();
         _wifiDiscoveryTimer.Interval = TimeSpan.FromSeconds(20);
@@ -305,6 +318,9 @@ public sealed partial class MainWindow : Window
             _chatBlinkTimer.Stop();
             _greetingTimer.Stop();
             _snowTimer.Stop();
+            _disconnectNoticeTimer.Stop();
+            try { _groupActionCancellation?.Cancel(); } catch { }
+            try { _activeGroupJoinClient?.Close(); } catch { }
             ReleaseTransferExecutionStateOnClose();
             _wifiConnectionRequested = false;
             CancelActiveSend();
@@ -360,6 +376,13 @@ public sealed partial class MainWindow : Window
 
             return Math.Max(0, ConnectionSnowBounds.Y);
         }
+    }
+
+    private double SnowGroundYAt(double x)
+    {
+        var bounds = ConnectionSnowBounds;
+        return SnowfallPhysics.RoundedGroundY(
+            SnowGroundY, x, bounds.X, bounds.Width, 24d);
     }
 
     private void ClearSnowEffectState()
@@ -508,7 +531,9 @@ public sealed partial class MainWindow : Window
             if (segment.HasValue)
             {
                 var localDepth = SnowfallPhysics.DepthAt(_snowProfile, segment.Value);
-                var localSurfaceY = SnowfallPhysics.SurfaceY(groundY, localDepth);
+                var localGroundY = SnowfallPhysics.RoundedGroundY(
+                    groundY, centerX, snowBounds.X, snowBounds.Width, 24d);
+                var localSurfaceY = SnowfallPhysics.SurfaceY(localGroundY, localDepth);
                 flake.Opacity = Math.Clamp(0.84 + Math.Sin(now.TimeOfDay.TotalSeconds * 0.42 + flake.DriftPhase) * 0.10, 0.70, 0.96);
                 if (SnowfallPhysics.HasLanded(
                     flake.Y + flake.Shape.Height / 2d,
@@ -545,8 +570,10 @@ public sealed partial class MainWindow : Window
         {
             if (ball.IsOnSnowPile && !ball.IsFlying)
             {
+                var localGroundY = SnowfallPhysics.RoundedGroundY(
+                    groundY, ball.X, snowBounds.X, snowBounds.Width, 24d);
                 var currentSurfaceY = SnowfallPhysics.SurfaceYAt(
-                    groundY, _snowProfile, ball.X, snowBounds.X, snowBounds.Width);
+                    localGroundY, _snowProfile, ball.X, snowBounds.X, snowBounds.Width);
                 ball.Y = currentSurfaceY - ball.Radius;
             }
 
@@ -661,18 +688,24 @@ public sealed partial class MainWindow : Window
             if (snowBounds.Width > 1)
             {
                 var groundY = SnowGroundY;
-                var points = new PointCollection
-                {
-                    new Point(snowBounds.X, groundY)
-                };
+                var points = new PointCollection();
                 for (var index = 0; index < _snowProfile.Length; index++)
                 {
                     var x = snowBounds.X + snowBounds.Width * index /
                         Math.Max(1, _snowProfile.Length - 1);
-                    var y = groundY - _snowProfile[index];
+                    var localGroundY = SnowfallPhysics.RoundedGroundY(
+                        groundY, x, snowBounds.X, snowBounds.Width, 24d);
+                    var y = localGroundY - _snowProfile[index];
                     points.Add(new Point(x, y));
                 }
-                points.Add(new Point(snowBounds.X + snowBounds.Width, groundY));
+                for (var index = _snowProfile.Length - 1; index >= 0; index--)
+                {
+                    var x = snowBounds.X + snowBounds.Width * index /
+                        Math.Max(1, _snowProfile.Length - 1);
+                    var localGroundY = SnowfallPhysics.RoundedGroundY(
+                        groundY, x, snowBounds.X, snowBounds.Width, 24d);
+                    points.Add(new Point(x, localGroundY + 2d));
+                }
                 _snowBase.Points = points;
             }
         }
@@ -738,7 +771,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            var groundY = SnowGroundY;
+            var groundY = SnowGroundYAt(position.X);
             var snowBounds = ConnectionSnowBounds;
             var localDepth = SnowfallPhysics.DepthAtX(
                 _snowProfile, position.X, snowBounds.X, snowBounds.Width);
@@ -831,8 +864,9 @@ public sealed partial class MainWindow : Window
                     snowBounds.X + _buildingSnowball.Radius,
                     Math.Max(snowBounds.X + _buildingSnowball.Radius,
                         snowBounds.X + snowBounds.Width - _buildingSnowball.Radius));
+                var rollingGroundY = SnowGroundYAt(_buildingSnowball.X);
                 _buildingSnowball.Y = SnowfallPhysics.SurfaceYAt(
-                    SnowGroundY, _snowProfile, _buildingSnowball.X,
+                    rollingGroundY, _snowProfile, _buildingSnowball.X,
                     snowBounds.X, snowBounds.Width) - _buildingSnowball.Radius;
                 var rollingSegment = SnowfallPhysics.SegmentIndex(
                     _buildingSnowball.X, snowBounds.X, snowBounds.Width);
@@ -882,7 +916,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var groundY = SnowGroundY;
+        var groundY = SnowGroundYAt(position.X);
         var surfaceY = SnowfallPhysics.SurfaceY(groundY, localDepth);
         const double brushRadius = 28;
         var isOverSnow = position.X >= snowBounds.X && position.X <= snowBounds.X + snowBounds.Width &&
@@ -1008,6 +1042,8 @@ public sealed partial class MainWindow : Window
         ConnectionTitleText.Text = english ? "Direct connection" : "اتصال مستقیم";
         CreateGroupButton.Content = english ? "Create group" : "ایجاد گروه";
         JoinGroupButton.Content = english ? "Join group" : "پیوستن به گروه";
+        CancelGroupActionButton.Content = english ? "Cancel connection" : "لغو اتصال";
+        DisconnectButton.Content = english ? "Disconnect" : "قطع اتصال";
         DevicesTitleText.Text = english ? "Paired devices" : "دستگاه‌های جفت‌شده";
         EmptyWifiDevicesText.Text = english
             ? "After pairing, the destination device appears here."

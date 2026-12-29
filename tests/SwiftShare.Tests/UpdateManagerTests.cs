@@ -163,6 +163,103 @@ public sealed class UpdateManagerTests
         }
     }
 
+    [Fact]
+    public async Task ParallelRangeDownloaderUsesAllConfiguredWorkersConcurrently()
+    {
+        var expectedConcurrency = UpdateManager.ParallelDownloadWorkers;
+        var payload = new byte[UpdateManager.ParallelDownloadSegmentBytes * expectedConcurrency];
+        for (var index = 0; index < payload.Length; index++)
+            payload[index] = (byte)(index % 251);
+
+        var handler = new ConcurrentRangeDownloadHandler(payload, expectedConcurrency);
+        using var client = new HttpClient(handler);
+        var directory = Path.Combine(Path.GetTempPath(), "SwiftShare-Parallel-Workers-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "installer.partial");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        try
+        {
+            await UpdateManager.DownloadParallelRangesAsync(
+                client,
+                "https://downloads.example.test/swift-share-installer.exe",
+                path,
+                payload.LongLength,
+                token: timeout.Token);
+
+            Assert.Equal(expectedConcurrency, handler.MaximumConcurrentRequests);
+            Assert.Equal(payload, await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private sealed class ConcurrentRangeDownloadHandler : HttpMessageHandler
+    {
+        private readonly byte[] _payload;
+        private readonly int _requiredConcurrency;
+        private readonly TaskCompletionSource _allWorkersStarted =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _activeRequests;
+        private int _maximumConcurrentRequests;
+
+        internal ConcurrentRangeDownloadHandler(byte[] payload, int requiredConcurrency)
+        {
+            _payload = payload;
+            _requiredConcurrency = requiredConcurrency;
+        }
+
+        internal int MaximumConcurrentRequests => Volatile.Read(ref _maximumConcurrentRequests);
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var active = Interlocked.Increment(ref _activeRequests);
+            var observedMaximum = Volatile.Read(ref _maximumConcurrentRequests);
+            while (active > observedMaximum)
+            {
+                var previous = Interlocked.CompareExchange(
+                    ref _maximumConcurrentRequests, active, observedMaximum);
+                if (previous == observedMaximum) break;
+                observedMaximum = previous;
+            }
+
+            if (active >= _requiredConcurrency)
+                _allWorkersStarted.TrySetResult();
+
+            try
+            {
+                await _allWorkersStarted.Task.WaitAsync(cancellationToken);
+                var requestedRange = request.Headers.Range?.Ranges.SingleOrDefault();
+                if (requestedRange is null || requestedRange.From is not long start)
+                    throw new InvalidOperationException("The test downloader must request an explicit byte range.");
+
+                var end = requestedRange.To ?? (_payload.LongLength - 1);
+                if (start < 0 || end < start || end >= _payload.LongLength)
+                    return new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable);
+
+                var length = checked((int)(end - start + 1));
+                var bytes = _payload.AsSpan(checked((int)start), length).ToArray();
+                var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+                {
+                    Content = new ByteArrayContent(bytes)
+                };
+                response.Content.Headers.ContentRange =
+                    new ContentRangeHeaderValue(start, end, _payload.LongLength);
+                return response;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _activeRequests);
+            }
+        }
+    }
+
     private sealed class RangeDownloadHandler : HttpMessageHandler
     {
         private readonly byte[] _payload;

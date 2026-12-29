@@ -6,6 +6,28 @@ internal object SnowfallPhysics {
     fun surfaceY(groundY: Float, snowDepth: Float): Float =
         (groundY - snowDepth.coerceAtLeast(0f)).coerceAtLeast(0f)
 
+    fun roundedGroundY(
+        groundY: Float,
+        x: Float,
+        left: Float,
+        right: Float,
+        cornerRadius: Float
+    ): Float {
+        if (right <= left || cornerRadius <= 0f) return groundY
+        val radius = cornerRadius.coerceAtMost((right - left) * 0.5f)
+        val distanceFromLeft = (x - left).coerceIn(0f, radius)
+        val distanceFromRight = (right - x).coerceIn(0f, radius)
+        val leftOffset = radius - kotlin.math.sqrt(
+            (radius * radius - (radius - distanceFromLeft) * (radius - distanceFromLeft))
+                .coerceAtLeast(0f)
+        )
+        val rightOffset = radius - kotlin.math.sqrt(
+            (radius * radius - (radius - distanceFromRight) * (radius - distanceFromRight))
+                .coerceAtLeast(0f)
+        )
+        return groundY + maxOf(leftOffset, rightOffset)
+    }
+
     fun accumulate(currentDepth: Float, depositedSnow: Float, maximumDepth: Float): Float =
         (currentDepth.coerceAtLeast(0f) + depositedSnow.coerceAtLeast(0f))
             .coerceIn(0f, maximumDepth.coerceAtLeast(0f))

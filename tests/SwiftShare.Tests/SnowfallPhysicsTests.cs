@@ -6,6 +6,15 @@ namespace SwiftShare.Tests;
 public sealed class SnowfallPhysicsTests
 {
     [Fact]
+    public void SnowGroundFollowsTheRoundedTopCornersOfTheConnectionCard()
+    {
+        Assert.Equal(124d, SnowfallPhysics.RoundedGroundY(100d, 0d, 0d, 200d, 24d));
+        Assert.Equal(100d, SnowfallPhysics.RoundedGroundY(100d, 24d, 0d, 200d, 24d));
+        Assert.Equal(100d, SnowfallPhysics.RoundedGroundY(100d, 100d, 0d, 200d, 24d));
+        Assert.Equal(124d, SnowfallPhysics.RoundedGroundY(100d, 200d, 0d, 200d, 24d));
+    }
+
+    [Fact]
     public void AccumulatedSnowRaisesTheCollisionSurface()
     {
         var depth = SnowfallPhysics.Accumulate(4d, 2d, 22d);

@@ -35,6 +35,8 @@ internal static class WifiTransport
     internal const byte PongCommand = 5;
     internal const byte ChatMessageCommand = 6;
     internal const byte ChatMessageAcknowledgement = 7;
+    internal const byte DisconnectCommand = 8;
+    internal const byte DisconnectAcknowledgement = 9;
     internal const int MaximumChatMessageBytes = 8192;
     private const string Request = "SWIFT-SHARE-DISCOVER/2";
     private const string ResponsePrefix = "SWIFT-SHARE-DEVICE/2";
@@ -340,6 +342,26 @@ internal static class WifiTransport
     {
         ArgumentNullException.ThrowIfNull(stream);
         return stream.ReadByte() == ChatMessageAcknowledgement;
+    }
+
+    internal static void WriteDisconnectRequest(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        stream.WriteByte(DisconnectCommand);
+        stream.Flush();
+    }
+
+    internal static void WriteDisconnectAcknowledgement(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        stream.WriteByte(DisconnectAcknowledgement);
+        stream.Flush();
+    }
+
+    internal static bool ReadDisconnectAcknowledgement(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        return stream.ReadByte() == DisconnectAcknowledgement;
     }
 
     internal static void WritePingResponse(Stream stream, string deviceId)

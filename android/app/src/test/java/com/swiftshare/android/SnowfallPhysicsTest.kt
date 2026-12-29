@@ -7,6 +7,14 @@ import org.junit.Test
 
 class SnowfallPhysicsTest {
     @Test
+    fun snowGroundFollowsTheRoundedTopCornersOfTheConnectionCard() {
+        assertEquals(122f, SnowfallPhysics.roundedGroundY(100f, 0f, 0f, 200f, 22f), 0.0001f)
+        assertEquals(100f, SnowfallPhysics.roundedGroundY(100f, 22f, 0f, 200f, 22f), 0.0001f)
+        assertEquals(100f, SnowfallPhysics.roundedGroundY(100f, 100f, 0f, 200f, 22f), 0.0001f)
+        assertEquals(122f, SnowfallPhysics.roundedGroundY(100f, 200f, 0f, 200f, 22f), 0.0001f)
+    }
+
+    @Test
     fun accumulatedSnowRaisesTheCollisionSurface() {
         val depth = SnowfallPhysics.accumulate(4f, 2f, 18f)
 

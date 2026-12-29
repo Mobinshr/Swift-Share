@@ -21,7 +21,7 @@ internal static class UpdateManager
     internal const int DownloadBufferSizeBytes = 5 * 1024 * 1024;
     internal const int ParallelDownloadSegmentBytes = 8 * 1024 * 1024;
     internal const int ParallelDownloadMinimumBytes = 16 * 1024 * 1024;
-    internal const int ParallelDownloadWorkers = 4;
+    internal const int ParallelDownloadWorkers = 6;
     internal const int DownloadProgressIntervalMilliseconds = 250;
     internal const int DownloadTotalTimeoutMinutes = 15;
     internal const int DownloadIdleTimeoutMinutes = 3;
@@ -35,7 +35,18 @@ internal static class UpdateManager
 
     private static HttpClient CreateHttpClient()
     {
-        var client = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        // Release downloads use parallel byte ranges. Some HTTP/2 hosts advertise a
+        // per-connection stream limit; allow additional HTTP/2 connections so all
+        // configured range workers can download at the same time.
+        var handler = new SocketsHttpHandler
+        {
+            EnableMultipleHttp2Connections = true,
+            MaxConnectionsPerServer = ParallelDownloadWorkers
+        };
+        var client = new HttpClient(handler)
+        {
+            Timeout = System.Threading.Timeout.InfiniteTimeSpan
+        };
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Swift-Share-Updater", "1.0"));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;

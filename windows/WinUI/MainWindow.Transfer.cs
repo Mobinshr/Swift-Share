@@ -196,6 +196,14 @@ public sealed partial class MainWindow
                     return;
                 }
 
+                if (command == WifiTransport.DisconnectCommand && isPaired && !identity.PairingRequest)
+                {
+                    WifiTransport.WriteDisconnectAcknowledgement(plainSession.Stream);
+                    DispatcherQueue.TryEnqueue(() => RemoveDisconnectedPeer(identity.DeviceId));
+                    AppDiagnostics.Info("Group", "Paired peer requested disconnection.");
+                    return;
+                }
+
                 if (command == WifiTransport.PairCommand)
                 {
                     var peerAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
@@ -212,6 +220,9 @@ public sealed partial class MainWindow
 
                     DispatcherQueue.TryEnqueue(() =>
                     {
+                        _showGroupInvitation = false;
+                        GroupQrPanel.Visibility = Visibility.Collapsed;
+                        FinishGroupAction();
                         GroupConnectionStatus.Text = AppLocalization.T("دستگاه «", "Paired with ") +
                             identity.Name + AppLocalization.T("»؛ در حال بررسی اتصال خروجی برای ارسال.", "; verifying outbound connectivity for sending.");
                         StatusText.Text = AppLocalization.T("جفت‌سازی کامل شد (بدون رمزنگاری).", "Pairing completed (unencrypted transport).");

@@ -226,6 +226,11 @@ class MainActivity : ComponentActivity() {
     private var groupInviteSecret: ByteArray? = null
     private var wifiReceiving by mutableStateOf(false)
     private var showQrScanner by mutableStateOf(false)
+    private var showGroupJoinProgressDialog by mutableStateOf(false)
+    private var disconnectNoticeVisible by mutableStateOf(false)
+    private var disconnectNoticeText by mutableStateOf("اتصال قطع شد")
+    private var disconnectNoticeJob: Job? = null
+    private var activeWifiPairingSocket: Socket? = null
     private val pendingWifiUris = PendingTransferQueue<Uri>()
     private val receivedShareItems = mutableStateListOf<ReceivedShareItem>()
     private val fileTransferEngine by lazy(LazyThreadSafetyMode.NONE) {
@@ -294,8 +299,13 @@ class MainActivity : ComponentActivity() {
 
     private val qrPermissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) showQrScanner = true
-            else wifiStatus = "برای اسکن کد QR، مجوز دوربین لازم است."
+            if (granted && groupJoinRequested) {
+                showGroupJoinProgressDialog = false
+                showQrScanner = true
+            } else if (!granted) {
+                wifiStatus = "برای اسکن کد QR، مجوز دوربین لازم است. برای بازگشت، لغو اتصال را بزن."
+                showGroupJoinProgressDialog = groupJoinRequested
+            }
         }
     private val hotspotPermissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -433,8 +443,14 @@ class MainActivity : ComponentActivity() {
                             onJoinGroup = { prepareToJoinGroup() },
                             groupInvitation = groupInvitation,
                             showGroupInvitationDialog = showGroupInvitationDialog,
-                            onDismissGroupInvitation = { showGroupInvitationDialog = false },
+                            onDismissGroupInvitation = { cancelGroupSetup() },
                             onCopyGroupInvitation = { copyGroupInvitation() },
+                            showGroupJoinProgressDialog = showGroupJoinProgressDialog,
+                            onCancelGroupSetup = { cancelGroupSetup() },
+                            onDisconnect = { disconnectSelectedWifiPeer() },
+                            canDisconnect = !sendInProgress && !incomingFileTransferActive && incomingDeviceName == null,
+                            disconnectNoticeVisible = disconnectNoticeVisible,
+                            disconnectNoticeText = disconnectNoticeText,
                             receivedItems = receivedShareItems,
                             onOpenReceivedItem = { openReceivedItem(it) },
                         )
@@ -461,7 +477,7 @@ class MainActivity : ComponentActivity() {
                     if (showQrScanner) {
                         WifiQrScannerDialog(
                             onQrDetected = { handleWifiQrInvitation(it) },
-                            onDismiss = { showQrScanner = false }
+                            onDismiss = { cancelGroupSetup() }
                         )
                     }
                     updateFeedback?.let { message ->
@@ -634,6 +650,7 @@ class MainActivity : ComponentActivity() {
 
     private fun createWifiGroup() {
         groupJoinRequested = false
+        showGroupJoinProgressDialog = false
         manualHotspotSetupPending = false
         groupManualFallbackActive = false
         groupManualFallbackAttempted = false
@@ -763,6 +780,8 @@ class MainActivity : ComponentActivity() {
 
     private fun prepareToJoinGroup() {
         groupJoinRequested = true
+        showGroupJoinProgressDialog = true
+        showQrScanner = false
         groupCreationPending = false
         groupSetupJob?.cancel()
 
@@ -798,9 +817,99 @@ class MainActivity : ComponentActivity() {
 
     private fun requestWifiQrScan() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            showGroupJoinProgressDialog = false
             showQrScanner = true
         } else {
+            showGroupJoinProgressDialog = true
             qrPermissionRequest.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun cancelGroupSetup() {
+        groupSetupJob?.cancel()
+        groupSetupJob = null
+        try { activeWifiPairingSocket?.close() } catch (_: Exception) { }
+        activeWifiPairingSocket = null
+        groupCreationPending = false
+        groupJoinRequested = false
+        manualHotspotSetupPending = false
+        groupManualFallbackActive = false
+        groupManualFallbackAttempted = false
+        showGroupInvitationDialog = false
+        showGroupJoinProgressDialog = false
+        showQrScanner = false
+        groupInvitation = ""
+        groupInviteSecret?.fill(0)
+        groupInviteSecret = null
+        if (WifiPairingStore.all(this).isEmpty()) stopWifiReceiving()
+        wifiStatus = "هم‌اکنون دستگاهی جست‌وجو نشده است."
+        wifiHotspotStatus = "برای شروع، ایجاد گروه یا پیوستن به گروه را انتخاب کن."
+        DiagnosticLogger.info("Group", "Pending group creation or QR pairing was cancelled by the user.")
+    }
+
+    private fun showDisconnectedNotice() {
+        disconnectNoticeText = if (language == "en") "Connection disconnected" else "اتصال قطع شد"
+        disconnectNoticeVisible = true
+        disconnectNoticeJob?.cancel()
+        disconnectNoticeJob = lifecycleScope.launch {
+            delay(6_000L)
+            disconnectNoticeVisible = false
+            disconnectNoticeJob = null
+        }
+    }
+
+    private fun disconnectSelectedWifiPeer() {
+        if (sendInProgress || incomingFileTransferActive || incomingDeviceName != null) return
+        val peer = wifiPeers.firstOrNull { it.host == selectedWifiHost } ?: wifiPeers.firstOrNull() ?: return
+        lifecycleScope.launch {
+            var remoteAcknowledged = false
+            try {
+                withContext(Dispatchers.IO) {
+                    val localHost = activeWifiBindAddress
+                        ?: WifiNetworkAddressSelector.findLocalWifiIpv4Address(
+                            targetHost = peer.host,
+                            context = this@MainActivity
+                        )
+                        ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه پیدا نشد.")
+                    val socket = Socket()
+                    socket.use { client ->
+                        client.keepAlive = true
+                        client.tcpNoDelay = true
+                        client.bind(InetSocketAddress(java.net.InetAddress.getByName(localHost), 0))
+                        client.connect(InetSocketAddress(peer.host, peer.port), 4_000)
+                        client.soTimeout = 4_000
+                        WifiTransport.writePeerIdentity(
+                            client.getOutputStream(),
+                            WifiPairingStore.localDeviceId(this@MainActivity),
+                            Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+                        )
+                        WifiPlainSession.open(client).use { session ->
+                            WifiTransport.writeDisconnectRequest(session.output)
+                            remoteAcknowledged = WifiTransport.readDisconnectAcknowledgement(session.input)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                DiagnosticLogger.warning("Group", "Remote disconnect notification failed; local pairing will still be removed.")
+            }
+
+            withContext(Dispatchers.IO) { WifiPairingStore.remove(this@MainActivity, peer.deviceId) }
+            wifiPeers.removeAll { it.deviceId == peer.deviceId }
+            selectedWifiHost = wifiPeers.firstOrNull()?.host.orEmpty()
+            if (wifiPeers.isEmpty()) {
+                groupInvitation = ""
+                groupInviteSecret?.fill(0)
+                groupInviteSecret = null
+                showGroupInvitationDialog = false
+                showQrScanner = false
+                showGroupJoinProgressDialog = false
+                groupCreationPending = false
+                groupJoinRequested = false
+                stopWifiReceiving()
+            }
+            wifiStatus = "اتصال قطع شد."
+            DiagnosticLogger.info("Group", "Local disconnect completed. Remote acknowledged=" + remoteAcknowledged + ".")
+            showDisconnectedNotice()
         }
     }
 
@@ -808,49 +917,49 @@ class MainActivity : ComponentActivity() {
         val peer = WifiTransport.parseConnectionInvitation(payload)
         groupJoinRequested = true
         if (peer == null || peer.pairingSecret == null) {
-            wifiStatus = "کد QR جفت‌سازی معتبر نیست؛ کد تازه برنامه ویندوز را اسکن کنید."
-            showQrScanner = false
+            wifiStatus = "کد QR جفت‌سازی معتبر نیست؛ دوباره اسکن کنید."
+            showGroupJoinProgressDialog = false
+            showQrScanner = true
             return
         }
         showQrScanner = false
-        wifiStatus = "در حال جفت‌سازی با \"${peer.name}\"…"
-        lifecycleScope.launch {
+        showGroupJoinProgressDialog = true
+        wifiStatus = "در حال جفت‌سازی با دستگاه مقابل…"
+        groupSetupJob?.cancel()
+        groupSetupJob = lifecycleScope.launch {
+            val pairingSocket = Socket()
+            activeWifiPairingSocket = pairingSocket
             try {
                 var pairedLocalWifiAddress: String? = null
-                // Scanning a fresh QR is an explicit re-pair action. Use its invitation
-                // secret instead of a possibly stale saved key and mark the request as pairing.
                 val pairingKey = peer.pairingSecret
                     ?: throw SecurityException("کلید دعوت جفت‌سازی موجود نیست.")
                 val pairedPeer = peer.copy(pairingSecret = pairingKey)
                 val localId = WifiPairingStore.localDeviceId(this@MainActivity)
                 val localName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
                 withContext(Dispatchers.IO) {
-                    val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(targetHost = peer.host, context = this@MainActivity)
-                        ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ اتصال به شبکهٔ هات‌اسپات را بررسی کن.")
+                    val localWifiAddress = WifiNetworkAddressSelector.findLocalWifiIpv4Address(
+                        targetHost = peer.host,
+                        context = this@MainActivity
+                    ) ?: throw IllegalStateException("رابط Wi-Fi هم‌شبکه با رایانه پیدا نشد؛ اتصال به شبکهٔ هات‌اسپات را بررسی کن.")
                     pairedLocalWifiAddress = localWifiAddress
                     DiagnosticLogger.info(
                         "Group",
                         "QR invitation received. HotspotReservationActive=" + (wifiHotspotReservation != null) + "."
                     )
-                    Socket().use { socket ->
-                        socket.keepAlive = true
-                        socket.tcpNoDelay = true
-                        socket.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
-                        DiagnosticLogger.info(
-                            "Group",
-                            "Bound QR pairing socket to the selected local Wi-Fi interface."
-                        )
-                        socket.connect(InetSocketAddress(peer.host, peer.port), 12_000)
-                        socket.soTimeout = 20_000
-                        WifiTransport.writePeerIdentity(
-                            socket.getOutputStream(), localId, localName, pairingRequest = true
-                        )
-                        WifiPlainSession.open(socket).use { session ->
-                            session.output.write(WifiTransport.COMMAND_PAIR)
-                            session.output.flush()
-                            check(session.input.read() == WifiTransport.COMMAND_PAIR_ACCEPTED) {
-                                "رایانه جفت‌سازی را تأیید نکرد."
-                            }
+                    pairingSocket.keepAlive = true
+                    pairingSocket.tcpNoDelay = true
+                    pairingSocket.bind(InetSocketAddress(java.net.InetAddress.getByName(localWifiAddress), 0))
+                    DiagnosticLogger.info("Group", "Bound QR pairing socket to the selected local Wi-Fi interface.")
+                    pairingSocket.connect(InetSocketAddress(peer.host, peer.port), 12_000)
+                    pairingSocket.soTimeout = 20_000
+                    WifiTransport.writePeerIdentity(
+                        pairingSocket.getOutputStream(), localId, localName, pairingRequest = true
+                    )
+                    WifiPlainSession.open(pairingSocket).use { session ->
+                        session.output.write(WifiTransport.COMMAND_PAIR)
+                        session.output.flush()
+                        check(session.input.read() == WifiTransport.COMMAND_PAIR_ACCEPTED) {
+                            "رایانه جفت‌سازی را تأیید نکرد."
                         }
                     }
                 }
@@ -858,7 +967,10 @@ class MainActivity : ComponentActivity() {
                 wifiPeers.removeAll { it.deviceId == pairedPeer.deviceId }
                 wifiPeers.add(0, pairedPeer)
                 selectedWifiHost = pairedPeer.host
-                wifiStatus = "اتصال با \"${pairedPeer.name}\" جفت شد؛ از این به بعد هر دو دستگاه می‌توانند فایل بفرستند."
+                groupJoinRequested = false
+                showGroupJoinProgressDialog = false
+                showGroupInvitationDialog = false
+                wifiStatus = "اتصال جفت شد؛ هر دو دستگاه آماده انتقال فایل هستند."
                 if (wifiReceiveJob?.isActive != true && !pairedLocalWifiAddress.isNullOrBlank()) {
                     startWifiReceiving(
                         pairedLocalWifiAddress!!,
@@ -869,13 +981,19 @@ class MainActivity : ComponentActivity() {
                     val queued = pendingWifiUris.snapshot()
                     sendWifiFiles(queued)
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 DiagnosticLogger.error(
                     "Group",
                     "QR pairing failed while preserving the current hotspot.",
                     error
                 )
-                wifiStatus = "جفت‌سازی با رایانه ناموفق بود: ${error.message ?: "خطای اتصال"}"
+                wifiStatus = "جفت‌سازی با رایانه ناموفق بود: " + (error.message ?: "خطای اتصال")
+                showGroupJoinProgressDialog = false
+                showQrScanner = true
+            } finally {
+                if (activeWifiPairingSocket === pairingSocket) activeWifiPairingSocket = null
             }
         }
     }
@@ -1649,6 +1767,33 @@ class MainActivity : ComponentActivity() {
                 return
             }
 
+            if (command == WifiTransport.COMMAND_DISCONNECT) {
+                if (trustedPeer == null || identity.pairingRequest) {
+                    throw SecurityException("درخواست قطع اتصال از دستگاه جفت‌شده معتبر نیست.")
+                }
+                withContext(Dispatchers.IO) {
+                    WifiTransport.writeDisconnectAcknowledgement(session.output)
+                    WifiPairingStore.remove(this@MainActivity, identity.deviceId)
+                }
+                wifiPeers.removeAll { it.deviceId == identity.deviceId }
+                selectedWifiHost = wifiPeers.firstOrNull()?.host.orEmpty()
+                if (WifiPairingStore.all(this@MainActivity).isEmpty()) {
+                    groupInvitation = ""
+                    groupInviteSecret?.fill(0)
+                    groupInviteSecret = null
+                    showGroupInvitationDialog = false
+                    showGroupJoinProgressDialog = false
+                    showQrScanner = false
+                    groupCreationPending = false
+                    groupJoinRequested = false
+                    stopWifiReceiving()
+                }
+                wifiStatus = "اتصال قطع شد."
+                showDisconnectedNotice()
+                DiagnosticLogger.info("Group", "Remote peer requested disconnect.")
+                return
+            }
+
             if (command == WifiTransport.COMMAND_CHAT_MESSAGE) {
                 if (trustedPeer == null || identity.pairingRequest) {
                     throw SecurityException("ارسال پیام فقط برای دستگاه جفت‌شده مجاز است.")
@@ -1704,7 +1849,12 @@ class MainActivity : ComponentActivity() {
                 wifiPeers.removeAll { it.deviceId == identity.deviceId }
                 wifiPeers.add(0, pairedPeer)
                 selectedWifiHost = pairedPeer.host
-                wifiStatus = "گروه با «${identity.name}» متصل شد؛ هر دو دستگاه می‌توانند فایل بفرستند و دریافت کنند."
+                groupCreationPending = false
+                groupJoinRequested = false
+                showGroupInvitationDialog = false
+                showGroupJoinProgressDialog = false
+                showQrScanner = false
+                wifiStatus = "گروه متصل شد؛ هر دو دستگاه می‌توانند فایل بفرستند و دریافت کنند."
                 return
             }
 

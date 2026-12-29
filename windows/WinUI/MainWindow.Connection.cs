@@ -24,34 +24,55 @@ public sealed partial class MainWindow
 {
     private async void CreateGroup_Click(object sender, RoutedEventArgs e)
     {
+        _groupActionCancellation?.Cancel();
+        _groupActionCancellation?.Dispose();
+        var action = new CancellationTokenSource();
+        _groupActionCancellation = action;
+        _groupActionInProgress = true;
         _wifiConnectionRequested = true;
         _showGroupInvitation = true;
         GroupActionsPanel.Visibility = Visibility.Collapsed;
         GroupConnectionStatus.Text = AppLocalization.T("در حال ساخت گروه…", "Creating group…");
-
-        if (!await EnsureWifiServicesStartedAsync())
-        {
-            _wifiConnectionRequested = false;
-            _showGroupInvitation = false;
-            GroupQrPanel.Visibility = Visibility.Collapsed;
-            GroupConnectionStatus.Text = WifiStatusText.Text;
-            GroupActionsPanel.Visibility = Visibility.Visible;
-            return;
-        }
+        UpdateDeviceUi();
 
         try
         {
+            if (!await EnsureWifiServicesStartedAsync() || action.IsCancellationRequested)
+            {
+                if (action.IsCancellationRequested) return;
+                _wifiConnectionRequested = false;
+                _showGroupInvitation = false;
+                FinishGroupAction();
+                GroupQrPanel.Visibility = Visibility.Collapsed;
+                GroupConnectionStatus.Text = WifiStatusText.Text;
+                UpdateDeviceUi();
+                return;
+            }
+
+            action.Token.ThrowIfCancellationRequested();
             await ShowWifiConnectionQrAsync();
+            action.Token.ThrowIfCancellationRequested();
             GroupQrPanel.Visibility = Visibility.Visible;
             GroupConnectionStatus.Text = AppLocalization.T(
                 "کد آماده است؛ آن را با برنامه Swift Share روی گوشی اسکن کن.",
                 "Invitation ready. Scan it in Swift Share on the phone.");
+            CancelGroupActionButton.Visibility = Visibility.Visible;
+        }
+        catch (OperationCanceledException) when (action.IsCancellationRequested)
+        {
+            // The user intentionally returned to the initial connection screen.
+        }
+        catch (Exception) when (action.IsCancellationRequested)
+        {
+            // Closing the active socket can surface as an I/O exception; cancellation is expected.
         }
         catch (Exception error)
         {
             AppDiagnostics.Error("Group", "Could not create the group invitation.", error);
             GroupConnectionStatus.Text = AppLocalization.T("ساخت کد دعوت ناموفق بود: ", "Could not create invitation: ") + error.Message;
-            GroupActionsPanel.Visibility = Visibility.Visible;
+            _showGroupInvitation = false;
+            FinishGroupAction();
+            UpdateDeviceUi();
         }
     }
 
@@ -78,6 +99,11 @@ public sealed partial class MainWindow
         if (result != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(input.Text))
             return;
 
+        _groupActionCancellation?.Cancel();
+        _groupActionCancellation?.Dispose();
+        var action = new CancellationTokenSource();
+        _groupActionCancellation = action;
+        _groupActionInProgress = true;
         _wifiConnectionRequested = true;
         _showGroupInvitation = false;
         GroupQrPanel.Visibility = Visibility.Collapsed;
@@ -85,16 +111,32 @@ public sealed partial class MainWindow
         GroupConnectionStatus.Text = AppLocalization.T(
             "در حال بررسی دعوت‌نامه و ایجاد اتصال…",
             "Validating invitation and connecting…");
+        UpdateDeviceUi();
+
         try
         {
-            if (!await EnsureWifiServicesStartedAsync())
+            if (!await EnsureWifiServicesStartedAsync() || action.IsCancellationRequested)
             {
+                if (action.IsCancellationRequested) return;
                 _wifiConnectionRequested = false;
                 throw new InvalidOperationException(AppLocalization.T(
                     "سرویس‌های Wi-Fi راه‌اندازی نشدند. اتصال هات‌اسپات گوشی را بررسی کن.",
                     "Wi-Fi services could not start. Check the phone hotspot connection."));
             }
-            await JoinWifiInvitationAsync(input.Text.Trim());
+
+            action.Token.ThrowIfCancellationRequested();
+            await JoinWifiInvitationAsync(input.Text.Trim(), action.Token);
+            action.Token.ThrowIfCancellationRequested();
+            FinishGroupAction();
+            UpdateDeviceUi();
+        }
+        catch (OperationCanceledException) when (action.IsCancellationRequested)
+        {
+            // Cancel button restores the original connection view.
+        }
+        catch (Exception) when (action.IsCancellationRequested)
+        {
+            // Closing the active socket can surface as an I/O exception; cancellation is expected.
         }
         catch (Exception error)
         {
@@ -104,7 +146,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task JoinWifiInvitationAsync(string payload)
+    private async Task JoinWifiInvitationAsync(string payload, CancellationToken cancellationToken)
     {
         if (!WifiTransport.TryParseConnectionInvitation(payload, out var target) ||
             target is null || target.PairingSecret is null)
@@ -112,48 +154,163 @@ public sealed partial class MainWindow
                 "کد دعوت معتبر نیست یا اطلاعات جفت‌سازی آن ناقص است.",
                 "The invitation is invalid or its pairing information is incomplete."));
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (_preferences.WifiDeviceId.Length != 32)
             _preferences.WifiDeviceId = Guid.NewGuid().ToString("N");
         _preferences.Save();
 
         using var client = new TcpClient();
-        ConfigureTcpClient(client);
-        var localWifiAddress = GetPreferredLocalIpv4Address();
-        client.Client.Bind(new IPEndPoint(localWifiAddress, 0));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        await client.ConnectAsync(target.Address, target.Port, timeout.Token);
-        client.ReceiveTimeout = 20_000;
-        client.SendTimeout = 20_000;
-        using var networkStream = client.GetStream();
-        WifiTransport.WritePeerIdentity(
-            networkStream, _preferences.WifiDeviceId, Environment.MachineName, pairingRequest: true);
-        using (var plainSession = await Task.Run(() => WifiPlainSession.Open(networkStream)))
+        _activeGroupJoinClient = client;
+        try
         {
-            plainSession.Stream.WriteByte(WifiTransport.PairCommand);
-            plainSession.Stream.Flush();
-            if (plainSession.Stream.ReadByte() != WifiTransport.PairAcceptedCommand)
-                throw new CryptographicException(AppLocalization.T("دستگاه میزبان جفت‌سازی را تأیید نکرد.", "The host did not accept pairing."));
+            ConfigureTcpClient(client);
+            var localWifiAddress = GetPreferredLocalIpv4Address();
+            client.Client.Bind(new IPEndPoint(localWifiAddress, 0));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+            await client.ConnectAsync(target.Address, target.Port, timeout.Token);
+            client.ReceiveTimeout = 20_000;
+            client.SendTimeout = 20_000;
+            using var networkStream = client.GetStream();
+            WifiTransport.WritePeerIdentity(
+                networkStream, _preferences.WifiDeviceId, Environment.MachineName, pairingRequest: true);
+            using (var plainSession = await Task.Run(() => WifiPlainSession.Open(networkStream), timeout.Token))
+            {
+                plainSession.Stream.WriteByte(WifiTransport.PairCommand);
+                plainSession.Stream.Flush();
+                if (plainSession.Stream.ReadByte() != WifiTransport.PairAcceptedCommand)
+                    throw new CryptographicException(AppLocalization.T("دستگاه میزبان جفت‌سازی را تأیید نکرد.", "The host did not accept pairing."));
+            }
+
+            timeout.Token.ThrowIfCancellationRequested();
+            WifiPairingStore.SavePeer(
+                target.DeviceId, target.Name, target.AddressText, target.PairingSecret);
+            var reachableTarget = target with
+            {
+                PairingSecret = target.PairingSecret,
+                IsReachableForSending = true,
+                ProbeStatus = WifiPeerProbeStatus.Reachable,
+                LastInboundSeenUtc = null
+            };
+            RememberConfirmedWifiPeer(reachableTarget, target.PairingSecret, localWifiAddress);
+            var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == target.DeviceId);
+            if (existing is not null) _wifiDevices.Remove(existing);
+            _wifiDevices.Add(reachableTarget);
+            GroupDevicesList.SelectedItem = reachableTarget;
+            GroupConnectionStatus.Text = AppLocalization.T("به دستگاه «", "Paired with ") +
+                target.Name + AppLocalization.T("» متصل شدی.", ".");
+            WifiStatusText.Text = GroupConnectionStatus.Text;
+            AppDiagnostics.Info("Group", "Group pairing completed (plaintext transport) with " + target.DeviceId);
+            UpdateDeviceUi();
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeGroupJoinClient, client))
+                _activeGroupJoinClient = null;
+        }
+    }
+
+    private void FinishGroupAction()
+    {
+        _groupActionInProgress = false;
+        var action = _groupActionCancellation;
+        _groupActionCancellation = null;
+        action?.Dispose();
+        CancelGroupActionButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void CancelGroupAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (_wifiDevices.Count > 0) return;
+        var action = _groupActionCancellation;
+        _groupActionCancellation = null;
+        try { action?.Cancel(); } catch { }
+        action?.Dispose();
+        try { _activeGroupJoinClient?.Close(); } catch { }
+        _activeGroupJoinClient = null;
+        _groupActionInProgress = false;
+        _wifiConnectionRequested = false;
+        _showGroupInvitation = false;
+        GroupQrPanel.Visibility = Visibility.Collapsed;
+        GroupActionsPanel.Visibility = Visibility.Visible;
+        CancelGroupActionButton.Visibility = Visibility.Collapsed;
+        _currentInvitation = "";
+        StopWifiReceiving();
+        GroupConnectionStatus.Text = AppLocalization.T("اتصال لغو شد؛ آماده شروع دوباره هستی.", "Connection cancelled. Ready to start again.");
+        WifiStatusText.Text = GroupConnectionStatus.Text;
+        UpdateDeviceUi();
+    }
+
+    private async void DisconnectSelectedPeer_Click(object sender, RoutedEventArgs e)
+    {
+        if (_sendCancellation is not null || _incomingTransferSemaphore.CurrentCount == 0)
+            return;
+        var target = GroupDevicesList.SelectedItem as WifiPeer ?? _wifiDevices.FirstOrDefault();
+        if (target is null) return;
+
+        DisconnectButton.IsEnabled = false;
+        var remoteAcknowledged = false;
+        try
+        {
+            using var client = new TcpClient();
+            ConfigureTcpClient(client);
+            client.Client.Bind(new IPEndPoint(GetPreferredLocalIpv4Address(), 0));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            await client.ConnectAsync(target.Address, target.Port, timeout.Token);
+            client.ReceiveTimeout = 4_000;
+            client.SendTimeout = 4_000;
+            using var networkStream = client.GetStream();
+            WifiTransport.WritePeerIdentity(networkStream, _preferences.WifiDeviceId, Environment.MachineName);
+            using var session = await Task.Run(() => WifiPlainSession.Open(networkStream), timeout.Token);
+            WifiTransport.WriteDisconnectRequest(session.Stream);
+            remoteAcknowledged = WifiTransport.ReadDisconnectAcknowledgement(session.Stream);
+        }
+        catch (Exception error)
+        {
+            AppDiagnostics.Warning("Group", "Remote disconnect notification failed; local pairing will still be removed: " + error.Message);
         }
 
-        WifiPairingStore.SavePeer(
-            target.DeviceId, target.Name, target.AddressText, target.PairingSecret);
-        var reachableTarget = target with
+        RemoveDisconnectedPeer(target.DeviceId);
+        AppDiagnostics.Info("Group", "Local disconnect completed. Remote acknowledged=" + remoteAcknowledged + ".");
+    }
+
+    private void RemoveDisconnectedPeer(string deviceId)
+    {
+        WifiPairingStore.RemovePeer(deviceId);
+        _recentlyConfirmedWifiPeers.Remove(deviceId);
+        var peer = _wifiDevices.FirstOrDefault(item => item.DeviceId == deviceId);
+        if (peer is not null) _wifiDevices.Remove(peer);
+        if (_wifiDevices.Count > 0 && GroupDevicesList.SelectedItem is null)
+            GroupDevicesList.SelectedItem = _wifiDevices.FirstOrDefault();
+
+        if (_wifiDevices.Count == 0)
         {
-            PairingSecret = target.PairingSecret,
-            IsReachableForSending = true,
-            ProbeStatus = WifiPeerProbeStatus.Reachable,
-            LastInboundSeenUtc = null
-        };
-        RememberConfirmedWifiPeer(reachableTarget, target.PairingSecret, localWifiAddress);
-        var existing = _wifiDevices.FirstOrDefault(peer => peer.DeviceId == target.DeviceId);
-        if (existing is not null) _wifiDevices.Remove(existing);
-        _wifiDevices.Add(reachableTarget);
-        GroupDevicesList.SelectedItem = reachableTarget;
-        GroupConnectionStatus.Text = AppLocalization.T("به دستگاه «", "Paired with ") +
-            target.Name + AppLocalization.T("» متصل شدی.", ".");
+            _wifiConnectionRequested = false;
+            _showGroupInvitation = false;
+            _groupActionInProgress = false;
+            var action = _groupActionCancellation;
+            _groupActionCancellation = null;
+            try { action?.Cancel(); } catch { }
+            action?.Dispose();
+            _currentInvitation = "";
+            GroupQrPanel.Visibility = Visibility.Collapsed;
+            StopWifiReceiving();
+        }
+
+        GroupConnectionStatus.Text = AppLocalization.T("اتصال قطع شد.", "Connection disconnected.");
         WifiStatusText.Text = GroupConnectionStatus.Text;
-        AppDiagnostics.Info("Group", "Group pairing completed (plaintext transport) with " + target.DeviceId);
+        StatusText.Text = GroupConnectionStatus.Text;
         UpdateDeviceUi();
+        UpdateChatConnectionHeader();
+        ShowDisconnectNotice();
+    }
+
+    private void ShowDisconnectNotice()
+    {
+        DisconnectNoticeText.Text = AppLocalization.T("اتصال قطع شد", "Connection disconnected");
+        DisconnectNoticePopup.Visibility = Visibility.Visible;
+        _disconnectNoticeTimer.Stop();
+        _disconnectNoticeTimer.Start();
     }
 
     private void CopyInvitation_Click(object sender, RoutedEventArgs e)
@@ -212,15 +369,25 @@ public sealed partial class MainWindow
         DeviceCountText.Text = _wifiDevices.Count.ToString(
             System.Globalization.CultureInfo.InvariantCulture) +
             AppLocalization.T(" دستگاه", " device(s)");
-        EmptyWifiDevicesText.Visibility = _wifiDevices.Count == 0
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        ConversationPanel.Visibility = _wifiDevices.Count == 0
+        var hasPeers = _wifiDevices.Count > 0;
+        EmptyWifiDevicesText.Visibility = hasPeers
             ? Visibility.Collapsed
             : Visibility.Visible;
+        ConversationPanel.Visibility = hasPeers
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         GroupConnectionCheck.Visibility = _wifiDevices.Any(peer => peer.IsReachableForSending)
             ? Visibility.Visible
             : Visibility.Collapsed;
+        GroupActionsPanel.Visibility = !hasPeers && !_showGroupInvitation && !_groupActionInProgress
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        CancelGroupActionButton.Visibility = !hasPeers && _groupActionInProgress
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        DisconnectButton.Visibility = hasPeers ? Visibility.Visible : Visibility.Collapsed;
+        DisconnectButton.IsEnabled = hasPeers &&
+            _sendCancellation is null && _incomingTransferSemaphore.CurrentCount > 0;
         UpdateSnowEffectVisibility();
     }
 

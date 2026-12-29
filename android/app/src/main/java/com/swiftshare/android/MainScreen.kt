@@ -394,16 +394,12 @@ private fun HomeTopBar(
     )
     val chatTransition = rememberInfiniteTransition(label = "chat-unread-indicator")
     val chatUnreadPulse by chatTransition.animateFloat(
-        initialValue = 0.04f,
+        initialValue = 0f,
         targetValue = if (hasUnreadChatMessages) 0.48f else 0f,
-        animationSpec = if (hasUnreadChatMessages) {
-            infiniteRepeatable(
-                animation = tween(620, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            )
-        } else {
-            tween(150, easing = FastOutSlowInEasing)
-        },
+        animationSpec = infiniteRepeatable(
+            animation = tween(620, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
         label = "chat-unread-pulse"
     )
     Row(

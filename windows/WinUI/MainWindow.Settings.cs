@@ -318,7 +318,15 @@ public sealed partial class MainWindow
 
         var dialog = new ContentDialog
         {
-            Title = AppLocalization.T("تنظیمات", "Settings"),
+            Title = new TextBlock
+            {
+                Text = AppLocalization.T("تنظیمات", "Settings"),
+                FontSize = 20,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                TextAlignment = textAlignment,
+                FlowDirection = flowDirection,
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            },
             FlowDirection = flowDirection,
             Content = new ScrollViewer
             {

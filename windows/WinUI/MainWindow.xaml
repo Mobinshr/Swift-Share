@@ -4,7 +4,11 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Swift Share">
-    <Grid x:Name="RootGrid" Background="#080F1D">
+    <Grid x:Name="RootGrid" Background="#080F1D"
+          PointerPressed="RootGrid_PointerPressed"
+          PointerMoved="RootGrid_PointerMoved"
+          PointerReleased="RootGrid_PointerReleased"
+          PointerCaptureLost="RootGrid_PointerCaptureLost">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -88,11 +92,8 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel x:Name="ConnectionPanel" Grid.Row="0" Grid.Column="0" Spacing="16">
-                    <Canvas x:Name="SnowOverlayCanvas" Height="118" Margin="0,0,0,-10"
-                            HorizontalAlignment="Stretch" Background="Transparent" Visibility="Collapsed"
-                            PointerPressed="SnowOverlayCanvas_PointerPressed"
-                            PointerMoved="SnowOverlayCanvas_PointerMoved"
-                            PointerReleased="SnowOverlayCanvas_PointerReleased" />
+                    <Border x:Name="SnowPileAnchor" Height="0"
+                            Background="Transparent" IsHitTestVisible="False" />
                     <Border Background="#12243A" BorderBrush="#2B4561" BorderThickness="1"
                             CornerRadius="22" Padding="22">
                         <StackPanel Spacing="15">
@@ -492,5 +493,9 @@
                 </StackPanel>
             </Border>
         </Grid>
+        <Canvas x:Name="SnowOverlayCanvas" Grid.RowSpan="3"
+                HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                Background="Transparent" Visibility="Collapsed"
+                IsHitTestVisible="False" />
     </Grid>
 </Window>

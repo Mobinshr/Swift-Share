@@ -342,7 +342,7 @@ internal fun MainScreen(
                     val snowRight = snowGroundRightState.floatValue
                         .takeIf { snowSupportMeasured }?.coerceIn(snowLeft + 1f, width) ?: width
                     val supportWidth = (snowRight - snowLeft).coerceAtLeast(1f)
-                    if (!snowflakesInitializedState.value) {
+                    if (!snowflakesInitializedState.value && snowSupportMeasured) {
                         snowflakes.forEachIndexed { index, flake ->
                             flake.yPx = groundY * index / snowflakes.size.toFloat()
                             flake.xPx = snowLeft + supportWidth * (0.14f + flake.normalizedX * 0.72f)

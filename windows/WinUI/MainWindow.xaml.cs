@@ -57,6 +57,7 @@ public sealed partial class MainWindow : Window
     private DateTime _snowGestureStartedUtc;
     private DateTime _snowLastMoveUtc;
     private DateTime _snowLastFrameUtc;
+    private bool _snowflakesInitialized;
     private SnowGestureMode _snowGestureMode;
     private bool _isWindowActive = true;
     private bool _updateBlinkPhase;
@@ -295,6 +296,7 @@ public sealed partial class MainWindow : Window
             _snowballs.Clear();
             _snowBase = null;
             _snowDepth = 0;
+            _snowflakesInitialized = false;
             _snowPointerCaptured = false;
             _snowGestureMode = SnowGestureMode.None;
             _buildingSnowball = null;
@@ -343,7 +345,7 @@ public sealed partial class MainWindow : Window
                     IsHitTestVisible = false
                 },
                 NormalizedX = _snowRandom.NextDouble(),
-                Y = _snowRandom.NextDouble() * SnowGroundY,
+                Y = 0,
                 Speed = 14.0 + _snowRandom.NextDouble() * 12.0
             };
             _snowflakes.Add(flake);
@@ -370,6 +372,12 @@ public sealed partial class MainWindow : Window
             : Math.Clamp((now - _snowLastFrameUtc).TotalSeconds, 0.016, 0.08);
         _snowLastFrameUtc = now;
         var groundY = SnowGroundY;
+        if (!_snowflakesInitialized)
+        {
+            foreach (var flake in _snowflakes)
+                flake.Y = _snowRandom.NextDouble() * groundY;
+            _snowflakesInitialized = true;
+        }
 
         foreach (var flake in _snowflakes)
         {

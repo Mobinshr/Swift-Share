@@ -10,6 +10,8 @@ internal sealed class AppPreferences
     public string PreferredTransport { get; set; } = "wifi";
     public string Language { get; set; } = "fa";
     public bool AutoCheckUpdates { get; set; } = true;
+    public bool UiAnimationsEnabled { get; set; } = true;
+    public bool KeepDisplayAwakeDuringTransfer { get; set; } = false;
     public bool DiagnosticsEnabled { get; set; } = true;
     public string DiagnosticsLevel { get; set; } = "INFO";
     public DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;

@@ -50,6 +50,8 @@ public sealed partial class MainWindow : Window
     private bool _snowPointerCaptured;
     private uint _snowPointerId;
     private Point _lastSnowPoint;
+    private Point _lastSnowHoverPoint;
+    private bool _hasLastSnowHoverPoint;
     private Point _snowGestureStart;
     private Point _snowHoldOffset;
     private Point _snowGestureLatestPoint;
@@ -311,6 +313,7 @@ public sealed partial class MainWindow : Window
             _snowflakesInitialized = false;
             _snowPointerCaptured = false;
             _snowGestureMode = SnowGestureMode.None;
+            _hasLastSnowHoverPoint = false;
             _buildingSnowball = null;
             _heldSnowball = null;
             return;
@@ -573,6 +576,7 @@ public sealed partial class MainWindow : Window
         if (!_preferences.SnowEffectEnabled || _snowPointerCaptured)
             return;
 
+        _hasLastSnowHoverPoint = false;
         var position = e.GetCurrentPoint(RootGrid).Position;
         var pickedBall = _snowballs.LastOrDefault(ball =>
             !ball.IsFlying &&
@@ -616,10 +620,33 @@ public sealed partial class MainWindow : Window
 
     private void RootGrid_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (!_snowPointerCaptured || e.Pointer.PointerId != _snowPointerId)
+        if (!_preferences.SnowEffectEnabled)
             return;
 
-        var position = e.GetCurrentPoint(RootGrid).Position;
+        var pointerPoint = e.GetCurrentPoint(RootGrid);
+        if (!_snowPointerCaptured)
+        {
+            var properties = pointerPoint.Properties;
+            var isMouseHover = e.Pointer.PointerDeviceType == Windows.Devices.Input.PointerDeviceType.Mouse &&
+                !properties.IsInContact &&
+                !properties.IsLeftButtonPressed &&
+                !properties.IsRightButtonPressed &&
+                !properties.IsMiddleButtonPressed &&
+                !properties.IsXButton1Pressed &&
+                !properties.IsXButton2Pressed;
+
+            if (isMouseHover)
+                EraseSnowUnderMouse(pointerPoint.Position);
+            else
+                _hasLastSnowHoverPoint = false;
+
+            return;
+        }
+
+        if (e.Pointer.PointerId != _snowPointerId)
+            return;
+
+        var position = pointerPoint.Position;
         var now = DateTime.UtcNow;
         var elapsed = Math.Clamp((now - _snowLastMoveUtc).TotalSeconds, 0.008, 0.12);
         var deltaX = position.X - _lastSnowPoint.X;
@@ -687,6 +714,55 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private void EraseSnowUnderMouse(Point position)
+    {
+        var width = SnowOverlayCanvas.ActualWidth;
+        if (width <= 1 || _snowDepth <= 0.01)
+        {
+            _hasLastSnowHoverPoint = false;
+            return;
+        }
+
+        var groundY = SnowGroundY;
+        var surfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
+        const double brushRadius = 28;
+        var isOverSnow = position.X >= 0 && position.X <= width &&
+            position.Y >= surfaceY - brushRadius &&
+            position.Y <= groundY + 10;
+
+        if (!isOverSnow)
+        {
+            _hasLastSnowHoverPoint = false;
+            return;
+        }
+
+        if (_hasLastSnowHoverPoint)
+        {
+            var deltaX = position.X - _lastSnowHoverPoint.X;
+            var deltaY = position.Y - _lastSnowHoverPoint.Y;
+            var distance = Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
+            if (distance > 0.5)
+            {
+                _snowDepth = SnowfallPhysics.Erase(_snowDepth, distance, 0.20);
+
+                foreach (var ball in _snowballs.Where(ball =>
+                    !ball.IsFlying &&
+                    Math.Sqrt(
+                        Math.Pow(position.X - ball.X, 2) +
+                        Math.Pow(position.Y - ball.Y, 2)) <= ball.Radius + 16).ToArray())
+                {
+                    _snowballs.Remove(ball);
+                    SnowOverlayCanvas.Children.Remove(ball.Shape);
+                }
+
+                UpdateSnowVisuals();
+            }
+        }
+
+        _lastSnowHoverPoint = position;
+        _hasLastSnowHoverPoint = true;
+    }
+
     private void RootGrid_PointerReleased(object sender, PointerRoutedEventArgs e)
     {
         if (!_snowPointerCaptured || e.Pointer.PointerId != _snowPointerId)
@@ -724,6 +800,7 @@ public sealed partial class MainWindow : Window
         _heldSnowball = null;
         _snowPointerCaptured = false;
         _snowGestureMode = SnowGestureMode.None;
+        _hasLastSnowHoverPoint = false;
         RootGrid.ReleasePointerCapture(e.Pointer);
         UpdateSnowVisuals();
         e.Handled = true;

@@ -81,6 +81,7 @@ class SnowfallPhysicsTest {
         val scoop = SnowfallPhysics.scoopAt(profile, 50f, 0f, 100f, 12f, 10f)
 
         assertTrue(scoop.removedDepth > 0f)
+        assertTrue(scoop.removedMass > 0f)
         assertTrue(scoop.profile[centerIndex] < profile[centerIndex])
         assertEquals(8f, scoop.profile[0], 0.0001f)
         assertEquals(8f, profile[centerIndex], 0.0001f)
@@ -94,6 +95,38 @@ class SnowfallPhysicsTest {
 
         assertEquals(0f, scoop.removedDepth, 0.0001f)
         assertTrue(scoop.profile.all { it == 0f })
+    }
+
+    @Test
+    fun depthAtXInterpolatesBetweenAdjacentSnowSegments() {
+        val profile = FloatArray(SnowfallPhysics.PROFILE_SEGMENTS)
+        profile[10] = 2f
+        profile[11] = 6f
+        assertEquals(4f, SnowfallPhysics.depthAtX(profile, 10.5f, 0f, 63f), 0.0001f)
+    }
+
+    @Test
+    fun landingFractionPlacesAFlakeExactlyOnTheSurface() {
+        assertEquals(0.25f, SnowfallPhysics.landingFraction(70f, 90f, 10f, 85f)!!, 0.0001f)
+        assertEquals(null, SnowfallPhysics.landingFraction(90f, 100f, 10f, 85f))
+    }
+
+    @Test
+    fun collectedSnowMassCanBeDepositedBackAtTheImpactPoint() {
+        val empty = FloatArray(SnowfallPhysics.PROFILE_SEGMENTS)
+        val restored = SnowfallPhysics.depositSnowMassAt(empty, 31.5f, 0f, 63f, 12f, 42f, 10f)
+        assertEquals(12f, restored.sum(), 0.001f)
+        assertTrue(restored[31] > restored[24])
+        assertTrue(restored[31] > restored[40])
+    }
+
+    @Test
+    fun snowballImpactRedistributesMassWhenTheCenterIsAlreadyPacked() {
+        val profile = FloatArray(SnowfallPhysics.PROFILE_SEGMENTS)
+        for (index in 27..36) profile[index] = 42f
+        val before = profile.sum()
+        val restored = SnowfallPhysics.depositSnowMassAt(profile, 31.5f, 0f, 63f, 12f, 42f, 10f)
+        assertEquals(12f, restored.sum() - before, 0.001f)
     }
 
     @Test

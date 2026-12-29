@@ -98,7 +98,8 @@ public sealed partial class MainWindow : Window
 
     private sealed class SnowflakeVisual
     {
-        public Ellipse Shape { get; set; } = new();
+        public Canvas Shape { get; set; } = new();
+        public RotateTransform Rotation { get; set; } = new();
         public double X { get; set; }
         public double Y { get; set; }
         public double Speed { get; set; }
@@ -140,6 +141,7 @@ public sealed partial class MainWindow : Window
         public double X { get; set; }
         public double Y { get; set; }
         public double Radius { get; set; }
+        public double SnowMass { get; set; }
         public double VelocityX { get; set; }
         public double VelocityY { get; set; }
         public double AngularVelocity { get; set; }
@@ -215,7 +217,7 @@ public sealed partial class MainWindow : Window
         appWindow.Resize(new SizeInt32(1160, 720));
         _preferences = preferences;
         _snowTimer = DispatcherQueue.CreateTimer();
-        _snowTimer.Interval = TimeSpan.FromMilliseconds(33);
+        _snowTimer.Interval = TimeSpan.FromMilliseconds(16);
         _snowTimer.IsRepeating = true;
         _snowTimer.Tick += (_, _) => UpdateSnowEffectFrame();
         Activated += (_, args) =>
@@ -453,6 +455,73 @@ public sealed partial class MainWindow : Window
         HourlyGreetingText.Text = HourlyGreetings[hour];
     }
 
+    private static Canvas CreateSnowflakeGlyph(double size, out RotateTransform rotation)
+    {
+        var center = size * 0.5d;
+        var armLength = size * 0.39d;
+        var thickness = Math.Max(0.8d, size * 0.075d);
+        var brush = new SolidColorBrush(Windows.UI.Color.FromArgb(238, 255, 255, 255));
+        var glyph = new Canvas
+        {
+            Width = size,
+            Height = size,
+            IsHitTestVisible = false
+        };
+
+        void AddLine(double x1, double y1, double x2, double y2, double lineThickness = 0d)
+        {
+            glyph.Children.Add(new Line
+            {
+                X1 = x1,
+                Y1 = y1,
+                X2 = x2,
+                Y2 = y2,
+                Stroke = brush,
+                StrokeThickness = lineThickness > 0d ? lineThickness : thickness,
+                IsHitTestVisible = false
+            });
+        }
+
+        for (var arm = 0; arm < 6; arm++)
+        {
+            var angle = arm * Math.PI / 3d;
+            var dx = Math.Cos(angle);
+            var dy = Math.Sin(angle);
+            AddLine(center, center, center + dx * armLength, center + dy * armLength);
+
+            foreach (var fraction in new[] { 0.58d, 0.82d })
+            {
+                var branchX = center + dx * armLength * fraction;
+                var branchY = center + dy * armLength * fraction;
+                var branchLength = size * (fraction < 0.7d ? 0.17d : 0.13d);
+                AddLine(
+                    branchX,
+                    branchY,
+                    branchX + Math.Cos(angle - Math.PI / 3d) * branchLength,
+                    branchY + Math.Sin(angle - Math.PI / 3d) * branchLength,
+                    thickness * 0.78d);
+                AddLine(
+                    branchX,
+                    branchY,
+                    branchX + Math.Cos(angle + Math.PI / 3d) * branchLength,
+                    branchY + Math.Sin(angle + Math.PI / 3d) * branchLength,
+                    thickness * 0.78d);
+            }
+        }
+
+        glyph.Children.Add(new Ellipse
+        {
+            Width = Math.Max(1.4d, thickness * 1.8d),
+            Height = Math.Max(1.4d, thickness * 1.8d),
+            Fill = brush,
+            IsHitTestVisible = false,
+            Margin = new Thickness(center - thickness * 0.9d, center - thickness * 0.9d, 0, 0)
+        });
+        rotation = new RotateTransform { CenterX = center, CenterY = center };
+        glyph.RenderTransform = rotation;
+        return glyph;
+    }
+
     private void EnsureSnowVisuals()
     {
         if (!ShouldShowSnowfall || SnowOverlayCanvas.ActualWidth <= 1 ||
@@ -473,19 +542,16 @@ public sealed partial class MainWindow : Window
 
         while (_snowflakes.Count < 42)
         {
-            var radius = 1.8 + _snowRandom.NextDouble() * 3.8;
+            var size = 6.5d + _snowRandom.NextDouble() * 8d;
+            var shape = CreateSnowflakeGlyph(size, out var rotation);
+            var snowBounds = ConnectionSnowBounds;
+            var spawnWidth = Math.Max(1d, snowBounds.Width * 0.72d);
             var flake = new SnowflakeVisual
             {
-                Shape = new Ellipse
-                {
-                    Width = radius,
-                    Height = radius,
-                    Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(220, 255, 255, 255)),
-                    Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(85, 255, 255, 255)),
-                    StrokeThickness = 0.65,
-                    IsHitTestVisible = false
-                },
-                X = _snowRandom.NextDouble() * SnowOverlayCanvas.ActualWidth,
+                Shape = shape,
+                Rotation = rotation,
+                X = snowBounds.X + snowBounds.Width * 0.14d +
+                    _snowRandom.NextDouble() * spawnWidth - shape.Width * 0.5d,
                 Y = 0,
                 Speed = 22.0 + _snowRandom.NextDouble() * 54.0,
                 Wind = (_snowRandom.NextDouble() - 0.5) * 28.0,
@@ -516,8 +582,8 @@ public sealed partial class MainWindow : Window
 
         var now = DateTime.UtcNow;
         var deltaSeconds = _snowLastFrameUtc == default
-            ? 1d / 30d
-            : Math.Clamp((now - _snowLastFrameUtc).TotalSeconds, 0.016, 0.08);
+            ? 1d / 60d
+            : Math.Clamp((now - _snowLastFrameUtc).TotalSeconds, 0.001, 0.05);
         _snowLastFrameUtc = now;
         var groundY = SnowGroundY;
         if (!_snowflakesInitialized)
@@ -525,7 +591,8 @@ public sealed partial class MainWindow : Window
             foreach (var flake in _snowflakes)
             {
                 flake.Y = _snowRandom.NextDouble() * groundY;
-                flake.X = _snowRandom.NextDouble() * width;
+                flake.X = snowBounds.X + snowBounds.Width * (0.14d + _snowRandom.NextDouble() * 0.72d) -
+                    flake.Shape.Width * 0.5d;
             }
             _snowflakesInitialized = true;
         }
@@ -540,11 +607,15 @@ public sealed partial class MainWindow : Window
                 flake.GustAmplitude;
             var flutter = Math.Sin(elapsedSeconds * 2.45d + flake.DriftPhase * 1.31d) *
                 flake.VerticalFlutter;
+            var previousX = flake.X;
+            var previousY = flake.Y;
             flake.X += (flake.Wind + gust + sway * 0.12d) * deltaSeconds;
-            if (flake.X < -flake.Shape.Width)
-                flake.X = width + flake.Shape.Width;
-            else if (flake.X > width + flake.Shape.Width)
-                flake.X = -flake.Shape.Width;
+            flake.Rotation.Angle += (12d + flake.Wind * 0.18d) * deltaSeconds;
+            var centeredLeft = snowBounds.X + snowBounds.Width * 0.14d;
+            var centeredRight = snowBounds.Right - snowBounds.Width * 0.14d;
+            if (flake.X + flake.Shape.Width < centeredLeft || flake.X > centeredRight)
+                flake.X = centeredLeft + _snowRandom.NextDouble() *
+                    Math.Max(1d, centeredRight - centeredLeft) - flake.Shape.Width * 0.5d;
 
             flake.Y += (flake.Speed + flutter) * deltaSeconds;
             var centerX = flake.X + flake.Shape.Width / 2d;
@@ -556,16 +627,20 @@ public sealed partial class MainWindow : Window
                     groundY, centerX, snowBounds.X, snowBounds.Width, 24d);
                 var localSurfaceY = SnowfallPhysics.SurfaceY(localGroundY, localDepth);
                 flake.Opacity = Math.Clamp(0.84 + Math.Sin(now.TimeOfDay.TotalSeconds * 0.42 + flake.DriftPhase) * 0.10, 0.70, 0.96);
-                if (SnowfallPhysics.HasLanded(
-                    flake.Y + flake.Shape.Height / 2d,
-                    flake.Shape.Height / 2d,
-                    localSurfaceY))
+                var landingFraction = SnowfallPhysics.LandingFraction(
+                    previousY, flake.Y, flake.Shape.Height / 2d, localSurfaceY);
+                if (landingFraction.HasValue)
                 {
+                    var impactCenterX = previousX + (flake.X - previousX) * landingFraction.Value +
+                        flake.Shape.Width * 0.5d;
+                    var impactSegment = SnowfallPhysics.SegmentIndex(
+                        impactCenterX, snowBounds.X, snowBounds.Width);
                     var depositedSnow = 0.18 + flake.Shape.Width * 0.055 +
                         _snowRandom.NextDouble() * 0.16;
-                    SnowfallPhysics.AccumulateAt(_snowProfile, segment.Value, depositedSnow, 42);
+                    SnowfallPhysics.AccumulateAt(_snowProfile, impactSegment ?? segment.Value, depositedSnow, 42);
                     flake.Y = -(12 + _snowRandom.NextDouble() * 48);
-                    flake.X = _snowRandom.NextDouble() * width;
+                    flake.X = centeredLeft + _snowRandom.NextDouble() *
+                        Math.Max(1d, centeredRight - centeredLeft) - flake.Shape.Width * 0.5d;
                     flake.Opacity = 1d;
                 }
             }
@@ -576,7 +651,8 @@ public sealed partial class MainWindow : Window
                 if (flake.Y + flake.Shape.Height / 2d >= groundY)
                 {
                     flake.Y = -(14 + _snowRandom.NextDouble() * 54);
-                    flake.X = _snowRandom.NextDouble() * width;
+                    flake.X = centeredLeft + _snowRandom.NextDouble() *
+                        Math.Max(1d, centeredRight - centeredLeft) - flake.Shape.Width * 0.5d;
                     flake.Opacity = 1d;
                 }
             }
@@ -639,7 +715,21 @@ public sealed partial class MainWindow : Window
                     snowBounds.Y, _snowProfile, impactX.Value, snowBounds.X, snowBounds.Width) - ball.Radius;
                 ball.X = impactX.Value;
                 ball.Y = impactY;
-                ScatterSnowballAt(ball, new Point(ball.X, ball.Y));
+                SnowfallPhysics.DepositSnowMassAt(
+                    _snowProfile,
+                    impactX.Value,
+                    snowBounds.X,
+                    snowBounds.Width,
+                    ball.SnowMass,
+                    42d,
+                    ball.Radius);
+                _snowballs.Remove(ball);
+                SnowOverlayCanvas.Children.Remove(ball.Shape);
+                if (ReferenceEquals(_buildingSnowball, ball))
+                    _buildingSnowball = null;
+                if (ReferenceEquals(_heldSnowball, ball))
+                    _heldSnowball = null;
+                UpdateSnowVisuals();
                 continue;
             }
 
@@ -988,15 +1078,16 @@ public sealed partial class MainWindow : Window
                 var snowBounds = ConnectionSnowBounds;
                 var rollingX = Math.Clamp(
                     position.X, snowBounds.X, snowBounds.X + snowBounds.Width);
-                var collectedSnow = SnowfallPhysics.ScoopAt(
+                var scoop = SnowfallPhysics.ScoopAtDetailed(
                     _snowProfile,
                     rollingX,
                     snowBounds.X,
                     snowBounds.Width,
                     _buildingSnowball.Radius,
                     Math.Abs(deltaX));
+                _buildingSnowball.SnowMass += scoop.RemovedMass;
                 _buildingSnowball.Radius = Math.Min(
-                    32, _buildingSnowball.Radius + collectedSnow * 0.55);
+                    32, _buildingSnowball.Radius + scoop.RemovedDepth * 0.55);
                 _buildingSnowball.X = Math.Clamp(
                     rollingX,
                     snowBounds.X + _buildingSnowball.Radius,

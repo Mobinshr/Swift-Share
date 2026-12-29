@@ -125,6 +125,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -318,16 +319,15 @@ internal fun MainScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(snowEffectEnabled, lifecycleStarted) {
-        if (snowEffectEnabled && lifecycleStarted) {
+    LaunchedEffect(snowEffectEnabled, lifecycleStarted, connected) {
+        if (snowEffectEnabled && lifecycleStarted && !connected) {
             var previousFrameNanos = 0L
             while (true) {
-                delay(33L)
-                val nowNanos = SystemClock.elapsedRealtimeNanos()
+                val nowNanos = withFrameNanos { it }
                 val dt = if (previousFrameNanos == 0L) {
-                    1f / 30f
+                    1f / 60f
                 } else {
-                    ((nowNanos - previousFrameNanos) / 1_000_000_000f).coerceIn(0.016f, 0.08f)
+                    ((nowNanos - previousFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                 }
                 previousFrameNanos = nowNanos
 
@@ -342,16 +342,18 @@ internal fun MainScreen(
                     val snowRight = snowGroundRightState.floatValue
                         .takeIf { snowSupportMeasured }?.coerceIn(snowLeft + 1f, width) ?: width
                     val supportWidth = (snowRight - snowLeft).coerceAtLeast(1f)
-                    if (!snowflakesInitializedState.value) {
+                    if (!snowflakesInitializedState.value && snowSupportMeasured) {
                         snowflakes.forEachIndexed { index, flake ->
                             flake.yPx = groundY * index / snowflakes.size.toFloat()
-                            flake.xPx = flake.normalizedX * width
+                            flake.xPx = snowLeft + supportWidth * (0.14f + flake.normalizedX * 0.72f)
                         }
                         snowflakesInitializedState.value = true
                     }
 
                     val sideFadeDistance = 68f * density.density
                     snowflakes.forEachIndexed { index, flake ->
+                        val previousX = flake.xPx
+                        val previousY = flake.yPx
                         val phase = snowFrameState.intValue * 0.032f + flake.swayPhase
                         val gust = sin(
                             snowFrameState.intValue * 0.008f + flake.swayPhase * 1.73f
@@ -360,8 +362,13 @@ internal fun MainScreen(
                         val verticalFlutter = sin(phase * 0.7f) * flake.verticalFlutterPxPerSecond
                         flake.xPx += (flake.windPxPerSecond + gust + crosswind) * dt
                         flake.rotationRadians += flake.rotationSpeedRadiansPerSecond * dt
-                        if (flake.xPx < -flake.radiusPx) flake.xPx = width + flake.radiusPx
-                        if (flake.xPx > width + flake.radiusPx) flake.xPx = -flake.radiusPx
+                        val centeredFlakeLeft = snowLeft + supportWidth * 0.14f
+                        val centeredFlakeRight = snowRight - supportWidth * 0.14f
+                        if (flake.xPx < centeredFlakeLeft - flake.radiusPx) {
+                            flake.xPx = centeredFlakeRight + flake.radiusPx
+                        } else if (flake.xPx > centeredFlakeRight + flake.radiusPx) {
+                            flake.xPx = centeredFlakeLeft - flake.radiusPx
+                        }
                         flake.yPx += (flake.speedPxPerSecond + verticalFlutter) * dt
 
                         val segment = if (snowSupportMeasured &&
@@ -375,20 +382,23 @@ internal fun MainScreen(
                             )
                             val snowSurfaceY = SnowfallPhysics.surfaceY(localGroundY, localDepth)
                             flake.alpha = 0.82f + (index % 4) * 0.045f
-                            if (SnowfallPhysics.hasLanded(
-                                    flake.yPx,
-                                    flake.radiusPx,
-                                    snowSurfaceY
-                                )) {
-                                snowProfileState.value = SnowfallPhysics.accumulateAt(
-                                    snowProfileState.value,
-                                    segment,
-                                    flake.radiusPx * (0.26f + (index % 3) * 0.035f),
-                                    maxSnowDepthPx
-                                )
+                            val landingFraction = SnowfallPhysics.landingFraction(
+                                previousY, flake.yPx, flake.radiusPx, snowSurfaceY
+                            )
+                            if (landingFraction != null) {
+                                val impactX = previousX + (flake.xPx - previousX) * landingFraction
+                                val impactSegment = SnowfallPhysics.segmentIndex(impactX, snowLeft, snowRight)
+                                if (impactSegment != null) {
+                                    snowProfileState.value = SnowfallPhysics.accumulateAt(
+                                        snowProfileState.value,
+                                        impactSegment,
+                                        flake.radiusPx * (0.26f + (index % 3) * 0.035f),
+                                        maxSnowDepthPx
+                                    )
+                                }
                                 flake.yPx = -(12f + (index % 5) * 11f) * density.density
                                 flake.normalizedX = ((index * 37.1f + snowFrameState.intValue * 0.13f) % 100f) / 100f
-                                flake.xPx = flake.normalizedX * width
+                                flake.xPx = snowLeft + supportWidth * (0.14f + flake.normalizedX * 0.72f)
                                 flake.alpha = 1f
                             }
                         } else {
@@ -397,7 +407,7 @@ internal fun MainScreen(
                             )
                             if (flake.yPx + flake.radiusPx >= groundY) {
                                 flake.normalizedX = ((index * 43.7f + snowFrameState.intValue * 0.19f) % 100f) / 100f
-                                flake.xPx = flake.normalizedX * width
+                                flake.xPx = snowLeft + supportWidth * (0.14f + flake.normalizedX * 0.72f)
                                 flake.yPx = -(14f + (index % 6) * 12f) * density.density
                                 flake.alpha = 1f
                             }
@@ -448,24 +458,16 @@ internal fun MainScreen(
                             snowLeft, contactSurfaceY, snowRight
                         )
                         if (impactX != null && velocityY > 0f) {
-                            val impactY = SnowfallPhysics.surfaceYAt(
-                                cardTop, snowProfileState.value, impactX, snowLeft, snowRight
-                            ) - ball.radiusPx
+                            snowProfileState.value = SnowfallPhysics.depositSnowMassAt(
+                                snowProfileState.value,
+                                impactX,
+                                snowLeft,
+                                snowRight,
+                                ball.snowMass,
+                                maxSnowDepthPx,
+                                ball.radiusPx
+                            )
                             snowballs.remove(ball)
-                            val impact = Offset(impactX, impactY)
-                            val burst = List(24) { index ->
-                                val angle = index * (2f * Math.PI.toFloat() / 24f)
-                                val speed = 150f + (index % 6) * 42f
-                                SnowBurstParticle(
-                                    position = impact,
-                                    velocity = Offset(
-                                        kotlin.math.cos(angle) * speed,
-                                        kotlin.math.sin(angle) * speed - 145f
-                                    ),
-                                    life = 0.72f
-                                )
-                            }
-                            snowParticlesState.value = (snowParticlesState.value + burst).takeLast(240)
                             return@forEach
                         }
 
@@ -513,7 +515,7 @@ internal fun MainScreen(
                     }
                 }
             }
-        } else if (!snowEffectEnabled) {
+        } else if (connected || !snowEffectEnabled) {
             snowProfileState.value = FloatArray(SnowfallPhysics.PROFILE_SEGMENTS)
             snowballs.clear()
             snowParticlesState.value = emptyList()
@@ -523,8 +525,8 @@ internal fun MainScreen(
     }
 
     Box(
-        modifier = Modifier.fillMaxSize().pointerInput(snowEffectEnabled) {
-            if (snowEffectEnabled) {
+        modifier = Modifier.fillMaxSize().pointerInput(snowEffectEnabled, connected) {
+            if (snowEffectEnabled && !connected) {
                 awaitEachGesture {
                     val down = awaitFirstDown(
                         requireUnconsumed = false,
@@ -538,6 +540,7 @@ internal fun MainScreen(
                     var gestureMode = 0 // 0=pending/none, 1=rolling, 2=clearing, 3=holding
                     var gestureFinished = false
                     var buildingRadius = 0f
+                    var buildingSnowMass = 0f
                     var buildingCenter = Offset.Zero
                     val velocityTracker = VelocityTracker().also {
                         it.addPosition(android.os.SystemClock.uptimeMillis(), down.position)
@@ -597,6 +600,7 @@ internal fun MainScreen(
                                             InteractiveSnowball(
                                                 center = buildingCenter,
                                                 radiusPx = buildingRadius,
+                                                snowMass = buildingSnowMass,
                                                 velocity = if (shouldLaunch) launchVelocity else Offset.Zero,
                                                 isFlying = shouldLaunch,
                                                 isOnSnowPile = !shouldLaunch,
@@ -679,6 +683,7 @@ internal fun MainScreen(
                                     abs(delta.x)
                                 )
                                 snowProfileState.value = scoop.profile
+                                buildingSnowMass += scoop.removedMass
                                 buildingRadius = (buildingRadius + scoop.removedDepth * 0.55f)
                                     .coerceAtMost(maxSnowballRadiusPx)
                                 val boundedX = rollingX.coerceIn(
@@ -786,7 +791,7 @@ internal fun MainScreen(
             }
         }
 
-        if (snowEffectEnabled) {
+        if (snowEffectEnabled && !connected) {
             SnowfallCanvas(
                 modifier = Modifier.fillMaxSize(),
                 frameState = snowFrameState,
@@ -1041,7 +1046,8 @@ private data class InteractiveSnowball(
     var rotationRadians: Float = 0f,
     var angularVelocity: Float = 0f,
     var hasExitedTop: Boolean = false,
-    var topReturnDelaySeconds: Float = 0f
+    var topReturnDelaySeconds: Float = 0f,
+    var snowMass: Float = 0f
 )
 
 private data class SnowBurstParticle(

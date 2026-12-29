@@ -168,6 +168,42 @@ public sealed class SnowfallPhysicsTests
     }
 
     [Fact]
+    public void DepthAtXInterpolatesBetweenAdjacentSnowSegments()
+    {
+        var profile = new double[SnowfallPhysics.ProfileSegments];
+        profile[10] = 2d;
+        profile[11] = 6d;
+        Assert.Equal(4d, SnowfallPhysics.DepthAtX(profile, 10.5d, 0d, 63d), 0.0001d);
+    }
+
+    [Fact]
+    public void LandingFractionPlacesAFlakeExactlyOnTheSurface()
+    {
+        Assert.Equal(0.25d, SnowfallPhysics.LandingFraction(70d, 90d, 10d, 85d)!.Value, 0.0001d);
+        Assert.Null(SnowfallPhysics.LandingFraction(90d, 100d, 10d, 85d));
+    }
+
+    [Fact]
+    public void CollectedSnowMassCanBeDepositedBackAtTheImpactPoint()
+    {
+        var profile = new double[SnowfallPhysics.ProfileSegments];
+        SnowfallPhysics.DepositSnowMassAt(profile, 31.5d, 0d, 63d, 12d, 42d, 10d);
+        Assert.Equal(12d, profile.Sum(), 0.001d);
+        Assert.True(profile[31] > profile[24]);
+        Assert.True(profile[31] > profile[40]);
+    }
+
+    [Fact]
+    public void SnowballImpactRedistributesMassWhenTheCenterIsAlreadyPacked()
+    {
+        var profile = new double[SnowfallPhysics.ProfileSegments];
+        for (var index = 27; index <= 36; index++) profile[index] = 42d;
+        var before = profile.Sum();
+        SnowfallPhysics.DepositSnowMassAt(profile, 31.5d, 0d, 63d, 12d, 42d, 10d);
+        Assert.Equal(12d, profile.Sum() - before, 0.001d);
+    }
+
+    [Fact]
     public void BrushingRemovesSnowOnlyNearThePointer()
     {
         var profile = new double[SnowfallPhysics.ProfileSegments];

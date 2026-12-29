@@ -1,6 +1,6 @@
 package com.swiftshare.android
 
-internal data class SnowScoopResult(val profile: FloatArray, val removedDepth: Float)
+internal data class SnowScoopResult(val profile: FloatArray, val removedDepth: Float, val removedMass: Float)
 internal data class SnowReturnVelocity(val x: Float, val y: Float)
 
 internal object SnowfallPhysics {
@@ -35,6 +35,21 @@ internal object SnowfallPhysics {
         (currentDepth.coerceAtLeast(0f) + depositedSnow.coerceAtLeast(0f))
             .coerceIn(0f, maximumDepth.coerceAtLeast(0f))
 
+    fun landingFraction(
+        previousCenterY: Float,
+        nextCenterY: Float,
+        particleRadius: Float,
+        surfaceY: Float
+    ): Float? {
+        if (nextCenterY <= previousCenterY) return null
+        val previousBottom = previousCenterY + particleRadius.coerceAtLeast(0f)
+        val nextBottom = nextCenterY + particleRadius.coerceAtLeast(0f)
+        if (previousBottom > surfaceY || nextBottom < surfaceY) return null
+        val travel = nextBottom - previousBottom
+        if (travel <= 0f) return null
+        return ((surfaceY - previousBottom) / travel).coerceIn(0f, 1f)
+    }
+
     fun hasLanded(particleCenterY: Float, particleRadius: Float, surfaceY: Float): Boolean =
         particleCenterY + particleRadius.coerceAtLeast(0f) >= surfaceY
 
@@ -56,8 +71,13 @@ internal object SnowfallPhysics {
         profile.getOrNull(index)?.coerceAtLeast(0f) ?: 0f
 
     fun depthAtX(profile: FloatArray, x: Float, left: Float, right: Float): Float {
-        val index = segmentIndex(x, left, right, profile.size) ?: return 0f
-        return depthAt(profile, index)
+        if (profile.isEmpty() || right <= left || x < left || x > right) return 0f
+        if (profile.size == 1) return depthAt(profile, 0)
+        val position = ((x - left) / (right - left) * (profile.lastIndex)).coerceIn(0f, profile.lastIndex.toFloat())
+        val lower = position.toInt().coerceIn(0, profile.lastIndex)
+        val upper = (lower + 1).coerceAtMost(profile.lastIndex)
+        val fraction = position - lower
+        return depthAt(profile, lower) * (1f - fraction) + depthAt(profile, upper) * fraction
     }
 
     fun surfaceYAt(groundY: Float, profile: FloatArray, x: Float, left: Float, right: Float): Float =
@@ -71,25 +91,27 @@ internal object SnowfallPhysics {
     ): FloatArray {
         if (index !in profile.indices || depositedSnow <= 0f) return profile
         val next = profile.copyOf()
-        for (offset in -2..2) {
+        val weights = FloatArray(9)
+        var totalWeight = 0f
+        for (offset in -4..4) {
             val target = index + offset
             if (target !in next.indices) continue
-            val spread = when (kotlin.math.abs(offset)) {
-                0 -> 1f
-                1 -> 0.30f
-                else -> 0.10f
-            }
-            // Fade the mound over the rounded card corners instead of ending in a hard vertical edge.
+            val distance = offset.toFloat() / 1.5f
+            val gaussian = kotlin.math.exp(-0.5f * distance * distance)
             val edgeDistance = minOf(target, next.lastIndex - target).toFloat()
             val edgeProgress = (edgeDistance / 4f).coerceIn(0f, 1f)
             val edgeTaper = edgeProgress * edgeProgress * (3f - 2f * edgeProgress)
-            // Small exposure differences create wind-swept patches and sheltered drifts.
-            val exposure = (0.72f + 0.28f * kotlin.math.cos(target * 0.83f)).coerceIn(0.44f, 1f)
-            next[target] = accumulate(
-                next[target],
-                depositedSnow * spread * exposure * edgeTaper,
-                maximumDepth
-            )
+            val exposure = (0.94f + 0.06f * kotlin.math.cos(target * 0.53f)).coerceIn(0.86f, 1f)
+            val weight = gaussian * exposure * edgeTaper
+            weights[offset + 4] = weight
+            totalWeight += weight
+        }
+        if (totalWeight <= 0f) return next
+        for (offset in -4..4) {
+            val target = index + offset
+            if (target !in next.indices) continue
+            val amount = depositedSnow * weights[offset + 4] / totalWeight
+            next[target] = accumulate(next[target], amount, maximumDepth)
         }
         return next
     }
@@ -124,7 +146,7 @@ internal object SnowfallPhysics {
         scoopRate: Float = 0.20f
     ): SnowScoopResult {
         if (profile.isEmpty() || right <= left || traveledDistance <= 0f || scoopRate <= 0f) {
-            return SnowScoopResult(profile, 0f)
+            return SnowScoopResult(profile, 0f, 0f)
         }
 
         val segmentWidth = (right - left) / profile.size
@@ -135,6 +157,7 @@ internal object SnowfallPhysics {
         val next = profile.copyOf()
         var removedWeighted = 0f
         var totalWeight = 0f
+        var removedMass = 0f
 
         for (index in next.indices) {
             val segmentCenter = left + (index + 0.5f) * segmentWidth
@@ -149,11 +172,65 @@ internal object SnowfallPhysics {
             val removed = minOf(available, requested)
             next[index] = (available - removed).coerceAtLeast(0f)
             removedWeighted += removed * weight
+            removedMass += removed
             totalWeight += weight
         }
 
         val removedDepth = if (totalWeight > 0f) removedWeighted / totalWeight else 0f
-        return SnowScoopResult(next, removedDepth)
+        return SnowScoopResult(next, removedDepth, removedMass)
+    }
+
+    fun depositSnowMassAt(
+        profile: FloatArray,
+        x: Float,
+        left: Float,
+        right: Float,
+        snowMass: Float,
+        maximumDepth: Float,
+        snowballRadius: Float
+    ): FloatArray {
+        if (profile.isEmpty() || right <= left || snowMass <= 0f) return profile
+        val center = segmentIndex(x, left, right, profile.size) ?: return profile
+        val segmentWidth = (right - left) / profile.size
+        val sigma = (snowballRadius.coerceAtLeast(1f) / segmentWidth.coerceAtLeast(0.5f) * 0.55f)
+            .coerceIn(0.9f, 3.2f)
+        val reach = kotlin.math.ceil(sigma * 3f).toInt().coerceIn(2, 10)
+        val next = profile.copyOf()
+        val weights = FloatArray(profile.size)
+        var totalWeight = 0f
+        for (index in (center - reach).coerceAtLeast(0)..(center + reach).coerceAtMost(profile.lastIndex)) {
+            val distance = (index - center).toFloat() / sigma
+            val gaussian = kotlin.math.exp(-0.5f * distance * distance)
+            val edgeDistance = minOf(index, profile.lastIndex - index).toFloat()
+            val edgeProgress = (edgeDistance / 4f).coerceIn(0f, 1f)
+            val edgeTaper = 0.78f + 0.22f * edgeProgress * edgeProgress * (3f - 2f * edgeProgress)
+            val weight = gaussian * edgeTaper
+            weights[index] = weight
+            totalWeight += weight
+        }
+        if (totalWeight <= 0f) return next
+        var remainingMass = snowMass
+        for (pass in next.indices) {
+            if (remainingMass <= 0.0001f) break
+            var availableWeight = 0f
+            for (index in weights.indices) {
+                if (weights[index] > 0f && next[index] < maximumDepth) {
+                    availableWeight += weights[index]
+                }
+            }
+            if (availableWeight <= 0f) break
+            var distributed = 0f
+            for (index in weights.indices) {
+                if (weights[index] <= 0f || next[index] >= maximumDepth) continue
+                val requested = remainingMass * weights[index] / availableWeight
+                val added = minOf(requested, (maximumDepth - next[index]).coerceAtLeast(0f))
+                next[index] += added
+                distributed += added
+            }
+            if (distributed <= 0.0001f) break
+            remainingMass -= distributed
+        }
+        return next
     }
 
     fun maximumDepth(profile: FloatArray): Float =

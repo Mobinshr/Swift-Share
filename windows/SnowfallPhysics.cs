@@ -2,6 +2,8 @@ namespace SwiftShare;
 
 internal static class SnowfallPhysics
 {
+    internal const int ProfileSegments = 32;
+
     internal static double SurfaceY(double groundY, double snowDepth) =>
         Math.Max(0d, groundY - Math.Max(0d, snowDepth));
 
@@ -16,6 +18,66 @@ internal static class SnowfallPhysics
             0d,
             Math.Max(0d, currentDepth) -
             Math.Max(0d, traveledDistance) * Math.Max(0d, erasePerPixel));
+
+    internal static int? SegmentIndex(double x, double left, double width, int segmentCount = ProfileSegments)
+    {
+        if (segmentCount <= 0 || width <= 0d || x < left || x > left + width)
+            return null;
+
+        var normalized = Math.Clamp((x - left) / width, 0d, 0.999999d);
+        return Math.Clamp((int)(normalized * segmentCount), 0, segmentCount - 1);
+    }
+
+    internal static double DepthAt(double[] profile, int index) =>
+        index >= 0 && index < profile.Length ? Math.Max(0d, profile[index]) : 0d;
+
+    internal static double DepthAtX(double[] profile, double x, double left, double width)
+    {
+        var index = SegmentIndex(x, left, width, profile.Length);
+        return index.HasValue ? DepthAt(profile, index.Value) : 0d;
+    }
+
+    internal static double SurfaceYAt(double groundY, double[] profile, double x, double left, double width) =>
+        SurfaceY(groundY, DepthAtX(profile, x, left, width));
+
+    internal static void AccumulateAt(double[] profile, int index, double depositedSnow, double maximumDepth)
+    {
+        if (index < 0 || index >= profile.Length || depositedSnow <= 0d)
+            return;
+
+        for (var offset = -2; offset <= 2; offset++)
+        {
+            var target = index + offset;
+            if (target < 0 || target >= profile.Length)
+                continue;
+
+            var distance = Math.Abs(offset);
+            var spread = distance switch { 0 => 1d, 1 => 0.30d, _ => 0.10d };
+            // Slight exposure differences form wind-swept patches and sheltered drifts.
+            var exposure = Math.Clamp(0.72d + 0.28d * Math.Cos(target * 0.83d), 0.44d, 1d);
+            profile[target] = Accumulate(profile[target], depositedSnow * spread * exposure, maximumDepth);
+        }
+    }
+
+    internal static void EraseAt(double[] profile, int index, double amount)
+    {
+        if (index < 0 || index >= profile.Length || amount <= 0d)
+            return;
+
+        for (var offset = -2; offset <= 2; offset++)
+        {
+            var target = index + offset;
+            if (target < 0 || target >= profile.Length)
+                continue;
+
+            var distance = Math.Abs(offset);
+            var spread = distance switch { 0 => 1d, 1 => 0.62d, _ => 0.24d };
+            profile[target] = Math.Max(0d, profile[target] - amount * spread);
+        }
+    }
+
+    internal static double MaximumDepth(double[] profile) =>
+        profile.Length == 0 ? 0d : Math.Max(0d, profile.Max());
 
     internal static bool HasLanded(double particleCenterY, double particleRadius, double surfaceY) =>
         particleCenterY + Math.Max(0d, particleRadius) >= surfaceY;

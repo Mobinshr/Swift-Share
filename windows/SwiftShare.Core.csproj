@@ -14,6 +14,7 @@
   <ItemGroup>
     <Compile Include="AppDiagnostics.cs" Link="AppDiagnostics.cs" />
     <Compile Include="AppPreferences.cs" Link="AppPreferences.cs" />
+    <Compile Include="TransferTimeEstimator.cs" Link="TransferTimeEstimator.cs" />
     <Compile Include="ProgressUpdateThrottle.cs" Link="ProgressUpdateThrottle.cs" />
     <Compile Include="SecureWifiSession.cs" Link="SecureWifiSession.cs" />
     <Compile Include="TransferProtocol.cs" Link="TransferProtocol.cs" />

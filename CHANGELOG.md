@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [4.3.10]
+
+- Remove the Android waiting-for-connection capsule entirely; show the Wi-Fi glyph and status text as a plain row placed close to the connection card so accumulated snow can progressively cover it.
+- Remove the extra 64 dp gap between the Android waiting status and the direct-connection card.
+- Taper snowfall accumulation smoothly over the four edge segments on both platforms, preventing abrupt vertical snow cuts and making the snow meet the rounded connection-card corners naturally.
+- Match Android's snow-contact and snow-surface corner radius to the 22 dp connection card radius.
+- Add Android and Windows regression tests for snow tapering at both card edges.
+
 ## [4.3.9]
 
 - Refine snowfall on Android and Windows with individually varied wind gusts, gentle vertical flutter, more natural drift, and a denser mix of flake sizes.

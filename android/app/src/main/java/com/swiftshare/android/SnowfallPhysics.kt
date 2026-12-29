@@ -78,11 +78,15 @@ internal object SnowfallPhysics {
                 1 -> 0.30f
                 else -> 0.10f
             }
+            // Fade the mound over the rounded card corners instead of ending in a hard vertical edge.
+            val edgeDistance = minOf(target, next.lastIndex - target).toFloat()
+            val edgeProgress = (edgeDistance / 4f).coerceIn(0f, 1f)
+            val edgeTaper = edgeProgress * edgeProgress * (3f - 2f * edgeProgress)
             // Small exposure differences create wind-swept patches and sheltered drifts.
             val exposure = (0.72f + 0.28f * kotlin.math.cos(target * 0.83f)).coerceIn(0.44f, 1f)
             next[target] = accumulate(
                 next[target],
-                depositedSnow * spread * exposure,
+                depositedSnow * spread * exposure * edgeTaper,
                 maximumDepth
             )
         }

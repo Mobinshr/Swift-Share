@@ -96,6 +96,21 @@ public sealed class SnowfallPhysicsTests
     }
 
     [Fact]
+    public void SnowAccumulationTapersSmoothlyAtBothRoundedCardEdges()
+    {
+        var leftEdge = new double[SnowfallPhysics.ProfileSegments];
+        var rightEdge = new double[SnowfallPhysics.ProfileSegments];
+
+        SnowfallPhysics.AccumulateAt(leftEdge, 2, 10d, 42d);
+        SnowfallPhysics.AccumulateAt(rightEdge, SnowfallPhysics.ProfileSegments - 3, 10d, 42d);
+
+        Assert.Equal(0d, leftEdge[0]);
+        Assert.True(leftEdge[1] < leftEdge[2]);
+        Assert.Equal(0d, rightEdge[^1]);
+        Assert.True(rightEdge[^2] < rightEdge[^3]);
+    }
+
+    [Fact]
     public void RollingSnowballScoopsOnlyItsRoundedTrack()
     {
         var profile = new double[SnowfallPhysics.ProfileSegments];

@@ -371,7 +371,7 @@ internal fun MainScreen(
                         if (segment != null) {
                             val localDepth = SnowfallPhysics.depthAt(snowProfileState.value, segment)
                             val localGroundY = SnowfallPhysics.roundedGroundY(
-                                groundY, flake.xPx, snowLeft, snowRight, 24f * density.density
+                                groundY, flake.xPx, snowLeft, snowRight, 22f * density.density
                             )
                             val snowSurfaceY = SnowfallPhysics.surfaceY(localGroundY, localDepth)
                             flake.alpha = 0.82f + (index % 4) * 0.045f
@@ -407,7 +407,7 @@ internal fun MainScreen(
                     snowballs.toList().forEach { ball ->
                         if (ball.isOnSnowPile && !ball.isFlying) {
                             val localGroundY = SnowfallPhysics.roundedGroundY(
-                                groundY, ball.center.x, snowLeft, snowRight, 24f * density.density
+                                groundY, ball.center.x, snowLeft, snowRight, 22f * density.density
                             )
                             val currentSurface = SnowfallPhysics.surfaceYAt(
                                 localGroundY, snowProfileState.value, ball.center.x, snowLeft, snowRight
@@ -613,7 +613,7 @@ internal fun MainScreen(
                                     (snowRight - buildingRadius).coerceAtLeast(snowLeft + buildingRadius)
                                 )
                                 val localGroundY = SnowfallPhysics.roundedGroundY(
-                                    groundY, boundedX, snowLeft, snowRight, 24f * density.density
+                                    groundY, boundedX, snowLeft, snowRight, 22f * density.density
                                 )
                                 buildingCenter = Offset(
                                     boundedX,
@@ -684,9 +684,6 @@ internal fun MainScreen(
                 }
             }
             if (!connected) {
-                if (snowEffectEnabled) {
-                    item { Spacer(Modifier.height(64.dp)) }
-                }
                 item {
                     ConnectionHeroCard(
                         onCreateGroup = onCreateGroup,
@@ -989,44 +986,66 @@ private fun ConnectionStatusBanner(
     )
     Box(
         modifier = Modifier.fillMaxWidth()
-            .height(if (snowEffectEnabled) 132.dp else 44.dp),
-        contentAlignment = Alignment.BottomCenter
+            .height(if (!connected && snowEffectEnabled) 36.dp else 44.dp),
+        contentAlignment = if (!connected && snowEffectEnabled) {
+            Alignment.BottomCenter
+        } else {
+            Alignment.Center
+        }
     ) {
-        Surface(
-            modifier = Modifier.heightIn(min = 44.dp).animateContentSize(
-                animationSpec = tween(240, easing = FastOutSlowInEasing)
-            ),
-            shape = RoundedCornerShape(50),
-            color = if (connected) SharePalette.Mint.copy(alpha = 0.13f)
-                else SharePalette.SurfaceRaised.copy(alpha = 0.72f),
-            border = BorderStroke(
-                1.dp,
-                if (connected) SharePalette.Mint.copy(alpha = 0.28f)
-                else SharePalette.SurfaceSoft
-            )
-        ) {
+        if (connected) {
+            Surface(
+                modifier = Modifier.heightIn(min = 44.dp).animateContentSize(
+                    animationSpec = tween(240, easing = FastOutSlowInEasing)
+                ),
+                shape = RoundedCornerShape(50),
+                color = SharePalette.Mint.copy(alpha = 0.13f),
+                border = BorderStroke(1.dp, SharePalette.Mint.copy(alpha = 0.28f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 17.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.CheckCircle,
+                        contentDescription = "اتصال برقرار است",
+                        tint = SharePalette.Mint,
+                        modifier = Modifier.size(21.dp).graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
+                    )
+                    Text(
+                        deviceName?.takeIf { it.isNotBlank() }?.let { "متصل به $it" }
+                            ?: "اتصال برقرار است",
+                        color = SharePalette.Text,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
             Row(
-                modifier = Modifier.padding(horizontal = 17.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
-                    if (connected) Icons.Rounded.CheckCircle else Icons.Rounded.Wifi,
-                    contentDescription = if (connected) "اتصال برقرار است" else "در انتظار اتصال",
-                    tint = if (connected) SharePalette.Mint else SharePalette.Primary,
+                    Icons.Rounded.Wifi,
+                    contentDescription = null,
+                    tint = SharePalette.Primary,
                     modifier = Modifier.size(21.dp).graphicsLayer {
                         scaleX = iconScale
                         scaleY = iconScale
                     }
                 )
+                Spacer(Modifier.width(9.dp))
                 Text(
-                    if (connected) {
-                        deviceName?.takeIf { it.isNotBlank() }?.let { "متصل به $it" }
-                            ?: "اتصال برقرار است"
-                    } else {
-                        "در انتظار اتصال"
-                    },
-                    color = if (connected) SharePalette.Text else SharePalette.Muted,
+                    "در انتظار اتصال",
+                    color = SharePalette.Muted,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -1072,7 +1091,7 @@ private fun SnowfallCanvas(
             for (index in profile.indices) {
                 val x = left + supportWidth * index / (profile.size - 1).coerceAtLeast(1)
                 val localGroundY = SnowfallPhysics.roundedGroundY(
-                    safeGroundY, x, left, right, 24.dp.toPx()
+                    safeGroundY, x, left, right, 22.dp.toPx()
                 )
                 val wave = sin(index * 1.18f + frame * 0.018f) * (0.28f + profile[index] * 0.025f)
                 val y = (localGroundY - profile[index] + wave).coerceIn(0f, localGroundY + 2.dp.toPx())
@@ -1081,7 +1100,7 @@ private fun SnowfallCanvas(
             for (index in profile.indices.reversed()) {
                 val x = left + supportWidth * index / (profile.size - 1).coerceAtLeast(1)
                 val localGroundY = SnowfallPhysics.roundedGroundY(
-                    safeGroundY, x, left, right, 24.dp.toPx()
+                    safeGroundY, x, left, right, 22.dp.toPx()
                 )
                 lineTo(x, localGroundY + 2.dp.toPx())
             }
@@ -1130,10 +1149,10 @@ private fun SnowfallCanvas(
             val x1 = left + supportWidth * index / (profile.size - 1).coerceAtLeast(1)
             val x2 = left + supportWidth * (index + 1) / (profile.size - 1).coerceAtLeast(1)
             val y1 = SnowfallPhysics.roundedGroundY(
-                safeGroundY, x1, left, right, 24.dp.toPx()
+                safeGroundY, x1, left, right, 22.dp.toPx()
             ) - profile[index]
             val y2 = SnowfallPhysics.roundedGroundY(
-                safeGroundY, x2, left, right, 24.dp.toPx()
+                safeGroundY, x2, left, right, 22.dp.toPx()
             ) - profile[index + 1]
             drawLine(
                 Color.White.copy(alpha = 0.90f),

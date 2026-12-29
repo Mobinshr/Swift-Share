@@ -28,7 +28,8 @@ import kotlin.math.cos
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -558,7 +559,6 @@ private fun SnowEffectLayer(modifier: Modifier = Modifier) {
     val density = LocalDensity.current.density
     val groundInsetPx = 44f * density
     val maxSnowDepthPx = 18f * density
-    val maxBallRadiusPx = 28f * density
     val snowflakes = remember(density) {
         MutableList(18) { index ->
             SnowfallFlake(
@@ -618,7 +618,7 @@ private fun SnowEffectLayer(modifier: Modifier = Modifier) {
                         if (SnowfallPhysics.hasLanded(flake.yPx, flake.radiusPx, snowSurfaceY)) {
                             snowDepth = SnowfallPhysics.accumulate(
                                 snowDepth,
-                                flake.radiusPx * 0.42f,
+                                flake.radiusPx * 0.24f,
                                 maxSnowDepthPx
                             )
                             flake.yPx = -(10f + (index % 4) * 9f) * density
@@ -692,39 +692,77 @@ private fun SnowEffectLayer(modifier: Modifier = Modifier) {
             .pointerInput(Unit) {
                 val groundInset = 44.dp.toPx()
                 val maxRadius = 28.dp.toPx()
-                var gestureStart = Offset.Zero
-                var holdOffset = Offset.Zero
-                var gestureMode = 0 // 0=pending/none, 1=rolling, 2=clearing, 3=holding
-                var velocityTracker = VelocityTracker()
+                val horizontalSlop = 8.dp.toPx()
+                val clearSlop = 6.dp.toPx()
 
-                detectDragGestures(
-                    onDragStart = { position ->
-                        gestureStart = position
-                        velocityTracker = VelocityTracker().also {
-                            it.addPosition(android.os.SystemClock.uptimeMillis(), position)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val pointerId = down.id
+                    val gestureStart = down.position
+                    var previousPosition = down.position
+                    var holdOffset = Offset.Zero
+                    var gestureMode = 0 // 0=pending/none, 1=rolling, 2=clearing, 3=holding
+
+                    val velocityTracker = VelocityTracker().also {
+                        it.addPosition(android.os.SystemClock.uptimeMillis(), down.position)
+                    }
+                    val groundY = size.height.toFloat() - groundInset
+                    val initialSnowSurfaceY = SnowfallPhysics.surfaceY(groundY, snowDepth)
+                    val onSnowball = snowballVisible && !snowballInFlight &&
+                        snowballRadius > 5f &&
+                        (down.position - snowballCenter).getDistance() <= snowballRadius + 18.dp.toPx()
+
+                    gestureMode = when {
+                        onSnowball -> {
+                            holdOffset = snowballCenter - down.position
+                            3
                         }
-                        val groundY = size.height.toFloat() - groundInset
-                        val snowSurfaceY = SnowfallPhysics.surfaceY(groundY, snowDepth)
-                        val onSnowball = snowballVisible && !snowballInFlight &&
-                            snowballRadius > 5f && (position - snowballCenter).getDistance() <= snowballRadius + 18.dp.toPx()
-                        gestureMode = when {
-                            onSnowball -> {
-                                holdOffset = snowballCenter - position
-                                3
+                        down.position.y >= initialSnowSurfaceY - maxOf(snowDepth, 8.dp.toPx()) - 22.dp.toPx() &&
+                            down.position.y <= groundY + 12.dp.toPx() -> 0
+                        else -> -1
+                    }
+
+                    var endedNormally = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+
+                        if (change.changedToUp()) {
+                            if (gestureMode == 3 && snowballRadius > 0f) {
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                val velocity = velocityTracker.calculateVelocity()
+                                val launchVelocity = Offset(
+                                    velocity.x.coerceIn(-2_200f, 2_200f) * 0.72f,
+                                    velocity.y.coerceIn(-2_200f, 2_200f) * 0.72f
+                                )
+                                val speed = kotlin.math.sqrt(
+                                    launchVelocity.x * launchVelocity.x + launchVelocity.y * launchVelocity.y
+                                )
+                                if (speed > 300f) {
+                                    snowballVelocity = launchVelocity
+                                    snowballInFlight = true
+                                } else {
+                                    snowballCenter = Offset(
+                                        snowballCenter.x,
+                                        SnowfallPhysics.surfaceY(groundY, snowDepth) - snowballRadius
+                                    )
+                                }
                             }
-                            position.y >= snowSurfaceY - maxOf(snowDepth, 8.dp.toPx()) - 22.dp.toPx() &&
-                                position.y <= groundY + 12.dp.toPx() -> 0
-                            else -> -1
+                            if (SnowfallPhysics.shouldConsumeDrag(gestureMode)) {
+                                change.consume()
+                            }
+                            endedNormally = true
+                            break
                         }
-                    },
-                    onDrag = { change, dragAmount ->
+
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        val groundY = size.height.toFloat() - groundInset
+                        val delta = change.position - previousPosition
                         val total = change.position - gestureStart
+
                         if (gestureMode == 0) {
-                            if (abs(total.x) > 8.dp.toPx() && abs(total.x) > abs(total.y) * 1.15f) {
+                            if (abs(total.x) > horizontalSlop && abs(total.x) > abs(total.y) * 1.15f) {
                                 gestureMode = 1
-                            } else if (total.y < -8.dp.toPx() && abs(total.y) > abs(total.x) * 1.15f) {
+                            } else if (total.y < -clearSlop && abs(total.y) > abs(total.x) * 1.15f) {
                                 gestureMode = 2
                             }
                         }
@@ -733,8 +771,8 @@ private fun SnowEffectLayer(modifier: Modifier = Modifier) {
                             1 -> {
                                 snowballInFlight = false
                                 snowballVisible = true
-                                snowballRadius = (snowballRadius + abs(dragAmount.x) * 0.075f).coerceAtMost(maxRadius)
-                                snowDepth = (snowDepth - abs(dragAmount.x) * 0.018f).coerceAtLeast(0f)
+                                snowballRadius = (snowballRadius + abs(delta.x) * 0.075f).coerceAtMost(maxRadius)
+                                snowDepth = (snowDepth - abs(delta.x) * 0.018f).coerceAtLeast(0f)
                                 val snowSurfaceY = SnowfallPhysics.surfaceY(groundY, snowDepth)
                                 val width = size.width.toFloat()
                                 snowballCenter = Offset(
@@ -744,7 +782,7 @@ private fun SnowEffectLayer(modifier: Modifier = Modifier) {
                                 snowballVelocity = Offset.Zero
                             }
                             2 -> {
-                                snowDepth = (snowDepth - abs(dragAmount.y) * 0.15f).coerceAtLeast(0f)
+                                snowDepth = (snowDepth - abs(delta.y) * 0.15f).coerceAtLeast(0f)
                                 snowballVisible = false
                                 snowballInFlight = false
                                 snowballRadius = 0f
@@ -762,45 +800,23 @@ private fun SnowEffectLayer(modifier: Modifier = Modifier) {
                                 )
                             }
                         }
+
                         if (SnowfallPhysics.shouldConsumeDrag(gestureMode)) {
                             change.consume()
+                        } else if (change.isConsumed) {
+                            break
                         }
-                    },
-                    onDragEnd = {
-                        if (gestureMode == 3 && snowballRadius > 0f) {
-                            val velocity = velocityTracker.calculateVelocity()
-                            val launchVelocity = Offset(
-                                velocity.x.coerceIn(-2_200f, 2_200f) * 0.72f,
-                                velocity.y.coerceIn(-2_200f, 2_200f) * 0.72f
-                            )
-                            val speed = kotlin.math.sqrt(
-                                launchVelocity.x * launchVelocity.x + launchVelocity.y * launchVelocity.y
-                            )
-                            if (speed > 300f) {
-                                snowballVelocity = launchVelocity
-                                snowballInFlight = true
-                            } else {
-                                val groundY = size.height.toFloat() - groundInset
-                                snowballCenter = Offset(
-                                    snowballCenter.x,
-                                    SnowfallPhysics.surfaceY(groundY, snowDepth) - snowballRadius
-                                )
-                            }
-                        }
-                        gestureMode = -1
-                    },
-                    onDragCancel = {
-                        if (gestureMode == 3 && snowballRadius > 0f) {
-                            val groundY = size.height.toFloat() - groundInset
-                            snowballCenter = Offset(
-                                snowballCenter.x,
-                                SnowfallPhysics.surfaceY(groundY, snowDepth) - snowballRadius
-                            )
-                            snowballInFlight = false
-                        }
-                        gestureMode = -1
+                        previousPosition = change.position
                     }
-                )
+
+                    if (!endedNormally && gestureMode == 3 && snowballRadius > 0f) {
+                        snowballCenter = Offset(
+                            snowballCenter.x,
+                            SnowfallPhysics.surfaceY(groundY, snowDepth) - snowballRadius
+                        )
+                        snowballInFlight = false
+                    }
+                }
             }
     ) {
         val widthPx = size.width.coerceAtLeast(1f)

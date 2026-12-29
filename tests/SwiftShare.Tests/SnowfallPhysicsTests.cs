@@ -82,7 +82,7 @@ public sealed class SnowfallPhysicsTests
     {
         Assert.Null(SnowfallPhysics.SegmentIndex(9d, 10d, 80d));
         Assert.Equal(0, SnowfallPhysics.SegmentIndex(10d, 10d, 80d));
-        Assert.Equal(31, SnowfallPhysics.SegmentIndex(90d, 10d, 80d));
+        Assert.Equal(63, SnowfallPhysics.SegmentIndex(90d, 10d, 80d));
     }
 
     [Fact]
@@ -93,6 +93,31 @@ public sealed class SnowfallPhysicsTests
 
         Assert.True(profile[15] > profile[14]);
         Assert.True(profile[15] > profile[20]);
+    }
+
+    [Fact]
+    public void RollingSnowballScoopsOnlyItsRoundedTrack()
+    {
+        var profile = new double[SnowfallPhysics.ProfileSegments];
+        Array.Fill(profile, 8d);
+        var centerIndex = SnowfallPhysics.SegmentIndex(50d, 0d, 100d)!.Value;
+
+        var removedDepth = SnowfallPhysics.ScoopAt(profile, 50d, 0d, 100d, 12d, 10d);
+
+        Assert.True(removedDepth > 0d);
+        Assert.True(profile[centerIndex] < 8d);
+        Assert.Equal(8d, profile[0]);
+    }
+
+    [Fact]
+    public void RollingOnBareSurfaceCannotCreateSnow()
+    {
+        var profile = new double[SnowfallPhysics.ProfileSegments];
+
+        var removedDepth = SnowfallPhysics.ScoopAt(profile, 50d, 0d, 100d, 12d, 20d);
+
+        Assert.Equal(0d, removedDepth);
+        Assert.All(profile, depth => Assert.Equal(0d, depth));
     }
 
     [Fact]

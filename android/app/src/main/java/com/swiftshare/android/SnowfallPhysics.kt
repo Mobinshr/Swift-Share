@@ -1,7 +1,9 @@
 package com.swiftshare.android
 
+internal data class SnowScoopResult(val profile: FloatArray, val removedDepth: Float)
+
 internal object SnowfallPhysics {
-    const val PROFILE_SEGMENTS = 32
+    const val PROFILE_SEGMENTS = 64
 
     fun surfaceY(groundY: Float, snowDepth: Float): Float =
         (groundY - snowDepth.coerceAtLeast(0f)).coerceAtLeast(0f)
@@ -105,6 +107,48 @@ internal object SnowfallPhysics {
             next[target] = (next[target] - amount * spread).coerceAtLeast(0f)
         }
         return next
+    }
+
+    fun scoopAt(
+        profile: FloatArray,
+        centerX: Float,
+        left: Float,
+        right: Float,
+        snowballRadius: Float,
+        traveledDistance: Float,
+        scoopRate: Float = 0.20f
+    ): SnowScoopResult {
+        if (profile.isEmpty() || right <= left || traveledDistance <= 0f || scoopRate <= 0f) {
+            return SnowScoopResult(profile, 0f)
+        }
+
+        val segmentWidth = (right - left) / profile.size
+        val footprintRadius = maxOf(
+            snowballRadius.coerceAtLeast(0f) * 0.82f,
+            segmentWidth * 0.75f
+        )
+        val next = profile.copyOf()
+        var removedWeighted = 0f
+        var totalWeight = 0f
+
+        for (index in next.indices) {
+            val segmentCenter = left + (index + 0.5f) * segmentWidth
+            val normalizedDistance = kotlin.math.abs(segmentCenter - centerX) / footprintRadius
+            if (normalizedDistance > 1f) continue
+
+            val weight = (1f - normalizedDistance * normalizedDistance).coerceAtLeast(0f)
+            if (weight <= 0f) continue
+
+            val available = next[index].coerceAtLeast(0f)
+            val requested = traveledDistance * scoopRate * weight
+            val removed = minOf(available, requested)
+            next[index] = (available - removed).coerceAtLeast(0f)
+            removedWeighted += removed * weight
+            totalWeight += weight
+        }
+
+        val removedDepth = if (totalWeight > 0f) removedWeighted / totalWeight else 0f
+        return SnowScoopResult(next, removedDepth)
     }
 
     fun maximumDepth(profile: FloatArray): Float =

@@ -276,7 +276,7 @@ internal fun SettingsScreen(
                 )
                 PreferenceSwitchRow(
                     title = "بارش برف تعاملی",
-                    description = "برف روی کادر بالایی جمع می‌شود؛ حرکت افقی گلولهٔ برفی می‌سازد و حرکت رو به بالا آن را پاک می‌کند.",
+                    description = "برف روی کادر جمع می‌شود؛ گلوله بساز، آن را بردار و پرتاب کن تا به کادر بخورد و پخش شود. با کشیدن رو به بالا هم برف را پاک کن.",
                     checked = snowEffectEnabled,
                     onCheckedChange = onSnowEffectChange
                 )

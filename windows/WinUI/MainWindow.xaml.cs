@@ -56,8 +56,10 @@ public sealed partial class MainWindow : Window
     private Point _snowPointerVelocity;
     private DateTime _snowGestureStartedUtc;
     private DateTime _snowLastMoveUtc;
+    private DateTime _snowLastFrameUtc;
     private SnowGestureMode _snowGestureMode;
     private bool _snowballInFlight;
+    private bool _isWindowActive = true;
     private double _snowballVelocityX;
     private double _snowballVelocityY;
     private bool _updateBlinkPhase;
@@ -142,9 +144,22 @@ public sealed partial class MainWindow : Window
         appWindow.Resize(new SizeInt32(1160, 720));
         _preferences = preferences;
         _snowTimer = DispatcherQueue.CreateTimer();
-        _snowTimer.Interval = TimeSpan.FromMilliseconds(75);
+        _snowTimer.Interval = TimeSpan.FromMilliseconds(33);
         _snowTimer.IsRepeating = true;
         _snowTimer.Tick += (_, _) => UpdateSnowEffectFrame();
+        Activated += (_, args) =>
+        {
+            _isWindowActive = args.WindowActivationState != WindowActivationState.Deactivated;
+            if (!_isWindowActive)
+            {
+                _snowTimer.Stop();
+            }
+            else if (_preferences.SnowEffectEnabled && SnowOverlayCanvas.ActualWidth > 1)
+            {
+                _snowLastFrameUtc = DateTime.UtcNow;
+                _snowTimer.Start();
+            }
+        };
         SnowOverlayCanvas.SizeChanged += SnowOverlayCanvas_SizeChanged;
         MainContentScrollViewer.SizeChanged += MainContentScrollViewer_SizeChanged;
         _preferences.PreferredTransport = "wifi";
@@ -261,8 +276,11 @@ public sealed partial class MainWindow : Window
 
         SnowOverlayCanvas.Visibility = Visibility.Visible;
         EnsureSnowVisuals();
-        if (SnowOverlayCanvas.ActualWidth > 1)
+        if (_isWindowActive && SnowOverlayCanvas.ActualWidth > 1)
+        {
+            _snowLastFrameUtc = DateTime.UtcNow;
             _snowTimer.Start();
+        }
     }
 
     private void EnsureSnowVisuals()
@@ -296,7 +314,7 @@ public sealed partial class MainWindow : Window
                 },
                 NormalizedX = _snowRandom.NextDouble(),
                 Y = _snowRandom.NextDouble() * SnowGroundY,
-                Speed = 0.7 + _snowRandom.NextDouble() * 1.5
+                Speed = 14.0 + _snowRandom.NextDouble() * 12.0
             };
             _snowflakes.Add(flake);
             SnowOverlayCanvas.Children.Add(flake.Shape);
@@ -329,15 +347,21 @@ public sealed partial class MainWindow : Window
         if (width <= 1 || height <= 1)
             return;
 
-        const double deltaSeconds = 0.075;
+        var now = DateTime.UtcNow;
+        var deltaSeconds = _snowLastFrameUtc == default
+            ? 1d / 30d
+            : Math.Clamp((now - _snowLastFrameUtc).TotalSeconds, 0.016, 0.08);
+        _snowLastFrameUtc = now;
         var groundY = SnowGroundY;
-        _snowDepth = Math.Min(22, _snowDepth + 0.065);
 
         foreach (var flake in _snowflakes)
         {
-            flake.Y += flake.Speed;
-            if (flake.Y > groundY)
+            flake.Y += flake.Speed * deltaSeconds;
+            var snowSurfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
+            if (SnowfallPhysics.HasLanded(flake.Y, flake.Shape.Height, snowSurfaceY))
             {
+                var depositedSnow = 0.28 + _snowRandom.NextDouble() * 0.18;
+                _snowDepth = SnowfallPhysics.Accumulate(_snowDepth, depositedSnow, 22);
                 flake.Y = -_snowRandom.NextDouble() * height * 0.18;
                 flake.NormalizedX = _snowRandom.NextDouble();
             }
@@ -370,12 +394,13 @@ public sealed partial class MainWindow : Window
                 nextVelocityY = Math.Abs(nextVelocityY) * 0.56;
             }
 
-            if (nextY + radius >= groundY && nextVelocityY > 0)
+            var snowSurfaceY = SnowfallPhysics.SurfaceY(groundY, _snowDepth);
+            if (SnowfallPhysics.HasLanded(nextY, radius, snowSurfaceY) && nextVelocityY > 0)
             {
                 _snowballCenter = new Point(
                     Math.Clamp(nextX, radius, Math.Max(radius, width - radius)),
-                    groundY - radius);
-                ScatterSnowballOnCard(radius);
+                    snowSurfaceY - radius);
+                ScatterSnowballOnCard(radius, snowSurfaceY);
             }
             else
             {
@@ -408,7 +433,7 @@ public sealed partial class MainWindow : Window
         UpdateSnowVisuals();
     }
 
-    private void ScatterSnowballOnCard(double radius)
+    private void ScatterSnowballOnCard(double radius, double impactSurfaceY)
     {
         if (_snowball is not null)
             _snowball.Visibility = Visibility.Collapsed;
@@ -416,10 +441,10 @@ public sealed partial class MainWindow : Window
         _snowballInFlight = false;
         _snowballVelocityX = 0;
         _snowballVelocityY = 0;
-        _snowDepth = Math.Min(22, _snowDepth + radius * 0.24);
+        _snowDepth = SnowfallPhysics.Accumulate(_snowDepth, radius * 0.24, 22);
 
         var impactX = _snowballCenter.X;
-        var impactY = SnowGroundY - 2;
+        var impactY = impactSurfaceY - 2;
         const int particleCount = 16;
         for (var index = 0; index < particleCount; index++)
         {
@@ -479,8 +504,11 @@ public sealed partial class MainWindow : Window
             return;
         EnsureSnowVisuals();
         UpdateSnowVisuals();
-        if (SnowOverlayCanvas.ActualWidth > 1)
+        if (_isWindowActive && SnowOverlayCanvas.ActualWidth > 1)
+        {
+            _snowLastFrameUtc = DateTime.UtcNow;
             _snowTimer.Start();
+        }
     }
 
     private void SnowOverlayCanvas_PointerPressed(object sender, PointerRoutedEventArgs e)
@@ -555,9 +583,10 @@ public sealed partial class MainWindow : Window
             case SnowGestureMode.Rolling:
                 _snowballInFlight = false;
                 _snowballSize = Math.Min(64, _snowballSize + Math.Abs(deltaX) * 0.16);
+                var snowSurfaceY = SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth);
                 _snowballCenter = new Point(
                     Math.Clamp(position.X, _snowballSize / 2, Math.Max(_snowballSize / 2, SnowOverlayCanvas.ActualWidth - _snowballSize / 2)),
-                    SnowGroundY - _snowballSize / 2);
+                    snowSurfaceY - _snowballSize / 2);
                 if (_snowball is not null)
                     _snowball.Visibility = _snowballSize >= 8 ? Visibility.Visible : Visibility.Collapsed;
                 _snowballVelocityX = 0;
@@ -575,9 +604,10 @@ public sealed partial class MainWindow : Window
 
             case SnowGestureMode.Holding:
                 var radius = Math.Max(5, _snowballSize / 2);
+                var snowSurfaceY = SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth);
                 _snowballCenter = new Point(
                     Math.Clamp(position.X + _snowHoldOffset.X, radius, Math.Max(radius, SnowOverlayCanvas.ActualWidth - radius)),
-                    Math.Clamp(position.Y + _snowHoldOffset.Y, radius + 2, Math.Max(radius + 2, SnowGroundY - radius)));
+                    Math.Clamp(position.Y + _snowHoldOffset.Y, radius + 2, Math.Max(radius + 2, snowSurfaceY - radius)));
                 break;
         }
 
@@ -607,7 +637,7 @@ public sealed partial class MainWindow : Window
             }
             else
             {
-                _snowballCenter = new Point(_snowballCenter.X, SnowGroundY - _snowballSize / 2);
+                _snowballCenter = new Point(_snowballCenter.X, SnowfallPhysics.SurfaceY(SnowGroundY, _snowDepth) - _snowballSize / 2);
             }
         }
 

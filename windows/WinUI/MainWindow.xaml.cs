@@ -145,6 +145,7 @@ public sealed partial class MainWindow : Window
         NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
         RootGrid.Loaded += async (_, _) =>
         {
+            AttachSoftButtonInteractions(RootGrid);
             if (_isStarted) return;
             _isStarted = true;
             AppDiagnostics.Info("Startup", $"WinUI 3 main window ready. Version={UpdateManager.CurrentVersion}");
@@ -165,6 +166,7 @@ public sealed partial class MainWindow : Window
             _updateTimer.Stop();
             _updateBlinkTimer.Stop();
             _chatBlinkTimer.Stop();
+            ReleaseTransferDisplayRequestOnClose();
             _wifiConnectionRequested = false;
             CancelActiveSend();
             StopWifiReceiving();
@@ -221,6 +223,9 @@ public sealed partial class MainWindow : Window
             : "پس از جفت‌سازی، دستگاه مقصد اینجا نمایش داده می‌شود.";
         RefreshDevicesButton.Content = english ? "Search again" : "جست‌وجوی دوباره";
         TransferTitleText.Text = english ? "File transfer" : "انتقال فایل";
+        TransferQueueText.Text = english ? "File 1 of 1" : "فایل ۱ از ۱";
+        TransferEtaText.Text = "";
+        TransferActivityText.Text = "";
         SendButton.Content = english ? "Choose files and send" : "انتخاب فایل و ارسال";
         CancelTransferButton.Content = english ? "Cancel transfer" : "لغو ارسال";
         ConversationTitleText.Text = english ? "Share conversation" : "مکالمهٔ اشتراک‌گذاری";

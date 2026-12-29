@@ -561,7 +561,7 @@ private fun SnowEffectLayer(modifier: Modifier = Modifier) {
                     if (abs(draggedX) > abs(draggedY) * 1.2f && abs(draggedX) > 4f) {
                         snowballVisible = true
                         snowballCenter = change.position
-                        snowballRadius = (snowballRadius + abs(dragAmount.x) * 0.045f).coerceAtMost(17f)
+                        snowballRadius = (snowballRadius + abs(dragAmount.x) * 0.065f).coerceAtMost(52f)
                         snowDepth = (snowDepth - abs(dragAmount.x) * 0.0007f).coerceAtLeast(0f)
                     } else if (draggedY < -2f || abs(draggedY) > abs(draggedX) * 1.2f) {
                         snowDepth = (snowDepth - abs(dragAmount.y) * 0.0045f).coerceAtLeast(0f)

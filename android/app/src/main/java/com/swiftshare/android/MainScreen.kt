@@ -334,7 +334,7 @@ internal fun MainScreen(
 
                     snowflakes.forEachIndexed { index, flake ->
                         flake.xPx = (snowLeft + flake.normalizedX * supportWidth +
-                            sin(snowFrameState.intValue * 0.009f + index * 0.71f) * 5.dp.toPx())
+                            sin(snowFrameState.intValue * 0.009f + index * 0.71f) * 5f * density.density)
                             .coerceIn(snowLeft, snowRight)
                         flake.yPx += flake.speedPxPerSecond * dt
                         val segment = SnowfallPhysics.segmentIndex(flake.xPx, snowLeft, snowRight)

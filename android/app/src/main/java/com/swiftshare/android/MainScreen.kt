@@ -362,8 +362,13 @@ internal fun MainScreen(
                         val verticalFlutter = sin(phase * 0.7f) * flake.verticalFlutterPxPerSecond
                         flake.xPx += (flake.windPxPerSecond + gust + crosswind) * dt
                         flake.rotationRadians += flake.rotationSpeedRadiansPerSecond * dt
-                        if (flake.xPx < -flake.radiusPx) flake.xPx = width + flake.radiusPx
-                        if (flake.xPx > width + flake.radiusPx) flake.xPx = -flake.radiusPx
+                        val centeredFlakeLeft = snowLeft + supportWidth * 0.14f
+                        val centeredFlakeRight = snowRight - supportWidth * 0.14f
+                        if (flake.xPx < centeredFlakeLeft - flake.radiusPx) {
+                            flake.xPx = centeredFlakeRight + flake.radiusPx
+                        } else if (flake.xPx > centeredFlakeRight + flake.radiusPx) {
+                            flake.xPx = centeredFlakeLeft - flake.radiusPx
+                        }
                         flake.yPx += (flake.speedPxPerSecond + verticalFlutter) * dt
 
                         val segment = if (snowSupportMeasured &&

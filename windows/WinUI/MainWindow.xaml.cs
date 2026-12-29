@@ -132,6 +132,7 @@ public sealed partial class MainWindow : Window
     private sealed class SnowballVisual
     {
         public Grid Shape { get; set; } = new();
+        public Ellipse Shadow { get; set; } = new();
         public Ellipse Shade { get; set; } = new();
         public Ellipse Highlight { get; set; } = new();
         public List<Ellipse> TextureFlecks { get; set; } = new();
@@ -774,6 +775,9 @@ public sealed partial class MainWindow : Window
             ball.Rotation.CenterX = diameter * 0.5;
             ball.Rotation.CenterY = diameter * 0.5;
             ball.Rotation.Angle = ball.RotationDegrees;
+            ball.Shadow.Width = diameter * 0.96;
+            ball.Shadow.Height = diameter * 0.86;
+            ball.Shadow.Margin = new Thickness(diameter * 0.04, diameter * 0.08, 0, 0);
             ball.Shade.Width = diameter * 0.70;
             ball.Shade.Height = diameter * 0.34;
             ball.Highlight.Width = diameter * 0.28;
@@ -836,12 +840,14 @@ public sealed partial class MainWindow : Window
             Height = 10,
             Margin = new Thickness(10, 8, 0, 0)
         };
-        var flecks = new List<Ellipse>();
-        shape.Children.Add(new Ellipse
+        var shadow = new Ellipse
         {
             Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(72, 81, 110, 128)),
-            Margin = new Thickness(1, 2, -1, -1)
-        });
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var flecks = new List<Ellipse>();
+        shape.Children.Add(shadow);
         shape.Children.Add(body);
         shape.Children.Add(shade);
         shape.Children.Add(highlight);
@@ -862,6 +868,7 @@ public sealed partial class MainWindow : Window
         var ball = new SnowballVisual
         {
             Shape = shape,
+            Shadow = shadow,
             Shade = shade,
             Highlight = highlight,
             TextureFlecks = flecks,

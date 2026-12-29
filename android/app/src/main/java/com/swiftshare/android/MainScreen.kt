@@ -564,8 +564,7 @@ internal fun MainScreen(
                     connected = connected,
                     deviceName = wifiDevices.firstOrNull { it.host == selectedWifiHost }?.name
                         ?: wifiDevices.firstOrNull()?.name,
-                    snowEffectEnabled = snowEffectEnabled,
-                    onSnowGroundChanged = { snowGroundYState.floatValue = it }
+                    snowEffectEnabled = snowEffectEnabled
                 )
             }
             if (sending) {
@@ -581,7 +580,16 @@ internal fun MainScreen(
                 }
             }
             if (!connected) {
-                item { ConnectionHeroCard(onCreateGroup = onCreateGroup, onJoinGroup = onJoinGroup) }
+                if (snowEffectEnabled) {
+                    item { Spacer(Modifier.height(64.dp)) }
+                }
+                item {
+                    ConnectionHeroCard(
+                        onCreateGroup = onCreateGroup,
+                        onJoinGroup = onJoinGroup,
+                        onSnowGroundChanged = { snowGroundYState.floatValue = it }
+                    )
+                }
             } else {
                 item {
                     ConnectedDashboard(
@@ -816,10 +824,8 @@ private data class SnowBurstParticle(
 private fun ConnectionStatusBanner(
     connected: Boolean,
     deviceName: String?,
-    snowEffectEnabled: Boolean,
-    onSnowGroundChanged: (Float) -> Unit
+    snowEffectEnabled: Boolean
 ) {
-    val density = LocalDensity.current
     val iconScale by animateFloatAsState(
         targetValue = if (connected) 1f else 0.94f,
         animationSpec = tween(260, easing = FastOutSlowInEasing),
@@ -827,13 +833,7 @@ private fun ConnectionStatusBanner(
     )
     Box(
         modifier = Modifier.fillMaxWidth()
-            .height(if (snowEffectEnabled) 132.dp else 44.dp)
-            .onGloballyPositioned { coordinates ->
-                if (snowEffectEnabled) {
-                    val rootY = coordinates.positionInRoot().y
-                    onSnowGroundChanged(rootY + with(density) { 88.dp.toPx() })
-                }
-            },
+            .height(if (snowEffectEnabled) 132.dp else 44.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
         Surface(
@@ -1100,8 +1100,17 @@ private fun TransferProgressBanner(
 }
 
 @androidx.compose.runtime.Composable
-private fun ConnectionHeroCard(onCreateGroup: () -> Unit, onJoinGroup: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().animateContentSize(animationSpec = tween(280, easing = FastOutSlowInEasing))
+private fun ConnectionHeroCard(
+    onCreateGroup: () -> Unit,
+    onJoinGroup: () -> Unit,
+    onSnowGroundChanged: (Float) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .onGloballyPositioned { coordinates ->
+                onSnowGroundChanged(coordinates.positionInRoot().y)
+            }
+            .animateContentSize(animationSpec = tween(280, easing = FastOutSlowInEasing))
         .background(Brush.linearGradient(listOf(Color(0xFF1B3B50), Color(0xFF14283D), SharePalette.Surface)), RoundedCornerShape(22.dp))
         .padding(19.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {

@@ -13,6 +13,14 @@ internal object SnowfallPhysics {
     fun hasLanded(particleCenterY: Float, particleRadius: Float, surfaceY: Float): Boolean =
         particleCenterY + particleRadius.coerceAtLeast(0f) >= surfaceY
 
+    fun isInsideSupport(x: Float, left: Float, right: Float): Boolean =
+        right > left && x >= left && x <= right
+
+    fun edgeFadeAlpha(y: Float, groundY: Float, fadeDistance: Float): Float {
+        if (fadeDistance <= 0f) return if (y < groundY) 1f else 0f
+        return ((groundY - y) / fadeDistance).coerceIn(0f, 1f)
+    }
+
     fun segmentIndex(x: Float, left: Float, right: Float, segmentCount: Int = PROFILE_SEGMENTS): Int? {
         if (segmentCount <= 0 || right <= left || x < left || x > right) return null
         val normalized = ((x - left) / (right - left)).coerceIn(0f, 0.999999f)

@@ -392,6 +392,12 @@ internal fun MainScreen(
                     }
                 }
             }
+        } else if (!snowEffectEnabled) {
+            snowDepthState.floatValue = 0f
+            snowballs.clear()
+            snowParticlesState.value = emptyList()
+            buildingSnowballRadiusState.floatValue = 0f
+            snowflakesInitializedState.value = false
         }
     }
 

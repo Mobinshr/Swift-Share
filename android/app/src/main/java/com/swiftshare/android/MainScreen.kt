@@ -18,6 +18,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.animateContentSize
+import kotlin.math.sin
+import kotlin.math.abs
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -212,6 +219,7 @@ internal fun MainScreen(
     onOpenSettings: () -> Unit,
     onOpenChat: () -> Unit,
     hasUnreadChatMessages: Boolean,
+    snowEffectEnabled: Boolean,
     onCreateGroup: () -> Unit,
     onJoinGroup: () -> Unit,
     groupInvitation: String,
@@ -244,7 +252,8 @@ internal fun MainScreen(
             ConnectionStatusBanner(
                 connected = connected,
                 deviceName = wifiDevices.firstOrNull { it.host == selectedWifiHost }?.name
-                    ?: wifiDevices.firstOrNull()?.name
+                    ?: wifiDevices.firstOrNull()?.name,
+                snowEffectEnabled = snowEffectEnabled
             )
         }
         if (sending) {
@@ -457,7 +466,8 @@ private fun HomeTopBar(
 @androidx.compose.runtime.Composable
 private fun ConnectionStatusBanner(
     connected: Boolean,
-    deviceName: String?
+    deviceName: String?,
+    snowEffectEnabled: Boolean
 ) {
     val iconScale by animateFloatAsState(
         targetValue = if (connected) 1f else 0.94f,
@@ -465,8 +475,8 @@ private fun ConnectionStatusBanner(
         label = "connection-status-scale"
     )
     Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
+        modifier = Modifier.fillMaxWidth().height(if (snowEffectEnabled) 64.dp else 44.dp),
+        contentAlignment = Alignment.BottomCenter
     ) {
         Surface(
             modifier = Modifier.animateContentSize(
@@ -509,6 +519,103 @@ private fun ConnectionStatusBanner(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        if (snowEffectEnabled) {
+            SnowEffectLayer(
+                modifier = Modifier.fillMaxWidth().height(24.dp)
+                    .padding(horizontal = 13.dp)
+                    .align(Alignment.TopCenter)
+            )
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun SnowEffectLayer(modifier: Modifier = Modifier) {
+    var frame by remember { mutableStateOf(0) }
+    var snowDepth by remember { mutableStateOf(0.06f) }
+    var snowballRadius by remember { mutableStateOf(0f) }
+    var snowballCenter by remember { mutableStateOf(Offset.Zero) }
+    var snowballVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(70L)
+            frame = (frame + 1) % 100_000
+            snowDepth = (snowDepth + 0.0012f).coerceAtMost(0.68f)
+        }
+    }
+
+    Canvas(
+        modifier = modifier.pointerInput(Unit) {
+            var draggedX = 0f
+            var draggedY = 0f
+            detectDragGestures(
+                onDragStart = {
+                    draggedX = 0f
+                    draggedY = 0f
+                },
+                onDrag = { change, dragAmount ->
+                    draggedX += dragAmount.x
+                    draggedY += dragAmount.y
+                    if (abs(draggedX) > abs(draggedY) * 1.2f && abs(draggedX) > 4f) {
+                        snowballVisible = true
+                        snowballCenter = change.position
+                        snowballRadius = (snowballRadius + abs(dragAmount.x) * 0.065f).coerceAtMost(52f)
+                        snowDepth = (snowDepth - abs(dragAmount.x) * 0.0007f).coerceAtLeast(0f)
+                    } else if (draggedY < -2f || abs(draggedY) > abs(draggedX) * 1.2f) {
+                        snowDepth = (snowDepth - abs(dragAmount.y) * 0.0045f).coerceAtLeast(0f)
+                        snowballVisible = false
+                        snowballRadius = 0f
+                    }
+                    change.consume()
+                }
+            )
+        }
+    ) {
+        val widthPx = size.width.coerceAtLeast(1f)
+        val heightPx = size.height
+        val depthPx = heightPx * snowDepth
+        val snowPath = Path().apply {
+            moveTo(0f, heightPx)
+            for (index in 0..14) {
+                val x = widthPx * index / 14f
+                val wave = sin(index * 1.35f + frame * 0.018f) * (1.1f + depthPx * 0.035f)
+                lineTo(x, (heightPx - depthPx + wave).coerceIn(0f, heightPx))
+            }
+            lineTo(widthPx, heightPx)
+            close()
+        }
+        for (index in 0 until 16) {
+            val speed = 0.24f + (index % 4) * 0.11f
+            val y = (frame * speed + index * 6.7f) % heightPx.coerceAtLeast(1f)
+            val x = (index * 31.7f + sin(frame * 0.025f + index * 0.9f) * 12f)
+                .mod(widthPx).coerceIn(0f, widthPx)
+            drawCircle(
+                color = Color.White.copy(alpha = 0.64f + (index % 3) * 0.1f),
+                radius = (1.0f + (index % 3) * 0.45f).dp.toPx(),
+                center = Offset(x, y)
+            )
+        }
+        drawPath(snowPath, Color(0xFFEAF6FF).copy(alpha = 0.97f))
+        drawLine(
+            Color.White.copy(alpha = 0.92f),
+            Offset(0f, heightPx - depthPx),
+            Offset(widthPx, heightPx - depthPx),
+            strokeWidth = 1.dp.toPx()
+        )
+        if (snowballVisible && snowballRadius > 0f) {
+            drawCircle(
+                Color(0xFFB7CAD9).copy(alpha = 0.38f),
+                radius = snowballRadius + 2.5f,
+                center = snowballCenter + Offset(1.5f, 2f)
+            )
+            drawCircle(Color(0xFFF7FCFF), radius = snowballRadius, center = snowballCenter)
+            drawCircle(
+                Color.White.copy(alpha = 0.86f),
+                radius = snowballRadius * 0.34f,
+                center = snowballCenter + Offset(-snowballRadius * 0.3f, -snowballRadius * 0.32f)
+            )
         }
     }
 }

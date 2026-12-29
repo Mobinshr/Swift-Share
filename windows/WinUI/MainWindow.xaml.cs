@@ -166,7 +166,7 @@ public sealed partial class MainWindow : Window
             _updateTimer.Stop();
             _updateBlinkTimer.Stop();
             _chatBlinkTimer.Stop();
-            ReleaseTransferDisplayRequestOnClose();
+            ReleaseTransferExecutionStateOnClose();
             _wifiConnectionRequested = false;
             CancelActiveSend();
             StopWifiReceiving();

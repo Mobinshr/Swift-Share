@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [4.3.7]
+
+- Fix Android snow gestures so touches outside recognized snow interactions no longer consume page scrolling.
+- Localize the interactive snowfall setting in Persian and English.
+- Match Windows snowfall to a time-based 30 FPS update loop and pause it while the window is inactive.
+- Accumulate snow only when flakes land, make the snow pile affect rolling and thrown-snowball collisions, and cover the shared snowfall physics with unit tests.
+
 ## [4.3.6]
 
 - Bring the Windows conversation screen closer to Android with a compact connection header, live connection indicator, cleaner message bubbles, and a unified rounded composer with attachment and icon-only send actions.

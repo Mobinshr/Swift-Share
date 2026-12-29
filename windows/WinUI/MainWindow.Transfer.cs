@@ -100,6 +100,19 @@ public sealed partial class MainWindow
         }
     }
 
+    private static string FormatTransferEta(long seconds)
+    {
+        if (seconds < 60)
+            return AppLocalization.T($"حدود {seconds} ثانیه باقی مانده", $"About {seconds}s left");
+
+        var minutes = seconds / 60;
+        var remainingSeconds = seconds % 60;
+        return remainingSeconds == 0
+            ? AppLocalization.T($"حدود {minutes} دقیقه باقی مانده", $"About {minutes}m left")
+            : AppLocalization.T($"حدود {minutes} دقیقه و {remainingSeconds} ثانیه باقی مانده",
+                $"About {minutes}m {remainingSeconds}s left");
+    }
+
     private async Task ReceiveWifiLoopAsync(TcpListener listener, CancellationToken token)
     {
         while (!token.IsCancellationRequested)
@@ -128,6 +141,7 @@ public sealed partial class MainWindow
     {
         using (client)
         {
+            var transferDisplayAwakeRequested = false;
             try
             {
                 client.ReceiveTimeout = TransferProtocol.PreAuthenticationTimeoutSeconds * 1000;
@@ -243,11 +257,16 @@ public sealed partial class MainWindow
                         return;
                     }
 
+                    await ChangeTransferDisplayAwakeAsync(true);
+                    transferDisplayAwakeRequested = true;
                     AppDiagnostics.Info("Wi-Fi", "Incoming transfer approved; starting plaintext receive.");
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         TransferProgressPanel.Visibility = Visibility.Visible;
                         TransferFileNameText.Text = AppLocalization.T("در حال دریافت فایل…", "Receiving file…");
+                        TransferQueueText.Text = "";
+                        TransferEtaText.Text = "";
+                        TransferActivityText.Text = AppLocalization.T("در حال دریافت و تأیید فایل…", "Receiving and verifying file…");
                         TransferPercentText.Text = "0%";
                         TransferBytesText.Text = AppLocalization.T("در حال آماده‌سازی…", "Preparing…");
                         WifiStatusText.Text = AppLocalization.T(
@@ -270,6 +289,7 @@ public sealed partial class MainWindow
                         StatusText.Text = AppLocalization.T("دریافت کامل شد.", "Receive completed.");
                         TransferFileNameText.Text = Path.GetFileName(path);
                         TransferBytesText.Text = AppLocalization.T("دریافت و بررسی کامل شد", "Received and verified");
+                        TransferActivityText.Text = AppLocalization.T("فایل دریافت و تأیید شد.", "File received and verified.");
                         SetTransferProgress(1);
                     });
                 }
@@ -293,6 +313,8 @@ public sealed partial class MainWindow
             }
             finally
             {
+                if (transferDisplayAwakeRequested)
+                    await ChangeTransferDisplayAwakeAsync(false);
                 _incomingWifiClients.TryRemove(client, out _);
             }
         }
@@ -501,9 +523,12 @@ public sealed partial class MainWindow
         TransferProgressPanel.Visibility = Visibility.Visible;
         TransferProgress.Value = 0;
         var transferSucceeded = false;
+        var transferDisplayAwakeRequested = false;
 
         try
         {
+            await ChangeTransferDisplayAwakeAsync(true);
+            transferDisplayAwakeRequested = true;
             for (var index = 0; index < files.Length; index++)
             {
                 token.ThrowIfCancellationRequested();
@@ -514,15 +539,39 @@ public sealed partial class MainWindow
                     $"Sending file {index + 1} of {files.Length}: {Path.GetFileName(filePath)}");
                 StatusText.Text = AppLocalization.T("در حال اتصال به ", "Connecting to ") + target.Name + "…";
                 TransferFileNameText.Text = Path.GetFileName(filePath);
+                TransferQueueText.Text = AppLocalization.T(
+                    $"فایل {index + 1} از {files.Length}",
+                    $"File {index + 1} of {files.Length}");
+                TransferEtaText.Text = AppLocalization.T("در حال محاسبه…", "Calculating…");
+                TransferActivityText.Text = AppLocalization.T("در حال اتصال به مقصد…", "Connecting to destination…");
                 TransferBytesText.Text = $"0 B / {FormatTransferBytes(fileSize)}";
                 SetTransferProgress(0);
 
+                var transferClock = new Stopwatch();
                 var progress = new ProgressUpdateThrottle(new Progress<double>(value =>
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         var fraction = Math.Clamp(value, 0d, 1d);
                         var sentBytes = (long)(fraction * fileSize);
                         SetTransferProgress(fraction, sentBytes, fileSize);
+                        if (fraction >= 0.999d)
+                        {
+                            TransferEtaText.Text = "";
+                            TransferActivityText.Text = AppLocalization.T(
+                                "در حال تأیید فایل در دستگاه مقصد…",
+                                "Waiting for destination verification…");
+                        }
+                        else
+                        {
+                            var remaining = TransferTimeEstimator.EstimateRemainingSeconds(
+                                fraction, transferClock.Elapsed);
+                            TransferEtaText.Text = remaining.HasValue
+                                ? FormatTransferEta(remaining.Value)
+                                : AppLocalization.T("در حال محاسبه زمان…", "Estimating time…");
+                            TransferActivityText.Text = AppLocalization.T(
+                                "در حال ارسال فایل…",
+                                "Sending file…");
+                        }
                     })));
 
                 using var client = new TcpClient();
@@ -564,9 +613,14 @@ public sealed partial class MainWindow
                         () => WifiPlainSession.Open(networkStream), token);
                     plainSession.Stream.WriteByte(WifiTransport.TransferCommand);
                     plainSession.Stream.Flush();
+                    transferClock.Start();
                     await Task.Run(
                         () => TransferProtocol.SendFileAsync(
                             plainSession.Stream, filePath, progress, token), token);
+                    TransferEtaText.Text = "";
+                    TransferActivityText.Text = AppLocalization.T(
+                        "مقصد فایل را تأیید کرد.",
+                        "The receiver verified the file.");
                     AddChatFileMessage(filePath, Environment.MachineName, outgoing: true);
                     _pendingWifiFiles = files.Skip(index + 1).ToArray();
                 }
@@ -585,6 +639,13 @@ public sealed partial class MainWindow
                     ? "File sent and verified by the receiver."
                     : $"{files.Length} files sent and verified by the receiver.");
             StatusText.Text = AppLocalization.T("ارسال کامل شد.", "Transfer completed.");
+            TransferQueueText.Text = AppLocalization.T(
+                $"{files.Length} فایل ارسال و تأیید شد",
+                $"{files.Length} file(s) sent and verified");
+            TransferEtaText.Text = "";
+            TransferActivityText.Text = AppLocalization.T(
+                "همهٔ فایل‌ها در مقصد تأیید شدند.",
+                "All files were verified by the receiver.");
             SetTransferProgress(1);
             transferSucceeded = true;
         }
@@ -606,6 +667,8 @@ public sealed partial class MainWindow
         }
         finally
         {
+            if (transferDisplayAwakeRequested)
+                await ChangeTransferDisplayAwakeAsync(false);
             if (transferSucceeded)
             {
                 _pendingWifiFiles = Array.Empty<string>();

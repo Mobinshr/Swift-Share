@@ -22,6 +22,7 @@ import androidx.compose.animation.animateContentSize
 import kotlin.math.sin
 import kotlin.math.abs
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.cos

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [4.3.5]
+
+- Mirror the Android soft button feedback on Windows with an optional, subtle press-scale animation preference.
+- Add an optional Windows display-awake request that is active only during real incoming or outgoing file transfers and is released when transfer activity ends.
+- Center the Windows connection status and show a green confirmation check when a paired device is reachable for sending.
+- Extend the Windows transfer progress panel with queue position, live remaining-time estimates, and an explicit destination-verification state.
+- Add the installed Windows application version to Settings using the version metadata from the running executable.
+- Move Windows diagnostics to a collapsed section at the bottom of Settings, and add a «حذف» action for diagnostic logs.
+- Add unit tests for reliable and unavailable Windows transfer-time estimates; keep the Wi-Fi protocol and transport logic unchanged.
+
 ## [4.3.4]
 
 - Refine Android button and touch interactions with soft press-scale animations and an optional haptic-feedback preference.

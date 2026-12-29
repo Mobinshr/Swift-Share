@@ -1,6 +1,7 @@
 package com.swiftshare.android
 
 internal data class SnowScoopResult(val profile: FloatArray, val removedDepth: Float)
+internal data class SnowReturnVelocity(val x: Float, val y: Float)
 
 internal object SnowfallPhysics {
     const val PROFILE_SEGMENTS = 64
@@ -157,6 +158,47 @@ internal object SnowfallPhysics {
 
     fun maximumDepth(profile: FloatArray): Float =
         profile.maxOrNull()?.coerceAtLeast(0f) ?: 0f
+
+    fun hasExitedHorizontally(centerX: Float, radius: Float, width: Float): Boolean =
+        centerX + radius < 0f || centerX - radius > width
+
+    fun cardTopImpactX(
+        previousX: Float,
+        previousY: Float,
+        nextX: Float,
+        nextY: Float,
+        radius: Float,
+        cardLeft: Float,
+        cardTop: Float,
+        cardRight: Float
+    ): Float? {
+        if (nextY <= previousY || cardRight - cardLeft <= radius * 2f) return null
+        val previousBottom = previousY + radius
+        val nextBottom = nextY + radius
+        if (previousBottom > cardTop || nextBottom < cardTop) return null
+        val fraction = ((cardTop - previousBottom) / (nextY - previousY)).coerceIn(0f, 1f)
+        val impactX = previousX + (nextX - previousX) * fraction
+        return impactX.takeIf { it >= cardLeft + radius && it <= cardRight - radius }
+    }
+
+    fun upwardExitVelocity(
+        centerY: Float,
+        radius: Float,
+        velocityY: Float,
+        gravity: Float = 1_600f,
+        maximumSpeed: Float = 2_800f
+    ): Float {
+        if (velocityY >= -280f) return velocityY
+        val distanceToExit = (centerY + radius + 12f).coerceAtLeast(0f)
+        val requiredSpeed = kotlin.math.sqrt(2f * gravity.coerceAtLeast(1f) * distanceToExit)
+        return -maxOf(kotlin.math.abs(velocityY), requiredSpeed).coerceAtMost(maximumSpeed)
+    }
+
+    fun returnVelocityAtTop(velocityX: Float, velocityY: Float, retention: Float = 0.82f) =
+        SnowReturnVelocity(
+            x = -velocityX * retention.coerceIn(0f, 1f),
+            y = kotlin.math.abs(velocityY) * retention.coerceIn(0f, 1f)
+        )
 
     fun shouldConsumeDrag(gestureMode: Int): Boolean = gestureMode in 1..3
 }

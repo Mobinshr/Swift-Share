@@ -2,12 +2,6 @@
 
 ## [Unreleased]
 
-## [4.3.11]
-
-- Fix the Windows Settings dialog's Persian right-to-left layout by sizing its content to the available viewport, stretching labels and controls across the full width, and aligning combo-box values and options to the selected language direction.
-- Hide the vertical scrollbar in Windows Settings while keeping mouse-wheel and keyboard scrolling enabled.
-- Keep the save-folder field and diagnostic log panel responsive to the available dialog width.
-
 ## [4.3.10]
 
 - Remove the Android waiting-for-connection capsule entirely; show the Wi-Fi glyph and status text as a plain row placed close to the connection card so accumulated snow can progressively cover it.

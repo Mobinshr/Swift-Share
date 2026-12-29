@@ -98,9 +98,12 @@ public sealed partial class MainWindow : Window
     private sealed class SnowflakeVisual
     {
         public Ellipse Shape { get; set; } = new();
-        public double NormalizedX { get; set; }
+        public double X { get; set; }
         public double Y { get; set; }
         public double Speed { get; set; }
+        public double Wind { get; set; }
+        public double DriftPhase { get; set; }
+        public double Opacity { get; set; } = 1d;
     }
 
     private enum SnowGestureMode
@@ -433,21 +436,24 @@ public sealed partial class MainWindow : Window
             SnowOverlayCanvas.Children.Add(_snowBase);
         }
 
-        while (_snowflakes.Count < 16)
+        while (_snowflakes.Count < 34)
         {
-            var radius = 2.0 + _snowRandom.NextDouble() * 2.0;
+            var radius = 1.8 + _snowRandom.NextDouble() * 3.8;
             var flake = new SnowflakeVisual
             {
                 Shape = new Ellipse
                 {
                     Width = radius,
                     Height = radius,
-                    Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(205, 255, 255, 255)),
+                    Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(220, 255, 255, 255)),
                     IsHitTestVisible = false
                 },
-                NormalizedX = _snowRandom.NextDouble(),
+                X = _snowRandom.NextDouble() * SnowOverlayCanvas.ActualWidth,
                 Y = 0,
-                Speed = 14.0 + _snowRandom.NextDouble() * 12.0
+                Speed = 22.0 + _snowRandom.NextDouble() * 54.0,
+                Wind = (_snowRandom.NextDouble() - 0.5) * 28.0,
+                DriftPhase = _snowRandom.NextDouble() * Math.PI * 2,
+                Opacity = 0.76 + _snowRandom.NextDouble() * 0.24
             };
             _snowflakes.Add(flake);
             SnowOverlayCanvas.Children.Add(flake.Shape);
@@ -477,36 +483,60 @@ public sealed partial class MainWindow : Window
         if (!_snowflakesInitialized)
         {
             foreach (var flake in _snowflakes)
+            {
                 flake.Y = _snowRandom.NextDouble() * groundY;
+                flake.X = _snowRandom.NextDouble() * width;
+            }
             _snowflakesInitialized = true;
         }
 
+        var sideFadeDistance = 76d;
         foreach (var flake in _snowflakes)
         {
+            var sway = Math.Sin(now.TimeOfDay.TotalSeconds * 1.65 + flake.DriftPhase) * 10d;
+            flake.X += (flake.Wind + sway * 0.18d) * deltaSeconds;
+            if (flake.X < -flake.Shape.Width)
+                flake.X = width + flake.Shape.Width;
+            else if (flake.X > width + flake.Shape.Width)
+                flake.X = -flake.Shape.Width;
+
             flake.Y += flake.Speed * deltaSeconds;
-            var flakeX = snowBounds.X + flake.NormalizedX * Math.Max(0, snowBounds.Width - flake.Shape.Width);
-            var segment = SnowfallPhysics.SegmentIndex(
-                flakeX + flake.Shape.Width / 2d, snowBounds.X, snowBounds.Width);
-            var localDepth = segment.HasValue
-                ? SnowfallPhysics.DepthAt(_snowProfile, segment.Value)
-                : 0d;
-            var localSurfaceY = SnowfallPhysics.SurfaceY(groundY, localDepth);
-            if (segment.HasValue &&
-                SnowfallPhysics.HasLanded(
+            var centerX = flake.X + flake.Shape.Width / 2d;
+            var segment = SnowfallPhysics.SegmentIndex(centerX, snowBounds.X, snowBounds.Width);
+            if (segment.HasValue)
+            {
+                var localDepth = SnowfallPhysics.DepthAt(_snowProfile, segment.Value);
+                var localSurfaceY = SnowfallPhysics.SurfaceY(groundY, localDepth);
+                flake.Opacity = 0.76 + (flake.DriftPhase % 0.5);
+                if (SnowfallPhysics.HasLanded(
                     flake.Y + flake.Shape.Height / 2d,
                     flake.Shape.Height / 2d,
                     localSurfaceY))
+                {
+                    var depositedSnow = 0.30 + _snowRandom.NextDouble() * 0.24;
+                    SnowfallPhysics.AccumulateAt(_snowProfile, segment.Value, depositedSnow, 42);
+                    flake.Y = -(12 + _snowRandom.NextDouble() * 48);
+                    flake.X = _snowRandom.NextDouble() * width;
+                    flake.Opacity = 1d;
+                }
+            }
+            else
             {
-                var depositedSnow = 0.30 + _snowRandom.NextDouble() * 0.24;
-                SnowfallPhysics.AccumulateAt(_snowProfile, segment.Value, depositedSnow, 42);
-                flake.Y = -_snowRandom.NextDouble() * height * 0.18;
-                flake.NormalizedX = _snowRandom.NextDouble();
+                flake.Opacity = SnowfallPhysics.EdgeFadeAlpha(
+                    flake.Y + flake.Shape.Height / 2d, groundY, sideFadeDistance);
+                if (flake.Y + flake.Shape.Height / 2d >= groundY)
+                {
+                    flake.Y = -(14 + _snowRandom.NextDouble() * 54);
+                    flake.X = _snowRandom.NextDouble() * width;
+                    flake.Opacity = 1d;
+                }
             }
 
             Canvas.SetLeft(flake.Shape, Math.Clamp(
-                flakeX, snowBounds.X,
-                Math.Max(snowBounds.X, snowBounds.X + snowBounds.Width - flake.Shape.Width)));
+                flake.X, -flake.Shape.Width,
+                Math.Max(-flake.Shape.Width, width)));
             Canvas.SetTop(flake.Shape, flake.Y);
+            flake.Shape.Opacity = flake.Opacity;
         }
 
         foreach (var ball in _snowballs.ToArray())

@@ -93,6 +93,17 @@ internal static class WifiPairingStore
         return true;
     }
 
+    internal static int ClearAll()
+    {
+        var count = GetPeers().Count;
+        if (count == 0) return 0;
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        var temporary = FilePath + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(new StoreDocument()));
+        File.Move(temporary, FilePath, overwrite: true);
+        return count;
+    }
+
     private static bool TryDecodeSecret(string? encoded, out byte[] secret)
     {
         secret = Array.Empty<byte>();

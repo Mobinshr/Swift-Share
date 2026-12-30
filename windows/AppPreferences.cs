@@ -10,9 +10,13 @@ internal sealed class AppPreferences
     public string PreferredTransport { get; set; } = "wifi";
     public string Language { get; set; } = "fa";
     public bool AutoCheckUpdates { get; set; } = true;
+    public bool AutoDiscoverDevices { get; set; } = true;
+    public bool ShowTransferDetails { get; set; } = true;
+    public bool AutoOpenReceivedFiles { get; set; } = false;
     public bool UiAnimationsEnabled { get; set; } = true;
     public bool KeepDisplayAwakeDuringTransfer { get; set; } = false;
     public bool SnowEffectEnabled { get; set; } = false;
+    public string SnowfallIntensity { get; set; } = "normal";
     public bool DiagnosticsEnabled { get; set; } = true;
     public string DiagnosticsLevel { get; set; } = "INFO";
     public DateTime LastUpdateCheckUtc { get; set; } = DateTime.MinValue;
@@ -38,6 +42,12 @@ internal sealed class AppPreferences
             // Normalize saved preferences to the only supported transport.
             value.PreferredTransport = "wifi";
             value.Language = value.Language == "en" ? "en" : "fa";
+            value.SnowfallIntensity = value.SnowfallIntensity?.Trim().ToLowerInvariant() switch
+            {
+                "low" => "low",
+                "high" => "high",
+                _ => "normal"
+            };
             value.DiagnosticsLevel = value.DiagnosticsLevel?.Trim().ToUpperInvariant() is "VERBOSE" or "INFO" or "WARNING" or "ERROR"
                 ? value.DiagnosticsLevel.Trim().ToUpperInvariant()
                 : "INFO";

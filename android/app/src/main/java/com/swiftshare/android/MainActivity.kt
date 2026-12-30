@@ -241,6 +241,11 @@ class MainActivity : ComponentActivity() {
     private var hapticFeedbackEnabled by mutableStateOf(false)
     private var keepScreenOnDuringTransfer by mutableStateOf(false)
     private var snowEffectEnabled by mutableStateOf(false)
+    private var autoCheckUpdatesEnabled by mutableStateOf(true)
+    private var autoDeviceDiscoveryEnabled by mutableStateOf(true)
+    private var showTransferDetails by mutableStateOf(true)
+    private var autoOpenReceivedFiles by mutableStateOf(false)
+    private var snowfallIntensity by mutableStateOf("normal")
     private var showPermissionsIntro by mutableStateOf(false)
     private var dontShowPermissionsIntro by mutableStateOf(false)
     private var appServicesStarted = false
@@ -338,6 +343,15 @@ class MainActivity : ComponentActivity() {
         hapticFeedbackEnabled = appPreferences.getBoolean(PREF_UI_HAPTICS, false)
         keepScreenOnDuringTransfer = appPreferences.getBoolean(PREF_KEEP_SCREEN_ON, false)
         snowEffectEnabled = appPreferences.getBoolean("snow_effect_enabled", false)
+        autoCheckUpdatesEnabled = appPreferences.getBoolean("auto_check_updates", true)
+        autoDeviceDiscoveryEnabled = appPreferences.getBoolean("auto_device_discovery", true)
+        showTransferDetails = appPreferences.getBoolean("show_transfer_details", true)
+        autoOpenReceivedFiles = appPreferences.getBoolean("auto_open_received_files", false)
+        snowfallIntensity = when (appPreferences.getString("snowfall_intensity", "normal")) {
+            "low" -> "low"
+            "high" -> "high"
+            else -> "normal"
+        }
         AppLanguage.currentLanguage = language
         dontShowPermissionsIntro = appPreferences.getBoolean(PERMISSIONS_INTRO_SEEN, false)
         showPermissionsIntro = !dontShowPermissionsIntro
@@ -379,6 +393,12 @@ class MainActivity : ComponentActivity() {
                             hapticFeedbackEnabled = hapticFeedbackEnabled,
                             keepScreenOnDuringTransfer = keepScreenOnDuringTransfer,
                             snowEffectEnabled = snowEffectEnabled,
+                            autoCheckUpdatesEnabled = autoCheckUpdatesEnabled,
+                            autoDeviceDiscoveryEnabled = autoDeviceDiscoveryEnabled,
+                            showTransferDetails = showTransferDetails,
+                            autoOpenReceivedFiles = autoOpenReceivedFiles,
+                            snowfallIntensity = snowfallIntensity,
+                            canManagePairedDevices = !sendInProgress && !incomingFileTransferActive && incomingDeviceName == null,
                             onLanguageChange = { saveLanguage(it) },
                             onBack = { showSettings = false },
                             onCheckUpdates = { checkForUpdates(showFeedback = true) },
@@ -386,7 +406,24 @@ class MainActivity : ComponentActivity() {
                             onUiAnimationsChange = { saveUiBooleanPreference(PREF_UI_ANIMATIONS, it); uiAnimationsEnabled = it },
                             onHapticFeedbackChange = { saveUiBooleanPreference(PREF_UI_HAPTICS, it); hapticFeedbackEnabled = it },
                             onKeepScreenOnChange = { saveUiBooleanPreference(PREF_KEEP_SCREEN_ON, it); keepScreenOnDuringTransfer = it },
-                            onSnowEffectChange = { saveUiBooleanPreference("snow_effect_enabled", it); snowEffectEnabled = it }
+                            onSnowEffectChange = { saveUiBooleanPreference("snow_effect_enabled", it); snowEffectEnabled = it },
+                            onAutoCheckUpdatesChange = { saveUiBooleanPreference("auto_check_updates", it); autoCheckUpdatesEnabled = it; if (it) checkForUpdates(showFeedback = false) },
+                            onAutoDeviceDiscoveryChange = { saveUiBooleanPreference("auto_device_discovery", it); autoDeviceDiscoveryEnabled = it },
+                            onShowTransferDetailsChange = { saveUiBooleanPreference("show_transfer_details", it); showTransferDetails = it },
+                            onAutoOpenReceivedFilesChange = { saveUiBooleanPreference("auto_open_received_files", it); autoOpenReceivedFiles = it },
+                            onSnowfallIntensityChange = { value -> snowfallIntensity = value; getSharedPreferences("swift_share_settings", MODE_PRIVATE).edit().putString("snowfall_intensity", value).apply() },
+                            onDiscoverDevices = {
+                                showSettings = false
+                                discoverWifiPeers()
+                            },
+                            onClearPairedDevices = {
+                                if (!sendInProgress && !incomingFileTransferActive && incomingDeviceName == null) {
+                                    WifiPairingStore.clear(this)
+                                    wifiPeers.clear()
+                                    selectedWifiHost = ""
+                                    wifiStatus = "دستگاه‌های جفت‌شده حذف شدند؛ برای انتقال دوباره باید جفت‌سازی انجام شود."
+                                }
+                            }
                         )
                     } else if (showChat) {
                         ChatScreen(
@@ -439,6 +476,8 @@ class MainActivity : ComponentActivity() {
                             },
                             hasUnreadChatMessages = hasUnreadChatMessages,
                             snowEffectEnabled = snowEffectEnabled,
+                            snowfallIntensity = snowfallIntensity,
+                            showTransferDetails = showTransferDetails,
                             onCreateGroup = { createWifiGroup() },
                             onJoinGroup = { prepareToJoinGroup() },
                             groupInvitation = groupInvitation,
@@ -507,14 +546,15 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             while (isActive) {
                 delay(20_000L)
-                if (!sendInProgress && !showQrScanner) {
+                if (autoDeviceDiscoveryEnabled && !sendInProgress && !showQrScanner) {
                     discoverWifiPeers(silent = true)
                 }
             }
         }
         val lastCheck = appPreferences.getLong("last_update_check", 0L)
         val updateWasAvailable = appPreferences.getBoolean("update_available", false)
-        if (updateWasAvailable || System.currentTimeMillis() - lastCheck >= UPDATE_CHECK_INTERVAL_MS) {
+        if (autoCheckUpdatesEnabled &&
+            (updateWasAvailable || System.currentTimeMillis() - lastCheck >= UPDATE_CHECK_INTERVAL_MS)) {
             checkForUpdates(showFeedback = false)
         }
         lifecycleScope.launch {
@@ -522,7 +562,7 @@ class MainActivity : ComponentActivity() {
                 delay(60L * 60L * 1000L)
                 val preferences = getSharedPreferences(UPDATE_PREFS, MODE_PRIVATE)
                 val checkedAt = preferences.getLong("last_update_check", 0L)
-                if (System.currentTimeMillis() - checkedAt >= UPDATE_CHECK_INTERVAL_MS) {
+                if (autoCheckUpdatesEnabled && System.currentTimeMillis() - checkedAt >= UPDATE_CHECK_INTERVAL_MS) {
                     checkForUpdates(showFeedback = false)
                 }
             }
@@ -560,7 +600,7 @@ class MainActivity : ComponentActivity() {
         // Network listeners are started only after a usable phone-hotspot
         // address is known, rather than binding to every device interface at startup.
         wifiHotspotStatus = "برای میزبانی گروه، گزینه «ایجاد گروه» را بزن."
-        discoverWifiPeers()
+        if (autoDeviceDiscoveryEnabled) discoverWifiPeers()
     }
 
 
@@ -1899,6 +1939,7 @@ class MainActivity : ComponentActivity() {
                     receivedAt = receivedAt
                 )
                 receivedShareItems.add(0, receivedItem)
+                if (autoOpenReceivedFiles) openReceivedItem(receivedItem, preferDefaultHandler = true)
                 appendChatMessage(
                     ChatMessage(
                         fileName = receivedFile.fileName,
@@ -2062,13 +2103,19 @@ class MainActivity : ComponentActivity() {
         incomingApproval?.complete(accept)
     }
 
-    private fun openReceivedItem(item: ReceivedShareItem) {
+    private fun openReceivedItem(
+        item: ReceivedShareItem,
+        preferDefaultHandler: Boolean = false
+    ) {
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(item.uri, item.mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
-            startActivity(Intent.createChooser(viewIntent, "باز کردن فایل"))
+            startActivity(
+                if (preferDefaultHandler) viewIntent
+                else Intent.createChooser(viewIntent, "باز کردن فایل")
+            )
         } catch (error: Exception) {
             wifiStatus = "برنامه‌ای برای بازکردن این نوع فایل پیدا نشد: ${error.message ?: "خطا"}"
         }

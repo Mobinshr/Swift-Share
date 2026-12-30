@@ -4,6 +4,8 @@ internal readonly record struct SnowReturnVelocity(double X, double Y);
 
 internal readonly record struct SnowScoopResult(double RemovedDepth, double RemovedMass);
 
+internal readonly record struct SnowballTextureSpot(double X, double Y, double Size, double Opacity);
+
 internal static class SnowfallPhysics
 {
     internal const int ProfileSegments = 64;
@@ -260,6 +262,23 @@ internal static class SnowfallPhysics
             return null;
         var travel = nextBottom - previousBottom;
         return travel > 0d ? Math.Clamp((surfaceY - previousBottom) / travel, 0d, 1d) : null;
+    }
+
+    internal static SnowballTextureSpot SnowballTextureSpotAt(int index, int count = 20)
+    {
+        if (count <= 0)
+            throw new ArgumentOutOfRangeException(nameof(count));
+        if (index < 0 || index >= count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+
+        var angle = index * 2.399963229728653d + Math.Sin(index * 1.71d) * 0.14d;
+        var radialJitter = 0.93d + 0.07d * Math.Cos(index * 2.17d);
+        var radial = Math.Sqrt((index + 0.5d) / count) * 0.78d * radialJitter;
+        return new SnowballTextureSpot(
+            Math.Cos(angle) * radial,
+            Math.Sin(angle) * radial,
+            0.018d + (index * 7 % 6) * 0.004d,
+            0.20d + (index * 5 % 7) * 0.025d);
     }
 
     internal static double? RetainedSnowballRadius(

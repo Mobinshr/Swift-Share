@@ -133,10 +133,12 @@ public sealed partial class MainWindow : Window
     private sealed class SnowballVisual
     {
         public Grid Shape { get; set; } = new();
+        public Ellipse ContactShadow { get; set; } = new();
         public Ellipse Shadow { get; set; } = new();
         public Ellipse Shade { get; set; } = new();
         public Ellipse Highlight { get; set; } = new();
         public List<Ellipse> TextureFlecks { get; set; } = new();
+        public List<Ellipse> TextureGlints { get; set; } = new();
         public RotateTransform Rotation { get; set; } = new();
         public double X { get; set; }
         public double Y { get; set; }
@@ -701,6 +703,7 @@ public sealed partial class MainWindow : Window
             {
                 _snowballs.Remove(ball);
                 SnowOverlayCanvas.Children.Remove(ball.Shape);
+                SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
                 continue;
             }
 
@@ -725,6 +728,7 @@ public sealed partial class MainWindow : Window
                     ball.Radius);
                 _snowballs.Remove(ball);
                 SnowOverlayCanvas.Children.Remove(ball.Shape);
+                SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
                 if (ReferenceEquals(_buildingSnowball, ball))
                     _buildingSnowball = null;
                 if (ReferenceEquals(_heldSnowball, ball))
@@ -788,6 +792,7 @@ public sealed partial class MainWindow : Window
     {
         _snowballs.Remove(ball);
         SnowOverlayCanvas.Children.Remove(ball.Shape);
+        SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
         if (ReferenceEquals(_buildingSnowball, ball))
             _buildingSnowball = null;
         if (ReferenceEquals(_heldSnowball, ball))
@@ -860,6 +865,11 @@ public sealed partial class MainWindow : Window
             ball.Shape.Width = diameter;
             ball.Shape.Height = diameter;
             ball.Shape.Visibility = Visibility.Visible;
+            ball.ContactShadow.Width = diameter * 1.65;
+            ball.ContactShadow.Height = diameter * 0.40;
+            ball.ContactShadow.Opacity = ball.Radius >= 6 && ball.IsOnSnowPile && !ball.IsFlying ? 0.22 : 0;
+            Canvas.SetLeft(ball.ContactShadow, ball.X - ball.ContactShadow.Width * 0.5);
+            Canvas.SetTop(ball.ContactShadow, ball.Y + ball.Radius * 0.82);
             Canvas.SetLeft(ball.Shape, Math.Clamp(ball.X - ball.Radius, 0, Math.Max(0, width - diameter)));
             Canvas.SetTop(ball.Shape, ball.Y - ball.Radius);
             ball.Rotation.CenterX = diameter * 0.5;
@@ -870,23 +880,33 @@ public sealed partial class MainWindow : Window
             ball.Shadow.Margin = new Thickness(diameter * 0.04, diameter * 0.08, 0, 0);
             ball.Shade.Width = diameter * 0.70;
             ball.Shade.Height = diameter * 0.34;
-            ball.Highlight.Width = diameter * 0.28;
-            ball.Highlight.Height = diameter * 0.18;
-            ball.Highlight.Margin = new Thickness(diameter * 0.22, diameter * 0.18, 0, 0);
+            ball.Highlight.Width = diameter * 0.25;
+            ball.Highlight.Height = diameter * 0.16;
+            ball.Highlight.Margin = new Thickness(diameter * 0.20, diameter * 0.16, 0, 0);
             for (var index = 0; index < ball.TextureFlecks.Count; index++)
             {
+                var spot = SnowfallPhysics.SnowballTextureSpotAt(index, ball.TextureFlecks.Count);
+                var centerX = diameter * (0.5 + spot.X * 0.5);
+                var centerY = diameter * (0.5 + spot.Y * 0.5);
                 var fleck = ball.TextureFlecks[index];
-                fleck.Width = Math.Max(1.2, diameter * 0.055);
-                fleck.Height = Math.Max(1.0, diameter * 0.04);
-                var angle = ball.RotationDegrees * Math.PI / 180d +
-                    index * Math.PI * 2d / ball.TextureFlecks.Count;
-                var centerX = diameter * 0.5 + Math.Cos(angle) * diameter * 0.29;
-                var centerY = diameter * 0.5 + Math.Sin(angle) * diameter * 0.29;
+                fleck.Width = Math.Max(0.9, diameter * spot.Size * 2.5);
+                fleck.Height = Math.Max(0.7, diameter * spot.Size * 1.64);
                 fleck.Margin = new Thickness(
                     centerX - fleck.Width * 0.5,
                     centerY - fleck.Height * 0.5,
                     0,
                     0);
+                fleck.Opacity = spot.Opacity;
+
+                var glint = ball.TextureGlints[index];
+                glint.Width = Math.Max(0.55, fleck.Width * 0.42);
+                glint.Height = Math.Max(0.45, fleck.Height * 0.42);
+                glint.Margin = new Thickness(
+                    centerX - glint.Width * 0.78,
+                    centerY - glint.Height * 0.82,
+                    0,
+                    0);
+                glint.Opacity = 0.58;
             }
         }
     }
@@ -907,6 +927,11 @@ public sealed partial class MainWindow : Window
     private SnowballVisual CreateSnowballVisual()
     {
         var shape = new Grid { IsHitTestVisible = false };
+        var contactShadow = new Ellipse
+        {
+            Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(58, 79, 107, 124)),
+            IsHitTestVisible = false
+        };
         var body = new Ellipse
         {
             Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 238, 247, 252)),
@@ -937,20 +962,29 @@ public sealed partial class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center
         };
         var flecks = new List<Ellipse>();
+        var glints = new List<Ellipse>();
         shape.Children.Add(shadow);
         shape.Children.Add(body);
         shape.Children.Add(shade);
         shape.Children.Add(highlight);
-        for (var index = 0; index < 8; index++)
+        for (var index = 0; index < 20; index++)
         {
             var fleck = new Ellipse
             {
-                Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(105, 143, 173, 190)),
+                Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(108, 132, 164, 183)),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top
+            };
+            var glint = new Ellipse
+            {
+                Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(154, 255, 255, 255)),
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Top
             };
             flecks.Add(fleck);
+            glints.Add(glint);
             shape.Children.Add(fleck);
+            shape.Children.Add(glint);
         }
 
         var rotation = new RotateTransform();
@@ -958,12 +992,15 @@ public sealed partial class MainWindow : Window
         var ball = new SnowballVisual
         {
             Shape = shape,
+            ContactShadow = contactShadow,
             Shadow = shadow,
             Shade = shade,
             Highlight = highlight,
             TextureFlecks = flecks,
+            TextureGlints = glints,
             Rotation = rotation
         };
+        SnowOverlayCanvas.Children.Add(ball.ContactShadow);
         SnowOverlayCanvas.Children.Add(ball.Shape);
         _snowballs.Add(ball);
         return ball;
@@ -1105,6 +1142,7 @@ public sealed partial class MainWindow : Window
                 {
                     _snowballs.Remove(ball);
                     SnowOverlayCanvas.Children.Remove(ball.Shape);
+                    SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
                 }
                 _buildingSnowball = null;
                 break;
@@ -1174,6 +1212,7 @@ public sealed partial class MainWindow : Window
                 {
                     _snowballs.Remove(ball);
                     SnowOverlayCanvas.Children.Remove(ball.Shape);
+                    SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
                 }
 
                 UpdateSnowVisuals();
@@ -1199,6 +1238,7 @@ public sealed partial class MainWindow : Window
                 {
                     _snowballs.Remove(_buildingSnowball);
                     SnowOverlayCanvas.Children.Remove(_buildingSnowball.Shape);
+                    SnowOverlayCanvas.Children.Remove(_buildingSnowball.ContactShadow);
                 }
                 else
                 {
@@ -1289,6 +1329,7 @@ public sealed partial class MainWindow : Window
             {
                 _snowballs.Remove(_buildingSnowball);
                 SnowOverlayCanvas.Children.Remove(_buildingSnowball.Shape);
+                SnowOverlayCanvas.Children.Remove(_buildingSnowball.ContactShadow);
             }
         }
         _heldSnowball = null;

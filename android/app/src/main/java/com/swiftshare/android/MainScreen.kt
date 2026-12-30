@@ -1274,11 +1274,11 @@ private fun SnowfallCanvas(
         }
 
         snowballs.forEach { ball ->
-            drawRealisticSnowball(ball.center, ball.radiusPx, ball.rotationRadians)
+            drawRealisticSnowball(ball.center, ball.radiusPx, ball.rotationRadians, ball.isOnSnowPile)
         }
 
         if (buildingRadius > 0f) {
-            drawRealisticSnowball(buildingCenter, buildingRadius, frame * 0.025f)
+            drawRealisticSnowball(buildingCenter, buildingRadius, frame * 0.025f, true)
         }
     }
 }
@@ -1286,21 +1286,32 @@ private fun SnowfallCanvas(
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRealisticSnowball(
     center: Offset,
     radius: Float,
-    rotationRadians: Float
+    rotationRadians: Float,
+    isRestingOnSnow: Boolean
 ) {
     if (radius <= 0.5f) return
-    drawCircle(
-        Color(0xFF718A9B).copy(alpha = 0.34f),
-        radius = radius * 1.04f,
-        center = center + Offset(radius * 0.10f, radius * 0.16f)
-    )
+
+    // Contact shadows belong to resting balls, not to balls currently held or flying.
+    if (isRestingOnSnow) {
+        drawOval(
+            color = Color(0xFF536F80).copy(alpha = 0.22f),
+            topLeft = Offset(center.x - radius * 0.94f, center.y + radius * 0.48f),
+            size = androidx.compose.ui.geometry.Size(radius * 1.88f, radius * 0.56f)
+        )
+        drawOval(
+            color = Color(0xFF536F80).copy(alpha = 0.16f),
+            topLeft = Offset(center.x - radius * 0.66f, center.y + radius * 0.52f),
+            size = androidx.compose.ui.geometry.Size(radius * 1.32f, radius * 0.34f)
+        )
+    }
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
                 Color(0xFFFFFFFF),
                 Color(0xFFF0F7FC),
-                Color(0xFFD4E3EC),
-                Color(0xFFAFC4D2)
+                Color(0xFFDCEAF2),
+                Color(0xFFC1D3DE),
+                Color(0xFF9FB5C3)
             ),
             center = center + Offset(-radius * 0.34f, -radius * 0.38f),
             radius = radius * 1.48f
@@ -1308,36 +1319,63 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRealisticSnowba
         radius = radius,
         center = center
     )
-    drawCircle(
-        Color(0xFF91A9B9).copy(alpha = 0.24f),
-        radius = radius * 0.70f,
-        center = center + Offset(radius * 0.12f, radius * 0.25f)
+
+    // A low-contrast underside gives the packed snow some volume without a hard band.
+    drawOval(
+        color = Color(0xFF819BAB).copy(alpha = 0.18f),
+        topLeft = Offset(center.x - radius * 0.55f, center.y + radius * 0.20f),
+        size = androidx.compose.ui.geometry.Size(radius * 1.10f, radius * 0.46f)
     )
+
+    val highlightCenter = center + Offset(-radius * 0.34f, -radius * 0.38f)
     drawCircle(
-        Color.White.copy(alpha = 0.82f),
-        radius = radius * 0.22f,
-        center = center + Offset(-radius * 0.34f, -radius * 0.38f)
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.76f),
+                Color.White.copy(alpha = 0.28f),
+                Color.Transparent
+            ),
+            center = highlightCenter,
+            radius = radius * 0.31f
+        ),
+        radius = radius * 0.24f,
+        center = highlightCenter
     )
-    repeat(9) { index ->
-        val angle = rotationRadians + index * (2f * Math.PI.toFloat() / 9f)
-        val distance = radius * (0.50f + (index % 3) * 0.055f)
-        val fleck = center + Offset(
-            kotlin.math.cos(angle) * distance,
-            kotlin.math.sin(angle) * distance
+
+    // Golden-angle spacing avoids the old evenly-spaced polka-dot pattern.
+    val spotCount = 20
+    repeat(spotCount) { index ->
+        val spot = SnowfallPhysics.snowballTextureSpot(index, spotCount)
+        val rotationCos = kotlin.math.cos(rotationRadians)
+        val rotationSin = kotlin.math.sin(rotationRadians)
+        val rotatedX = spot.x * rotationCos - spot.y * rotationSin
+        val rotatedY = spot.x * rotationSin + spot.y * rotationCos
+        val spotCenter = center + Offset(rotatedX * radius, rotatedY * radius)
+        val grainRadius = (radius * spot.size).coerceAtLeast(0.38f)
+        drawOval(
+            color = Color(0xFF8DA8B8).copy(alpha = spot.opacity),
+            topLeft = Offset(
+                spotCenter.x - grainRadius * 1.25f,
+                spotCenter.y - grainRadius * 0.82f
+            ),
+            size = androidx.compose.ui.geometry.Size(grainRadius * 2.5f, grainRadius * 1.64f)
         )
         drawCircle(
-            Color(0xFF9FB8C8).copy(alpha = 0.30f + (index % 3) * 0.06f),
-            radius = (radius * (0.045f + (index % 2) * 0.012f)).coerceAtLeast(0.65f),
-            center = fleck
+            Color.White.copy(alpha = 0.54f),
+            radius = (grainRadius * 0.34f).coerceAtLeast(0.28f),
+            center = spotCenter + Offset(-grainRadius * 0.45f, -grainRadius * 0.48f)
         )
-        drawCircle(
-            Color.White.copy(alpha = 0.62f),
-            radius = (radius * 0.022f).coerceAtLeast(0.4f),
-            center = fleck + Offset(-radius * 0.025f, -radius * 0.035f)
-        )
+        if (index % 4 == 0) {
+            val streakLength = grainRadius * 1.9f
+            drawLine(
+                Color.White.copy(alpha = 0.24f),
+                start = spotCenter + Offset(-streakLength * 0.5f, -grainRadius * 0.18f),
+                end = spotCenter + Offset(streakLength * 0.5f, grainRadius * 0.18f),
+                strokeWidth = (grainRadius * 0.38f).coerceAtLeast(0.35f)
+            )
+        }
     }
 }
-
 @androidx.compose.runtime.Composable
 private fun TransferProgressBanner(
     progress: Float,

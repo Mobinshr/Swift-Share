@@ -73,6 +73,10 @@ internal object WifiPairingStore {
         persist(context, all(context).filterNot { it.deviceId == deviceId })
     }
 
+    fun clear(context: Context) {
+        persist(context, emptyList())
+    }
+
     private fun persist(context: Context, peers: List<WifiPeer>) {
         val array = JSONArray()
         peers.forEach { item ->

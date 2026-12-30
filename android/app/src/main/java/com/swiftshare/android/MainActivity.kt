@@ -412,6 +412,7 @@ class MainActivity : ComponentActivity() {
                             onShowTransferDetailsChange = { saveUiBooleanPreference("show_transfer_details", it); showTransferDetails = it },
                             onAutoOpenReceivedFilesChange = { saveUiBooleanPreference("auto_open_received_files", it); autoOpenReceivedFiles = it },
                             onSnowfallIntensityChange = { value -> snowfallIntensity = value; getSharedPreferences("swift_share_settings", MODE_PRIVATE).edit().putString("snowfall_intensity", value).apply() },
+                            onDiscoverDevices = { discoverWifiPeers() },
                             onClearPairedDevices = {
                                 if (!sendInProgress && !incomingFileTransferActive && incomingDeviceName == null) {
                                     WifiPairingStore.clear(this)
@@ -596,7 +597,7 @@ class MainActivity : ComponentActivity() {
         // Network listeners are started only after a usable phone-hotspot
         // address is known, rather than binding to every device interface at startup.
         wifiHotspotStatus = "برای میزبانی گروه، گزینه «ایجاد گروه» را بزن."
-        discoverWifiPeers()
+        if (autoDeviceDiscoveryEnabled) discoverWifiPeers()
     }
 
 

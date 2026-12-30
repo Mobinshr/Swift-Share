@@ -703,7 +703,7 @@ public sealed partial class MainWindow : Window
             {
                 _snowballs.Remove(ball);
                 SnowOverlayCanvas.Children.Remove(ball.Shape);
-            SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
+                SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
                 continue;
             }
 
@@ -728,7 +728,7 @@ public sealed partial class MainWindow : Window
                     ball.Radius);
                 _snowballs.Remove(ball);
                 SnowOverlayCanvas.Children.Remove(ball.Shape);
-            SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
+                SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
                 if (ReferenceEquals(_buildingSnowball, ball))
                     _buildingSnowball = null;
                 if (ReferenceEquals(_heldSnowball, ball))
@@ -792,6 +792,7 @@ public sealed partial class MainWindow : Window
     {
         _snowballs.Remove(ball);
         SnowOverlayCanvas.Children.Remove(ball.Shape);
+        SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
         if (ReferenceEquals(_buildingSnowball, ball))
             _buildingSnowball = null;
         if (ReferenceEquals(_heldSnowball, ball))
@@ -1141,7 +1142,7 @@ public sealed partial class MainWindow : Window
                 {
                     _snowballs.Remove(ball);
                     SnowOverlayCanvas.Children.Remove(ball.Shape);
-            SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
+                    SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
                 }
                 _buildingSnowball = null;
                 break;
@@ -1211,7 +1212,7 @@ public sealed partial class MainWindow : Window
                 {
                     _snowballs.Remove(ball);
                     SnowOverlayCanvas.Children.Remove(ball.Shape);
-            SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
+                    SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
                 }
 
                 UpdateSnowVisuals();
@@ -1237,7 +1238,7 @@ public sealed partial class MainWindow : Window
                 {
                     _snowballs.Remove(_buildingSnowball);
                     SnowOverlayCanvas.Children.Remove(_buildingSnowball.Shape);
-            SnowOverlayCanvas.Children.Remove(_buildingSnowball.ContactShadow);
+                    SnowOverlayCanvas.Children.Remove(_buildingSnowball.ContactShadow);
                 }
                 else
                 {
@@ -1328,7 +1329,7 @@ public sealed partial class MainWindow : Window
             {
                 _snowballs.Remove(_buildingSnowball);
                 SnowOverlayCanvas.Children.Remove(_buildingSnowball.Shape);
-            SnowOverlayCanvas.Children.Remove(_buildingSnowball.ContactShadow);
+                SnowOverlayCanvas.Children.Remove(_buildingSnowball.ContactShadow);
             }
         }
         _heldSnowball = null;

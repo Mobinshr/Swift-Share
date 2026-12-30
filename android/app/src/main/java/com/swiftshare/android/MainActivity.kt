@@ -412,7 +412,10 @@ class MainActivity : ComponentActivity() {
                             onShowTransferDetailsChange = { saveUiBooleanPreference("show_transfer_details", it); showTransferDetails = it },
                             onAutoOpenReceivedFilesChange = { saveUiBooleanPreference("auto_open_received_files", it); autoOpenReceivedFiles = it },
                             onSnowfallIntensityChange = { value -> snowfallIntensity = value; getSharedPreferences("swift_share_settings", MODE_PRIVATE).edit().putString("snowfall_intensity", value).apply() },
-                            onDiscoverDevices = { discoverWifiPeers() },
+                            onDiscoverDevices = {
+                                showSettings = false
+                                discoverWifiPeers()
+                            },
                             onClearPairedDevices = {
                                 if (!sendInProgress && !incomingFileTransferActive && incomingDeviceName == null) {
                                     WifiPairingStore.clear(this)

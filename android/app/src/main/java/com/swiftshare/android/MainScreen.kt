@@ -1274,11 +1274,11 @@ private fun SnowfallCanvas(
         }
 
         snowballs.forEach { ball ->
-            drawRealisticSnowball(ball.center, ball.radiusPx, ball.rotationRadians)
+            drawRealisticSnowball(ball.center, ball.radiusPx, ball.rotationRadians, ball.isOnSnowPile)
         }
 
         if (buildingRadius > 0f) {
-            drawRealisticSnowball(buildingCenter, buildingRadius, frame * 0.025f)
+            drawRealisticSnowball(buildingCenter, buildingRadius, frame * 0.025f, true)
         }
     }
 }
@@ -1286,21 +1286,24 @@ private fun SnowfallCanvas(
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRealisticSnowball(
     center: Offset,
     radius: Float,
-    rotationRadians: Float
+    rotationRadians: Float,
+    isRestingOnSnow: Boolean
 ) {
     if (radius <= 0.5f) return
 
-    // A soft, flattened contact shadow makes the ball feel grounded on the snow.
-    drawOval(
-        color = Color(0xFF536F80).copy(alpha = 0.22f),
-        topLeft = Offset(center.x - radius * 0.94f, center.y + radius * 0.48f),
-        size = androidx.compose.ui.geometry.Size(radius * 1.88f, radius * 0.56f)
-    )
-    drawOval(
-        color = Color(0xFF536F80).copy(alpha = 0.16f),
-        topLeft = Offset(center.x - radius * 0.66f, center.y + radius * 0.52f),
-        size = androidx.compose.ui.geometry.Size(radius * 1.32f, radius * 0.34f)
-    )
+    // Contact shadows belong to resting balls, not to balls currently held or flying.
+    if (isRestingOnSnow) {
+        drawOval(
+            color = Color(0xFF536F80).copy(alpha = 0.22f),
+            topLeft = Offset(center.x - radius * 0.94f, center.y + radius * 0.48f),
+            size = androidx.compose.ui.geometry.Size(radius * 1.88f, radius * 0.56f)
+        )
+        drawOval(
+            color = Color(0xFF536F80).copy(alpha = 0.16f),
+            topLeft = Offset(center.x - radius * 0.66f, center.y + radius * 0.52f),
+            size = androidx.compose.ui.geometry.Size(radius * 1.32f, radius * 0.34f)
+        )
+    }
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(

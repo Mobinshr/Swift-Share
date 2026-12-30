@@ -867,7 +867,7 @@ public sealed partial class MainWindow : Window
             ball.Shape.Visibility = Visibility.Visible;
             ball.ContactShadow.Width = diameter * 1.65;
             ball.ContactShadow.Height = diameter * 0.40;
-            ball.ContactShadow.Opacity = ball.IsOnSnowPile && !ball.IsFlying ? 0.22 : 0;
+            ball.ContactShadow.Opacity = ball.Radius >= 6 && ball.IsOnSnowPile && !ball.IsFlying ? 0.22 : 0;
             Canvas.SetLeft(ball.ContactShadow, ball.X - ball.ContactShadow.Width * 0.5);
             Canvas.SetTop(ball.ContactShadow, ball.Y + ball.Radius * 0.82);
             Canvas.SetLeft(ball.Shape, Math.Clamp(ball.X - ball.Radius, 0, Math.Max(0, width - diameter)));

@@ -97,6 +97,46 @@ public sealed partial class MainWindow
             FlowDirection = flowDirection
         };
         AlignSettingsControl(autoUpdates);
+        var autoDiscovery = new CheckBox
+        {
+            Content = AppLocalization.T("جست‌وجوی خودکار دستگاه‌های جفت‌شده", "Automatically discover paired devices"),
+            IsChecked = _preferences.AutoDiscoverDevices,
+            FlowDirection = flowDirection
+        };
+        AlignSettingsControl(autoDiscovery);
+        var showTransferDetails = new CheckBox
+        {
+            Content = AppLocalization.T("نمایش جزئیات و زمان باقی‌ماندهٔ انتقال", "Show transfer details and estimated time remaining"),
+            IsChecked = _preferences.ShowTransferDetails,
+            FlowDirection = flowDirection
+        };
+        AlignSettingsControl(showTransferDetails);
+        var autoOpenReceivedFiles = new CheckBox
+        {
+            Content = AppLocalization.T("بازکردن خودکار فایل پس از دریافت", "Automatically open received files"),
+            IsChecked = _preferences.AutoOpenReceivedFiles,
+            FlowDirection = flowDirection
+        };
+        AlignSettingsControl(autoOpenReceivedFiles);
+        var snowIntensity = new ComboBox
+        {
+            Width = 300,
+            MinHeight = 40,
+            FontSize = 13,
+            FlowDirection = flowDirection
+        };
+        AlignSettingsControl(snowIntensity);
+        snowIntensity.HorizontalAlignment = contentAlignment;
+        snowIntensity.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        snowIntensity.Items.Add(MakeSettingsOption(AppLocalization.T("کم", "Low")));
+        snowIntensity.Items.Add(MakeSettingsOption(AppLocalization.T("معمولی", "Normal")));
+        snowIntensity.Items.Add(MakeSettingsOption(AppLocalization.T("زیاد", "High")));
+        snowIntensity.SelectedIndex = _preferences.SnowfallIntensity switch
+        {
+            "low" => 0,
+            "high" => 2,
+            _ => 1
+        };
         var uiAnimations = new CheckBox
         {
             Content = AppLocalization.T("بازخورد نرم دکمه‌ها", "Soft button press animations"),
@@ -248,6 +288,36 @@ public sealed partial class MainWindow
             HorizontalContentAlignment = contentAlignment
         };
 
+        var savedPeerCount = WifiPairingStore.GetPeers().Count;
+        var pairedDeviceSummary = MakeSettingsLabel(
+            AppLocalization.T($"دستگاه‌های جفت‌شده: {savedPeerCount}", $"Paired devices: {savedPeerCount}"));
+        var clearPairedDevices = MakeActionButton(AppLocalization.T("حذف همه دستگاه‌های جفت‌شده", "Forget all paired devices"));
+        clearPairedDevices.IsEnabled = savedPeerCount > 0 && _sendCancellation is null && _incomingTransferSemaphore.CurrentCount > 0;
+        clearPairedDevices.Click += async (_, _) =>
+        {
+            var confirmation = new ContentDialog
+            {
+                Title = AppLocalization.T("حذف دستگاه‌های جفت‌شده", "Forget paired devices"),
+                Content = AppLocalization.T(
+                    "همه اطلاعات جفت‌سازی ذخیره‌شده حذف می‌شود و برای انتقال دوباره باید دستگاه‌ها را مجدداً جفت‌سازی کنی.",
+                    "All saved pairing records will be removed. Devices must be paired again before transferring files."),
+                PrimaryButtonText = AppLocalization.T("حذف", "Forget"),
+                CloseButtonText = AppLocalization.T("لغو", "Cancel"),
+                DefaultButton = ContentDialogButton.Close,
+                XamlRoot = RootGrid.XamlRoot
+            };
+            if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
+            var removed = WifiPairingStore.ClearAll();
+            _wifiDevices.Clear();
+            GroupDevicesList.SelectedItem = null;
+            UpdateDeviceUi();
+            pairedDeviceSummary.Text = AppLocalization.T("دستگاه‌های جفت‌شده: 0", "Paired devices: 0");
+            clearPairedDevices.IsEnabled = false;
+            WifiStatusText.Text = AppLocalization.T(
+                $"اطلاعات {removed} دستگاه حذف شد؛ برای انتقال دوباره جفت‌سازی را انجام بده.",
+                $"Forgot {removed} paired device(s). Pair again before transferring.");
+        };
+
         var panel = new StackPanel
         {
             Spacing = 13,
@@ -263,6 +333,9 @@ public sealed partial class MainWindow
         panel.Children.Add(MakeSettingsLabel("زبان برنامه", "App language"));
         panel.Children.Add(language);
         panel.Children.Add(autoUpdates);
+        panel.Children.Add(autoDiscovery);
+        panel.Children.Add(pairedDeviceSummary);
+        panel.Children.Add(clearPairedDevices);
         panel.Children.Add(MakeSettingsLabel("پوشهٔ ذخیرهٔ فایل‌ها", "File save folder"));
         panel.Children.Add(saveFolder);
         panel.Children.Add(new Border
@@ -274,8 +347,12 @@ public sealed partial class MainWindow
         AddHeading("تجربهٔ کاربری و نمایش", "Interaction and display");
         panel.Children.Add(uiAnimations);
         panel.Children.Add(keepDisplayAwake);
+        panel.Children.Add(showTransferDetails);
+        panel.Children.Add(autoOpenReceivedFiles);
         panel.Children.Add(snowEffect);
         panel.Children.Add(snowEffectHint);
+        panel.Children.Add(MakeSettingsLabel("شدت بارش برف", "Snowfall intensity"));
+        panel.Children.Add(snowIntensity);
         panel.Children.Add(new Border
         {
             Height = 1,
@@ -322,6 +399,7 @@ public sealed partial class MainWindow
         AttachSoftButtonInteraction(copyReport);
         AttachSoftButtonInteraction(export);
         AttachSoftButtonInteraction(deleteLogs);
+        AttachSoftButtonInteraction(clearPairedDevices);
 
         var settingsScrollViewer = new ScrollViewer
         {
@@ -368,6 +446,15 @@ public sealed partial class MainWindow
 
         _preferences.Language = language.SelectedIndex == 1 ? "en" : "fa";
         _preferences.AutoCheckUpdates = autoUpdates.IsChecked == true;
+        _preferences.AutoDiscoverDevices = autoDiscovery.IsChecked == true;
+        _preferences.ShowTransferDetails = showTransferDetails.IsChecked == true;
+        _preferences.AutoOpenReceivedFiles = autoOpenReceivedFiles.IsChecked == true;
+        _preferences.SnowfallIntensity = snowIntensity.SelectedIndex switch
+        {
+            0 => "low",
+            2 => "high",
+            _ => "normal"
+        };
         _preferences.UiAnimationsEnabled = uiAnimations.IsChecked == true;
         _preferences.KeepDisplayAwakeDuringTransfer = keepDisplayAwake.IsChecked == true;
         _preferences.SnowEffectEnabled = snowEffect.IsChecked == true;
@@ -384,11 +471,19 @@ public sealed partial class MainWindow
         Directory.CreateDirectory(_preferences.SaveFolder);
         _preferences.Save();
         ConfigureSnowEffect(_preferences.SnowEffectEnabled);
+        ApplyTransferDetailsVisibility();
         RefreshTransferExecutionState();
         AppDiagnostics.Configure(_preferences.DiagnosticsEnabled, _preferences.DiagnosticsLevel);
         AppLocalization.Apply(_preferences.Language);
         ApplyLanguageToUi();
         StatusText.Text = AppLocalization.T("تنظیمات ذخیره شد.", "Settings saved.");
+    }
+
+    private void ApplyTransferDetailsVisibility()
+    {
+        var visibility = _preferences.ShowTransferDetails ? Visibility.Visible : Visibility.Collapsed;
+        TransferEtaText.Visibility = visibility;
+        TransferBytesText.Visibility = visibility;
     }
 
     private async Task ExportDiagnosticsAsync()

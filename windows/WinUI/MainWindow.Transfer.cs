@@ -303,7 +303,7 @@ public sealed partial class MainWindow
                             }
                             catch (Exception openError)
                             {
-                                AppDiagnostics.Warning("Wi-Fi", "Received file could not be opened automatically.", openError);
+                                AppDiagnostics.Warning("Wi-Fi", "Received file could not be opened automatically: " + openError.Message);
                             }
                         }
                         WifiStatusText.Text = AppLocalization.T("فایل دریافت و تأیید شد: ", "File received and verified: ") +

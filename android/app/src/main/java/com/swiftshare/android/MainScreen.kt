@@ -308,6 +308,7 @@ internal fun MainScreen(
         mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
     }
     val waitingWifiIconBounds = waitingWifiIconBoundsState.value
+    val screenOriginState = remember { mutableStateOf(Offset.Zero) }
     val snowCoveredWifiArcs = if (
         !connected && snowEffectEnabled && waitingWifiIconBounds.width > 0f &&
         snowGroundYState.floatValue > 0f &&
@@ -553,7 +554,9 @@ internal fun MainScreen(
     }
 
     Box(
-        modifier = Modifier.fillMaxSize().pointerInput(snowEffectEnabled, connected) {
+        modifier = Modifier.fillMaxSize()
+            .onGloballyPositioned { screenOriginState.value = it.positionInRoot() }
+            .pointerInput(snowEffectEnabled, connected) {
             if (snowEffectEnabled && !connected) {
                 awaitEachGesture {
                     val down = awaitFirstDown(
@@ -793,6 +796,10 @@ internal fun MainScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item { HomeTopBar(updateAvailable, hasUnreadChatMessages, onOpenUpdates, onOpenSettings, onOpenChat) }
+            if (!connected) {
+                // Push the waiting indicator and card down to leave more sky for the snow.
+                item { Spacer(Modifier.fillParentMaxHeight(0.18f)) }
+            }
             item {
                 ConnectionStatusBanner(
                     connected = connected,
@@ -871,13 +878,15 @@ internal fun MainScreen(
                 snowCoveredArcCount = snowCoveredWifiArcs,
                 tint = SharePalette.Primary,
                 modifier = Modifier
+                    // Absolute: in RTL the default TopStart is the right edge, which pushed the icon off screen.
+                    .align(androidx.compose.ui.AbsoluteAlignment.TopLeft)
                     .size(
                         with(density) { waitingWifiIconBounds.width.toDp() },
                         with(density) { waitingWifiIconBounds.height.toDp() }
                     )
                     .graphicsLayer {
-                        translationX = waitingWifiIconBounds.left
-                        translationY = waitingWifiIconBounds.top
+                        translationX = waitingWifiIconBounds.left - screenOriginState.value.x
+                        translationY = waitingWifiIconBounds.top - screenOriginState.value.y
                     }
             )
         }
@@ -1151,6 +1160,9 @@ private fun ConnectionStatusBanner(
                 }
             }
         } else {
+            DisposableEffect(Unit) {
+                onDispose { onWifiIconPositioned(androidx.compose.ui.geometry.Rect.Zero) }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

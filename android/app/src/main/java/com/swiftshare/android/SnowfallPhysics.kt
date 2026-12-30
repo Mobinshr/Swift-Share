@@ -84,6 +84,21 @@ internal object SnowfallPhysics {
     fun surfaceYAt(groundY: Float, profile: FloatArray, x: Float, left: Float, right: Float): Float =
         surfaceY(groundY, depthAtX(profile, x, left, right))
 
+    /**
+     * Counts the Wi-Fi arcs reached by a rising snow surface, from the lowest arc upward.
+     * Coordinates use the same top-down pixel space as Compose layout bounds.
+     */
+    fun coveredWifiArcCount(snowSurfaceY: Float, iconTopY: Float, iconHeight: Float): Int {
+        if (!snowSurfaceY.isFinite() || !iconTopY.isFinite() ||
+            !iconHeight.isFinite() || iconHeight <= 0f
+        ) return 0
+
+        val arcLevelsFromBottom = floatArrayOf(0.74f, 0.54f, 0.34f)
+        return arcLevelsFromBottom.count { level ->
+            snowSurfaceY <= iconTopY + iconHeight * level
+        }
+    }
+
     fun accumulateAt(
         profile: FloatArray,
         index: Int,

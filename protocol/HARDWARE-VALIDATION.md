@@ -1,6 +1,10 @@
 # Swift Share hardware validation
 
-The automated test suite covers protocol logic, cryptographic record exchange, filename handling, network selection policies, QR generation, application startup, and Windows installer upgrades. It does **not** prove that an OEM hotspot, physical Wi-Fi adapter, or Android-to-Windows transfer works on real hardware.
+The automated test suite covers protocol logic, filename handling, network selection policies, QR generation, application startup, and Windows installer upgrades. Android emulator instrumentation additionally checks the MediaStore receive/commit path. These checks do **not** prove that an OEM hotspot, physical Wi-Fi adapter, or Android-to-Windows transfer works on real hardware.
+
+## Current validation status
+
+No completed physical-device validation record is currently committed in this repository. Therefore, a green GitHub Actions run must not be described as hardware validation. The required matrix below remains outstanding until dated results are recorded.
 
 Use this checklist before describing a release as hardware-validated.
 
@@ -28,6 +32,12 @@ Use this checklist before describing a release as hardware-validated.
 - From Windows, initiate an incoming file transfer while the Android app is showing the Conversation page and while Settings is open. In both cases, the Android approval dialog must appear above the current screen; accept the request and verify the file and SHA-256 acknowledgement complete.
 
 ## Record each run
+
+Add one row per physical-device combination after completing the checks. Do not mark a row successful based only on emulator or CI results.
+
+| Date (UTC) | App version | Device / Wi-Fi adapter | OS build | Hotspot type | Direction and file cases | Result | Diagnostic reference |
+|---|---|---|---|---|---|---|---|
+| — | — | — | — | — | — | Not yet recorded | — |
 
 Record the app version, device model, Android/Windows build, Wi-Fi adapter, hotspot type (automatic local-only or manual), file size, direction, result, and diagnostic log. Redact invitation payloads and pairing material before sharing logs.
 

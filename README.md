@@ -2,6 +2,8 @@
 
 Direct file transfer between Android and Windows over a phone-hosted local Wi-Fi hotspot.
 
+> **Security notice:** The current Wi-Fi transport is unencrypted and does not cryptographically authenticate the remote device. Use only a private hotspot that you control, and do not send confidential or sensitive files or messages.
+
 This page describes the project and stays version-independent. Release-specific changes and downloads are listed on the GitHub Releases page.
 
 
@@ -9,7 +11,7 @@ This page describes the project and stays version-independent. Release-specific 
 
 - **Android:** Kotlin, Android 10 (API 29) and newer.
 - **Windows:** C# / WinUI 3 with Windows App SDK, x64. Distributed as one self-contained per-user Setup installer; no separate .NET or Windows App SDK installation and no administrator rights are required.
-- **Transport:** Direct TCP file transfer over the Android phone's local Wi-Fi hotspot. The current transport does not encrypt network traffic.
+- **Transport:** Direct TCP file transfer over the Android phone's local Wi-Fi hotspot. The current transport provides neither in-transit encryption nor cryptographic peer authentication.
 - **Integrity:** SHA-256 is checked while receiving; a file is finalized only after its digest matches.
 - **Updates:** Both apps use the latest stable GitHub Release metadata, select the exact versioned platform package, and verify its SHA-256 digest before installation.
 - **Android interface:** Refreshed Material 3 dark interface focused on Wi-Fi group pairing, file transfer, and reorganized settings.
@@ -35,7 +37,7 @@ On Windows, allow Swift Share through Windows Defender Firewall on **Private net
 
 ### Wi-Fi transport status
 
-Starting with **v4.1.0**, the encrypted session layer has been removed from both clients for compatibility diagnosis. Wi-Fi peer identity, commands, filenames, file sizes, payload bytes, and acknowledgements travel over ordinary TCP without network encryption or cryptographic peer authentication.
+The current release line uses raw TCP for compatibility diagnosis. The former encrypted session layer has not been restored. Wi-Fi peer identity, commands, filenames, file sizes, payload bytes, and acknowledgements travel over ordinary TCP without network encryption or cryptographic peer authentication.
 
 This means:
 
@@ -96,6 +98,10 @@ Never commit the keystore or its passwords to this public repository, put them i
 - To prepare the next release, update only the root `VERSION` file to the next semantic version and merge the change to `main`. Do not create tags manually.
 
 Starting with v1.0.0, releases are published as standard stable GitHub Releases after the automated Android and Windows test/build jobs pass.
+
+## Hardware validation
+
+GitHub Actions success confirms automated builds, unit tests, emulator checks, and installer smoke tests only. It does not establish compatibility with a physical OEM hotspot, phone, or laptop Wi-Fi adapter. See [the hardware-validation matrix](protocol/HARDWARE-VALIDATION.md); do not describe a release as hardware-validated until a dated physical-device record is added there.
 
 ## Compatibility
 

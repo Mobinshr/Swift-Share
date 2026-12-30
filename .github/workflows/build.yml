@@ -2,7 +2,7 @@ name: Build, test and release Swift Share
 
 on:
   push:
-    branches: [main, refactor/winui3-remove-webshare]
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
@@ -20,7 +20,8 @@ concurrency:
 jobs:
   android:
     name: Android tests and debug APK
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -59,6 +60,22 @@ jobs:
               raise SystemExit(f"The {heading} section must contain at least one bullet.")
           print(f"Validated changelog section for {version}.")
           PY
+      - name: Enable KVM for the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Android API 29 MediaStore integration tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: gradle -p android :app:connectedDebugAndroidTest --no-daemon
       - name: Verify shared Android vector launcher icon
         shell: bash
         run: |
@@ -768,6 +785,10 @@ jobs:
             ["feature/v0.3.0-wifi-settings-localization"]="07ed4d79091fcab790f8df4c6a271dae3a9c49d4"
             ["fix/wifi-only-transfer-hardening"]="5a3afed0d1c99e0d9d8e636e4182788c23fefd47"
             ["maintenance/protocol-docs-release-notes"]="ab00fadcf193e5c94bbbac1c5a3316b0ad678242"
+            # Reviewed 2026-12-30: stale, no open PR, and superseded by main.
+            ["ci/validate-winui3-setup"]="b021ffbc67d41c54225cad43f9404a8d69a01d3d"
+            ["refactor/winui3-remove-webshare"]="cfc4da817832bf53f0f95e6cc6feff60a522f49b"
+            ["release/4.0.0-hardening"]="517c1862e8065c594f96f20da2b49a2aee04f9dd"
           )
           for branch in "${!audited_obsolete_branches[@]}"; do
             current_sha="$(jq -r --arg name "$branch" '[.[] | select(.name == $name) | .commit.sha][0] // empty' <<< "$branches_after_merged_cleanup")"

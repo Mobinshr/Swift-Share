@@ -344,7 +344,9 @@ internal fun MainScreen(
                     val supportWidth = (snowRight - snowLeft).coerceAtLeast(1f)
                     if (!snowflakesInitializedState.value && snowSupportMeasured) {
                         snowflakes.forEachIndexed { index, flake ->
-                            flake.yPx = groundY * index / snowflakes.size.toFloat()
+                            flake.yPx = SnowfallPhysics.staggeredSnowflakeSpawnY(
+                                index, snowflakes.size, height
+                            )
                             flake.xPx = snowLeft + supportWidth * (0.14f + flake.normalizedX * 0.72f)
                         }
                         snowflakesInitializedState.value = true

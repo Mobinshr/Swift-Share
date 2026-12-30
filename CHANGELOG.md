@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [4.3.16]
+
+- Fix Windows snowballs disappearing immediately after release: hover snow brushing now removes snowdrift only and never deletes interactive snowballs under the pointer.
+- Explicitly settle a newly built Windows snowball onto the snow pile after a gentle release, while preserving flick-to-throw behavior.
+- Start Android and Windows snowfall in a staggered stream above the viewport so flakes continuously enter from the top instead of appearing initially throughout the screen.
+- Reduce Windows snowflake glyph sizes by about one quarter while preserving their six-armed shape and drift animation.
+- Add Android and Windows regression tests for staggered top-edge snowfall spawning.
+
 ## [4.3.15]
 
 - Give snowballs a more natural packed-snow surface with irregular grain, tiny highlights, soft compressed streaks, and more dimensional lighting on Android and Windows.

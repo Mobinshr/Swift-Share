@@ -177,7 +177,7 @@ public sealed partial class MainWindow : Window
         _wifiDiscoveryTimer.IsRepeating = true;
         _wifiDiscoveryTimer.Tick += async (_, _) =>
         {
-            if (_isDiscovering || _sendCancellation is not null) return;
+            if (!_preferences.AutoDiscoverDevices || _isDiscovering || _sendCancellation is not null) return;
             if (WifiServiceActivationPolicy.ShouldDiscoverPeers(
                     _wifiConnectionRequested, AreWifiServicesReady))
             {
@@ -230,6 +230,7 @@ public sealed partial class MainWindow : Window
         {
             AttachSoftButtonInteractions(RootGrid);
             ConfigureSnowEffect(_preferences.SnowEffectEnabled);
+            ApplyTransferDetailsVisibility();
             _greetingTimer.Start();
             if (_isStarted) return;
             _isStarted = true;

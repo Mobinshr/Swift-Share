@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [4.3.15]
+
+- Give snowballs a more natural packed-snow surface with irregular grain, tiny highlights, soft compressed streaks, and more dimensional lighting on Android and Windows.
+- Add a soft contact shadow and use the same deterministic texture layout on both platforms; keep texture rotating with the snowball's spin.
+- Add Android and Windows regression tests ensuring the texture remains inside the ball and avoids a repetitive, evenly spaced pattern.
+
 ## [4.3.14]
 
 - Prevent newly formed snowballs from disappearing when the collected snow produces a radius just below the old six-pixel cutoff; any real collected snow is retained as a visible resting ball.

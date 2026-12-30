@@ -2,6 +2,7 @@ package com.swiftshare.android
 
 internal data class SnowScoopResult(val profile: FloatArray, val removedDepth: Float, val removedMass: Float)
 internal data class SnowReturnVelocity(val x: Float, val y: Float)
+internal data class SnowballTextureSpot(val x: Float, val y: Float, val size: Float, val opacity: Float)
 
 internal object SnowfallPhysics {
     const val PROFILE_SEGMENTS = 64
@@ -231,6 +232,19 @@ internal object SnowfallPhysics {
             remainingMass -= distributed
         }
         return next
+    }
+
+    fun snowballTextureSpot(index: Int, count: Int = 20): SnowballTextureSpot {
+        require(count > 0 && index in 0 until count)
+        val angle = index * 2.3999631f + kotlin.math.sin(index * 1.71f) * 0.14f
+        val radialJitter = 0.93f + 0.07f * kotlin.math.cos(index * 2.17f)
+        val radial = kotlin.math.sqrt((index + 0.5f) / count.toFloat()) * 0.78f * radialJitter
+        return SnowballTextureSpot(
+            x = kotlin.math.cos(angle) * radial,
+            y = kotlin.math.sin(angle) * radial,
+            size = 0.018f + (index * 7 % 6) * 0.004f,
+            opacity = 0.20f + (index * 5 % 7) * 0.025f
+        )
     }
 
     fun retainedSnowballRadius(currentRadius: Float, collectedSnowMass: Float, minimumVisibleRadius: Float): Float? {

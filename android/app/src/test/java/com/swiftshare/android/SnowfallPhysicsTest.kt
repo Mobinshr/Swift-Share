@@ -121,6 +121,14 @@ class SnowfallPhysicsTest {
     }
 
     @Test
+    fun snowballTextureSpotsAreIrregularAndStayInsideTheSphere() {
+        val spots = (0 until 20).map { SnowfallPhysics.snowballTextureSpot(it) }
+        assertTrue(spots.all { kotlin.math.sqrt(it.x * it.x + it.y * it.y) <= 0.8f })
+        assertTrue(spots.map { it.size }.distinct().size > 1)
+        assertEquals(20, spots.map { it.x to it.y }.distinct().size)
+    }
+
+    @Test
     fun aPartiallyBuiltSnowballIsKeptAtTheMinimumVisibleSizeWhenSnowWasCollected() {
         assertEquals(6f, SnowfallPhysics.retainedSnowballRadius(2f, 0.4f, 6f)!!, 0.0001f)
         assertEquals(12f, SnowfallPhysics.retainedSnowballRadius(12f, 0f, 6f)!!, 0.0001f)

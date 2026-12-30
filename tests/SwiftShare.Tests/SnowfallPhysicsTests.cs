@@ -194,6 +194,18 @@ public sealed class SnowfallPhysicsTests
     }
 
     [Fact]
+    public void SnowballTextureSpotsAreIrregularAndStayInsideTheSphere()
+    {
+        var spots = Enumerable.Range(0, 20)
+            .Select(index => SnowfallPhysics.SnowballTextureSpotAt(index))
+            .ToArray();
+
+        Assert.All(spots, spot => Assert.True(Math.Sqrt(spot.X * spot.X + spot.Y * spot.Y) <= 0.8d));
+        Assert.True(spots.Select(spot => spot.Size).Distinct().Count() > 1);
+        Assert.Equal(20, spots.Select(spot => (spot.X, spot.Y)).Distinct().Count());
+    }
+
+    [Fact]
     public void APartiallyBuiltSnowballIsKeptAtTheMinimumVisibleSizeWhenSnowWasCollected()
     {
         Assert.Equal(6d, SnowfallPhysics.RetainedSnowballRadius(2d, 0.4d, 6d));

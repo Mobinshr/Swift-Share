@@ -7,6 +7,10 @@
 - Record that physical-device validation remains outstanding until results are entered in the hardware matrix.
 - Audit and automatically prune three stale pre-release branches only when their audited tip SHAs still match.
 
+## [4.3.20]
+
+- Restore the Android waiting-for-connection indicator to the original rounded Wi-Fi icon while preserving progressive snow-triggered red coloring.
+
 ## [4.3.19]
 
 - Fix the Android waiting-for-connection Wi-Fi icon being placed off screen in right-to-left layout.

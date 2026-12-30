@@ -121,6 +121,14 @@ class SnowfallPhysicsTest {
     }
 
     @Test
+    fun snowflakesEnterFromAboveTheViewportInAStaggeredStream() {
+        assertEquals(0f, SnowfallPhysics.staggeredSnowflakeSpawnY(0, 4, 800f), 0.0001f)
+        assertEquals(-200f, SnowfallPhysics.staggeredSnowflakeSpawnY(1, 4, 800f), 0.0001f)
+        assertEquals(-600f, SnowfallPhysics.staggeredSnowflakeSpawnY(3, 4, 800f), 0.0001f)
+        assertEquals(0f, SnowfallPhysics.staggeredSnowflakeSpawnY(2, 4, -10f), 0.0001f)
+    }
+
+    @Test
     fun snowballTextureSpotsAreIrregularAndStayInsideTheSphere() {
         val spots = (0 until 20).map { SnowfallPhysics.snowballTextureSpot(it) }
         assertTrue(spots.all { kotlin.math.sqrt(it.x * it.x + it.y * it.y) <= 0.8f })

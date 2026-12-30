@@ -544,7 +544,7 @@ public sealed partial class MainWindow : Window
 
         while (_snowflakes.Count < 42)
         {
-            var size = 6.5d + _snowRandom.NextDouble() * 8d;
+            var size = 5.0d + _snowRandom.NextDouble() * 5.5d;
             var shape = CreateSnowflakeGlyph(size, out var rotation);
             var snowBounds = ConnectionSnowBounds;
             var spawnWidth = Math.Max(1d, snowBounds.Width * 0.72d);
@@ -590,9 +590,11 @@ public sealed partial class MainWindow : Window
         var groundY = SnowGroundY;
         if (!_snowflakesInitialized)
         {
-            foreach (var flake in _snowflakes)
+            for (var index = 0; index < _snowflakes.Count; index++)
             {
-                flake.Y = _snowRandom.NextDouble() * groundY;
+                var flake = _snowflakes[index];
+                flake.Y = SnowfallPhysics.StaggeredSnowflakeSpawnY(
+                    index, _snowflakes.Count, height);
                 flake.X = snowBounds.X + snowBounds.Width * (0.14d + _snowRandom.NextDouble() * 0.72d) -
                     flake.Shape.Width * 0.5d;
             }
@@ -1204,17 +1206,8 @@ public sealed partial class MainWindow : Window
                 if (segment.HasValue)
                     SnowfallPhysics.EraseAt(_snowProfile, segment.Value, distance * 0.20);
 
-                foreach (var ball in _snowballs.Where(ball =>
-                    !ball.IsFlying &&
-                    Math.Sqrt(
-                        Math.Pow(position.X - ball.X, 2) +
-                        Math.Pow(position.Y - ball.Y, 2)) <= ball.Radius + 16).ToArray())
-                {
-                    _snowballs.Remove(ball);
-                    SnowOverlayCanvas.Children.Remove(ball.Shape);
-                    SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
-                }
-
+                // Hover brushing only carves the snowdrift. Keep interactive snowballs intact:
+                // the released ball is usually still directly under the cursor at this moment.
                 UpdateSnowVisuals();
             }
         }
@@ -1259,6 +1252,14 @@ public sealed partial class MainWindow : Window
                             _buildingSnowball.VelocityX / Math.Max(_buildingSnowball.Radius, 5) * 0.82;
                         _buildingSnowball.IsOnSnowPile = false;
                         _buildingSnowball.IsFlying = true;
+                    }
+                    else
+                    {
+                        _buildingSnowball.VelocityX = 0;
+                        _buildingSnowball.VelocityY = 0;
+                        _buildingSnowball.AngularVelocity = 0;
+                        _buildingSnowball.IsFlying = false;
+                        _buildingSnowball.IsOnSnowPile = true;
                     }
                 }
             }

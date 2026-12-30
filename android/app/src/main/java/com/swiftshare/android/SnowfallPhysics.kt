@@ -234,6 +234,11 @@ internal object SnowfallPhysics {
         return next
     }
 
+    fun staggeredSnowflakeSpawnY(index: Int, count: Int, viewportHeight: Float): Float {
+        require(count > 0 && index in 0 until count)
+        return -viewportHeight.coerceAtLeast(0f) * index / count.toFloat()
+    }
+
     fun snowballTextureSpot(index: Int, count: Int = 20): SnowballTextureSpot {
         require(count > 0 && index in 0 until count)
         val angle = index * 2.3999631f + kotlin.math.sin(index * 1.71f) * 0.14f

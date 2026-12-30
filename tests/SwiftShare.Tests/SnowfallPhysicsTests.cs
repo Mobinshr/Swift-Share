@@ -194,6 +194,15 @@ public sealed class SnowfallPhysicsTests
     }
 
     [Fact]
+    public void SnowflakesEnterFromAboveTheViewportInAStaggeredStream()
+    {
+        Assert.Equal(0d, SnowfallPhysics.StaggeredSnowflakeSpawnY(0, 4, 800d));
+        Assert.Equal(-200d, SnowfallPhysics.StaggeredSnowflakeSpawnY(1, 4, 800d));
+        Assert.Equal(-600d, SnowfallPhysics.StaggeredSnowflakeSpawnY(3, 4, 800d));
+        Assert.Equal(0d, SnowfallPhysics.StaggeredSnowflakeSpawnY(2, 4, -10d));
+    }
+
+    [Fact]
     public void SnowballTextureSpotsAreIrregularAndStayInsideTheSphere()
     {
         var spots = Enumerable.Range(0, 20)

@@ -264,6 +264,16 @@ internal static class SnowfallPhysics
         return travel > 0d ? Math.Clamp((surfaceY - previousBottom) / travel, 0d, 1d) : null;
     }
 
+    internal static double StaggeredSnowflakeSpawnY(int index, int count, double viewportHeight)
+    {
+        if (count <= 0)
+            throw new ArgumentOutOfRangeException(nameof(count));
+        if (index < 0 || index >= count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+
+        return -Math.Max(0d, viewportHeight) * index / count;
+    }
+
     internal static SnowballTextureSpot SnowballTextureSpotAt(int index, int count = 20)
     {
         if (count <= 0)

@@ -98,7 +98,8 @@ public sealed partial class MainWindow : Window
 
     private sealed class SnowflakeVisual
     {
-        public Canvas Shape { get; set; } = new();
+        public FrameworkElement Shape { get; set; } = new Grid();
+        public double Depth { get; set; } = 1d;
         public RotateTransform Rotation { get; set; } = new();
         public double X { get; set; }
         public double Y { get; set; }
@@ -434,10 +435,13 @@ public sealed partial class MainWindow : Window
     {
         if (!ShouldShowSnowfall)
         {
-            ClearSnowEffectState();
+            FadeOutSnowEffect();
             return;
         }
 
+        _snowFade?.Stop();
+        _snowFade = null;
+        SnowOverlayCanvas.Opacity = 1;
         SnowOverlayCanvas.Visibility = Visibility.Visible;
         EnsureSnowVisuals();
         if (_isWindowActive && SnowOverlayCanvas.ActualWidth > 1)
@@ -445,6 +449,42 @@ public sealed partial class MainWindow : Window
             _snowLastFrameUtc = DateTime.UtcNow;
             _snowTimer.Start();
         }
+    }
+
+    private Microsoft.UI.Xaml.Media.Animation.Storyboard? _snowFade;
+
+    private void FadeOutSnowEffect()
+    {
+        if (_snowFade is not null)
+            return;
+        if (SnowOverlayCanvas.Visibility != Visibility.Visible || SnowOverlayCanvas.Children.Count == 0)
+        {
+            ClearSnowEffectState();
+            return;
+        }
+
+        _snowTimer.Stop();
+        var animation = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
+        {
+            From = 1,
+            To = 0,
+            Duration = new Duration(TimeSpan.FromMilliseconds(600))
+        };
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(animation, SnowOverlayCanvas);
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(animation, "Opacity");
+        var fade = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        fade.Children.Add(animation);
+        fade.Completed += (_, _) =>
+        {
+            if (!ReferenceEquals(_snowFade, fade))
+                return;
+            _snowFade = null;
+            ClearSnowEffectState();
+            fade.Stop();
+            SnowOverlayCanvas.Opacity = 1;
+        };
+        _snowFade = fade;
+        fade.Begin();
     }
 
     private void UpdateHourlyGreeting()
@@ -457,32 +497,20 @@ public sealed partial class MainWindow : Window
         HourlyGreetingText.Text = HourlyGreetings[hour];
     }
 
-    private static Canvas CreateSnowflakeGlyph(double size, out RotateTransform rotation)
+    // One Path element per flake; all arms live in a single geometry.
+    private static FrameworkElement CreateSnowflakeGlyph(double size, out RotateTransform rotation)
     {
         var center = size * 0.5d;
         var armLength = size * 0.39d;
-        var thickness = Math.Max(0.8d, size * 0.075d);
         var brush = new SolidColorBrush(Windows.UI.Color.FromArgb(238, 255, 255, 255));
-        var glyph = new Canvas
-        {
-            Width = size,
-            Height = size,
-            IsHitTestVisible = false
-        };
+        var geometry = new GeometryGroup();
 
-        void AddLine(double x1, double y1, double x2, double y2, double lineThickness = 0d)
-        {
-            glyph.Children.Add(new Line
+        void AddLine(double x1, double y1, double x2, double y2) =>
+            geometry.Children.Add(new LineGeometry
             {
-                X1 = x1,
-                Y1 = y1,
-                X2 = x2,
-                Y2 = y2,
-                Stroke = brush,
-                StrokeThickness = lineThickness > 0d ? lineThickness : thickness,
-                IsHitTestVisible = false
+                StartPoint = new Point(x1, y1),
+                EndPoint = new Point(x2, y2)
             });
-        }
 
         for (var arm = 0; arm < 6; arm++)
         {
@@ -496,32 +524,46 @@ public sealed partial class MainWindow : Window
                 var branchX = center + dx * armLength * fraction;
                 var branchY = center + dy * armLength * fraction;
                 var branchLength = size * (fraction < 0.7d ? 0.17d : 0.13d);
-                AddLine(
-                    branchX,
-                    branchY,
-                    branchX + Math.Cos(angle - Math.PI / 3d) * branchLength,
-                    branchY + Math.Sin(angle - Math.PI / 3d) * branchLength,
-                    thickness * 0.78d);
-                AddLine(
-                    branchX,
-                    branchY,
-                    branchX + Math.Cos(angle + Math.PI / 3d) * branchLength,
-                    branchY + Math.Sin(angle + Math.PI / 3d) * branchLength,
-                    thickness * 0.78d);
+                foreach (var side in new[] { -Math.PI / 3d, Math.PI / 3d })
+                {
+                    AddLine(branchX, branchY,
+                        branchX + Math.Cos(angle + side) * branchLength,
+                        branchY + Math.Sin(angle + side) * branchLength);
+                }
             }
         }
 
-        glyph.Children.Add(new Ellipse
+        var dot = Math.Max(0.7d, size * 0.07d);
+        geometry.Children.Add(new EllipseGeometry
         {
-            Width = Math.Max(1.4d, thickness * 1.8d),
-            Height = Math.Max(1.4d, thickness * 1.8d),
-            Fill = brush,
-            IsHitTestVisible = false,
-            Margin = new Thickness(center - thickness * 0.9d, center - thickness * 0.9d, 0, 0)
+            Center = new Point(center, center), RadiusX = dot, RadiusY = dot
         });
+
         rotation = new RotateTransform { CenterX = center, CenterY = center };
-        glyph.RenderTransform = rotation;
-        return glyph;
+        return new Microsoft.UI.Xaml.Shapes.Path
+        {
+            Width = size,
+            Height = size,
+            Data = geometry,
+            Stroke = brush,
+            Fill = brush,
+            StrokeThickness = Math.Max(0.8d, size * 0.075d),
+            IsHitTestVisible = false,
+            RenderTransform = rotation
+        };
+    }
+
+    private static LinearGradientBrush CreateSnowPileBrush()
+    {
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 1)
+        };
+        brush.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(255, 255, 255, 255), Offset = 0 });
+        brush.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(248, 230, 241, 255), Offset = 0.6 });
+        brush.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(242, 180, 201, 236), Offset = 1 });
+        return brush;
     }
 
     private void EnsureSnowVisuals()
@@ -534,7 +576,7 @@ public sealed partial class MainWindow : Window
         {
             _snowBase = new Polygon
             {
-                Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(242, 240, 248, 255)),
+                Fill = CreateSnowPileBrush(),
                 Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(230, 255, 255, 255)),
                 StrokeThickness = 1,
                 IsHitTestVisible = false
@@ -542,20 +584,19 @@ public sealed partial class MainWindow : Window
             SnowOverlayCanvas.Children.Add(_snowBase);
         }
 
-        while (_snowflakes.Count < 42)
+        while (_snowflakes.Count < 110)
         {
-            var size = 5.0d + _snowRandom.NextDouble() * 5.5d;
+            var depth = _snowRandom.NextDouble();
+            var size = 4.0d + depth * depth * 8.0d;
             var shape = CreateSnowflakeGlyph(size, out var rotation);
-            var snowBounds = ConnectionSnowBounds;
-            var spawnWidth = Math.Max(1d, snowBounds.Width * 0.72d);
             var flake = new SnowflakeVisual
             {
                 Shape = shape,
                 Rotation = rotation,
-                X = snowBounds.X + snowBounds.Width * 0.14d +
-                    _snowRandom.NextDouble() * spawnWidth - shape.Width * 0.5d,
+                X = _snowRandom.NextDouble() * SnowOverlayCanvas.ActualWidth,
+                Depth = 0.4d + depth * 0.6d,
                 Y = 0,
-                Speed = 22.0 + _snowRandom.NextDouble() * 54.0,
+                Speed = 20.0 + depth * 56.0,
                 Wind = (_snowRandom.NextDouble() - 0.5) * 28.0,
                 DriftPhase = _snowRandom.NextDouble() * Math.PI * 2,
                 GustAmplitude = 3.5 + _snowRandom.NextDouble() * 8.5,
@@ -595,8 +636,7 @@ public sealed partial class MainWindow : Window
                 var flake = _snowflakes[index];
                 flake.Y = SnowfallPhysics.StaggeredSnowflakeSpawnY(
                     index, _snowflakes.Count, height);
-                flake.X = snowBounds.X + snowBounds.Width * (0.14d + _snowRandom.NextDouble() * 0.72d) -
-                    flake.Shape.Width * 0.5d;
+                flake.X = _snowRandom.NextDouble() * width;
             }
             _snowflakesInitialized = true;
         }
@@ -615,11 +655,10 @@ public sealed partial class MainWindow : Window
             var previousY = flake.Y;
             flake.X += (flake.Wind + gust + sway * 0.12d) * deltaSeconds;
             flake.Rotation.Angle += (12d + flake.Wind * 0.18d) * deltaSeconds;
-            var centeredLeft = snowBounds.X + snowBounds.Width * 0.14d;
-            var centeredRight = snowBounds.Right - snowBounds.Width * 0.14d;
-            if (flake.X + flake.Shape.Width < centeredLeft || flake.X > centeredRight)
-                flake.X = centeredLeft + _snowRandom.NextDouble() *
-                    Math.Max(1d, centeredRight - centeredLeft) - flake.Shape.Width * 0.5d;
+            if (flake.X + flake.Shape.Width < 0)
+                flake.X = width;
+            else if (flake.X > width)
+                flake.X = -flake.Shape.Width;
 
             flake.Y += (flake.Speed + flutter) * deltaSeconds;
             var centerX = flake.X + flake.Shape.Width / 2d;
@@ -639,33 +678,32 @@ public sealed partial class MainWindow : Window
                         flake.Shape.Width * 0.5d;
                     var impactSegment = SnowfallPhysics.SegmentIndex(
                         impactCenterX, snowBounds.X, snowBounds.Width);
-                    var depositedSnow = 0.18 + flake.Shape.Width * 0.055 +
-                        _snowRandom.NextDouble() * 0.16;
+                    var depositedSnow = (0.18 + flake.Shape.Width * 0.055 +
+                        _snowRandom.NextDouble() * 0.16) * 0.5;
                     SnowfallPhysics.AccumulateAt(_snowProfile, impactSegment ?? segment.Value, depositedSnow, 42);
                     flake.Y = -(12 + _snowRandom.NextDouble() * 48);
-                    flake.X = centeredLeft + _snowRandom.NextDouble() *
-                        Math.Max(1d, centeredRight - centeredLeft) - flake.Shape.Width * 0.5d;
+                    flake.X = _snowRandom.NextDouble() * width;
                     flake.Opacity = 1d;
                 }
             }
             else
             {
                 flake.Opacity = SnowfallPhysics.EdgeFadeAlpha(
-                    flake.Y + flake.Shape.Height / 2d, groundY, sideFadeDistance);
-                if (flake.Y + flake.Shape.Height / 2d >= groundY)
-                {
-                    flake.Y = -(14 + _snowRandom.NextDouble() * 54);
-                    flake.X = centeredLeft + _snowRandom.NextDouble() *
-                        Math.Max(1d, centeredRight - centeredLeft) - flake.Shape.Width * 0.5d;
-                    flake.Opacity = 1d;
-                }
+                    flake.Y + flake.Shape.Height / 2d, height, sideFadeDistance);
+            }
+
+            if (flake.Y >= height)
+            {
+                flake.Y = -(14 + _snowRandom.NextDouble() * 54);
+                flake.X = _snowRandom.NextDouble() * width;
+                flake.Opacity = 1d;
             }
 
             Canvas.SetLeft(flake.Shape, Math.Clamp(
                 flake.X, -flake.Shape.Width,
                 Math.Max(-flake.Shape.Width, width)));
             Canvas.SetTop(flake.Shape, flake.Y);
-            flake.Shape.Opacity = flake.Opacity;
+            flake.Shape.Opacity = flake.Opacity * flake.Depth;
         }
 
         foreach (var ball in _snowballs.ToArray())
@@ -728,13 +766,7 @@ public sealed partial class MainWindow : Window
                     ball.SnowMass,
                     42d,
                     ball.Radius);
-                _snowballs.Remove(ball);
-                SnowOverlayCanvas.Children.Remove(ball.Shape);
-                SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
-                if (ReferenceEquals(_buildingSnowball, ball))
-                    _buildingSnowball = null;
-                if (ReferenceEquals(_heldSnowball, ball))
-                    _heldSnowball = null;
+                ScatterSnowballAt(ball, new Point(ball.X, ball.Y + ball.Radius * 0.6));
                 UpdateSnowVisuals();
                 continue;
             }
@@ -840,23 +872,30 @@ public sealed partial class MainWindow : Window
             {
                 var groundY = SnowGroundY;
                 var points = new PointCollection();
-                for (var index = 0; index < _snowProfile.Length; index++)
+                const int smoothing = 3;
+                var steps = (_snowProfile.Length - 1) * smoothing;
+                var bottom = new List<Point>(steps + 1);
+                double Sample(int index) => _snowProfile[Math.Clamp(index, 0, _snowProfile.Length - 1)];
+                for (var step = 0; step <= steps; step++)
                 {
-                    var x = snowBounds.X + snowBounds.Width * index /
-                        Math.Max(1, _snowProfile.Length - 1);
+                    var index = step / smoothing;
+                    var t = (step % smoothing) / (double)smoothing;
+                    var p0 = Sample(index - 1);
+                    var p1 = Sample(index);
+                    var p2 = Sample(index + 1);
+                    var p3 = Sample(index + 2);
+                    // Catmull-Rom keeps the drift surface rounded between profile samples.
+                    var depth = Math.Max(0d, 0.5d * (2 * p1 + (p2 - p0) * t +
+                        (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
+                        (3 * p1 - p0 - 3 * p2 + p3) * t * t * t));
+                    var x = snowBounds.X + snowBounds.Width * step / Math.Max(1, steps);
                     var localGroundY = SnowfallPhysics.RoundedGroundY(
                         groundY, x, snowBounds.X, snowBounds.Width, 24d);
-                    var y = localGroundY - _snowProfile[index];
-                    points.Add(new Point(x, y));
+                    points.Add(new Point(x, localGroundY - depth));
+                    bottom.Add(new Point(x, localGroundY + 2d));
                 }
-                for (var index = _snowProfile.Length - 1; index >= 0; index--)
-                {
-                    var x = snowBounds.X + snowBounds.Width * index /
-                        Math.Max(1, _snowProfile.Length - 1);
-                    var localGroundY = SnowfallPhysics.RoundedGroundY(
-                        groundY, x, snowBounds.X, snowBounds.Width, 24d);
-                    points.Add(new Point(x, localGroundY + 2d));
-                }
+                for (var step = bottom.Count - 1; step >= 0; step--)
+                    points.Add(bottom[step]);
                 _snowBase.Points = points;
             }
         }
@@ -1105,7 +1144,7 @@ public sealed partial class MainWindow : Window
         {
             if (Math.Abs(totalX) > 7 && Math.Abs(totalX) > Math.Abs(totalY) * 1.15)
                 _snowGestureMode = SnowGestureMode.Rolling;
-            else if (totalY < -7 && Math.Abs(totalY) > Math.Abs(totalX) * 1.15)
+            else if (totalY < -70 && Math.Abs(totalY) > Math.Abs(totalX) * 1.15)
                 _snowGestureMode = SnowGestureMode.Clearing;
         }
 
@@ -1140,12 +1179,6 @@ public sealed partial class MainWindow : Window
 
             case SnowGestureMode.Clearing:
                 Array.Clear(_snowProfile, 0, _snowProfile.Length);
-                foreach (var ball in _snowballs.Where(ball => !ball.IsFlying && !ReferenceEquals(ball, _heldSnowball)).ToArray())
-                {
-                    _snowballs.Remove(ball);
-                    SnowOverlayCanvas.Children.Remove(ball.Shape);
-                    SnowOverlayCanvas.Children.Remove(ball.ContactShadow);
-                }
                 _buildingSnowball = null;
                 break;
 

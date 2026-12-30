@@ -1,6 +1,13 @@
-# Changelog
-
 ## [Unreleased]
+
+## [4.3.17]
+
+- Let snow fall across the whole screen, with more flakes and size, speed and opacity layers.
+- Smooth, shaded snow drift and a short fade-out when a device connects (Android and Windows).
+- Snowballs burst when they hit the connection card.
+- Clearing the snow now needs a long upward drag and keeps resting snowballs.
+- Android snow motion follows elapsed time, so it is the same at 60 and 120 Hz.
+- Draw each Windows snowflake as a single Path instead of about 30 elements.
 
 ## [4.3.16]
 

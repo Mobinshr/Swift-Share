@@ -173,6 +173,12 @@ internal fun SettingsScreen(
     hapticFeedbackEnabled: Boolean,
     keepScreenOnDuringTransfer: Boolean,
     snowEffectEnabled: Boolean,
+    autoCheckUpdatesEnabled: Boolean,
+    autoDeviceDiscoveryEnabled: Boolean,
+    showTransferDetails: Boolean,
+    autoOpenReceivedFiles: Boolean,
+    snowfallIntensity: String,
+    canManagePairedDevices: Boolean,
     onLanguageChange: (String) -> Unit,
     onBack: () -> Unit,
     onCheckUpdates: () -> Unit,
@@ -180,9 +186,17 @@ internal fun SettingsScreen(
     onUiAnimationsChange: (Boolean) -> Unit,
     onHapticFeedbackChange: (Boolean) -> Unit,
     onKeepScreenOnChange: (Boolean) -> Unit,
-    onSnowEffectChange: (Boolean) -> Unit
+    onSnowEffectChange: (Boolean) -> Unit,
+    onAutoCheckUpdatesChange: (Boolean) -> Unit,
+    onAutoDeviceDiscoveryChange: (Boolean) -> Unit,
+    onShowTransferDetailsChange: (Boolean) -> Unit,
+    onAutoOpenReceivedFilesChange: (Boolean) -> Unit,
+    onSnowfallIntensityChange: (String) -> Unit,
+    onClearPairedDevices: () -> Unit
 ) {
     val context = LocalContext.current
+    var pairedDevices by remember(context) { mutableStateOf(WifiPairingStore.all(context)) }
+    var showClearPairedConfirmation by remember { mutableStateOf(false) }
     val installedVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -245,6 +259,16 @@ internal fun SettingsScreen(
             }
         }
         item {
+            SettingsInfoPanel(if (language == "en") "General" else "عمومی", Icons.Rounded.Info) {
+                PreferenceSwitchRow(
+                    title = if (language == "en") "Automatic update checks" else "بررسی خودکار به‌روزرسانی‌ها",
+                    description = if (language == "en") "Check for stable updates in the background" else "بررسی نسخه‌های پایدار در پس‌زمینه",
+                    checked = autoCheckUpdatesEnabled,
+                    onCheckedChange = onAutoCheckUpdatesChange
+                )
+            }
+        }
+        item {
             UpdatePanel(
                 busy = updateBusy,
                 retryAvailable = retryAvailable,
@@ -253,6 +277,46 @@ internal fun SettingsScreen(
                 onCheck = onCheckUpdates,
                 onInstall = onInstallUpdate
             )
+        }
+        item {
+            SettingsInfoPanel(if (language == "en") "Connection and devices" else "اتصال و دستگاه‌ها", Icons.Rounded.Devices) {
+                PreferenceSwitchRow(
+                    title = if (language == "en") "Automatic device discovery" else "جست‌وجوی خودکار دستگاه‌ها",
+                    description = if (language == "en") "Look for paired devices every 20 seconds while idle" else "هنگام بیکاری، هر ۲۰ ثانیه دستگاه‌های جفت‌شده را پیدا کن",
+                    checked = autoDeviceDiscoveryEnabled,
+                    onCheckedChange = onAutoDeviceDiscoveryChange
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(if (language == "en") "Paired devices" else "دستگاه‌های جفت‌شده", color = SharePalette.Text, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            pairedDevices.size.toString() + if (language == "en") " saved device(s)" else " دستگاه ذخیره‌شده",
+                            color = SharePalette.Muted,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    SoftTextButton(
+                        onClick = { showClearPairedConfirmation = true },
+                        enabled = canManagePairedDevices && pairedDevices.isNotEmpty()
+                    ) { Text(if (language == "en") "Clear all" else "حذف همه") }
+                }
+            }
+        }
+        item {
+            SettingsInfoPanel(if (language == "en") "File transfer" else "انتقال فایل", Icons.Rounded.Send) {
+                PreferenceSwitchRow(
+                    title = if (language == "en") "Show transfer details" else "نمایش جزئیات انتقال",
+                    description = if (language == "en") "Show estimated time remaining while sending" else "نمایش زمان تقریبی باقی‌مانده هنگام ارسال",
+                    checked = showTransferDetails,
+                    onCheckedChange = onShowTransferDetailsChange
+                )
+                PreferenceSwitchRow(
+                    title = if (language == "en") "Open received files automatically" else "بازکردن خودکار فایل دریافتی",
+                    description = if (language == "en") "Open a received file with its default app after verification" else "پس از تأیید فایل دریافتی، آن را با برنامهٔ پیش‌فرض باز کن",
+                    checked = autoOpenReceivedFiles,
+                    onCheckedChange = onAutoOpenReceivedFilesChange
+                )
+            }
         }
         item {
             SettingsInfoPanel("تجربهٔ کاربری و نمایش", Icons.Rounded.Tune) {
@@ -284,6 +348,17 @@ internal fun SettingsScreen(
                     checked = snowEffectEnabled,
                     onCheckedChange = onSnowEffectChange
                 )
+                Text(
+                    if (language == "en") "Snowfall intensity" else "شدت بارش برف",
+                    color = SharePalette.Text,
+                    fontWeight = FontWeight.SemiBold
+                )
+                SnowfallIntensitySelector(
+                    value = snowfallIntensity,
+                    language = language,
+                    enabled = snowEffectEnabled,
+                    onChange = onSnowfallIntensityChange
+                )
             }
         }
         item {
@@ -308,6 +383,65 @@ internal fun SettingsScreen(
             }
         }
         item { DiagnosticsPanel() }
+    }
+
+    if (showClearPairedConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showClearPairedConfirmation = false },
+            title = { Text(if (language == "en") "Clear paired devices?" else "دستگاه‌های جفت‌شده حذف شوند؟") },
+            text = {
+                Text(
+                    if (language == "en") "All saved pairing records will be removed. You will need to pair the devices again before transferring files."
+                    else "همه اطلاعات جفت‌سازی ذخیره‌شده حذف می‌شوند. برای انتقال دوباره باید دستگاه‌ها را مجدداً جفت‌سازی کنی."
+                )
+            },
+            confirmButton = {
+                SoftTextButton(onClick = {
+                    onClearPairedDevices()
+                    pairedDevices = emptyList()
+                    showClearPairedConfirmation = false
+                }) { Text(if (language == "en") "Clear" else "حذف") }
+            },
+            dismissButton = {
+                SoftTextButton(onClick = { showClearPairedConfirmation = false }) {
+                    Text(if (language == "en") "Cancel" else "لغو")
+                }
+            },
+            containerColor = SharePalette.Surface,
+            titleContentColor = SharePalette.Text,
+            textContentColor = SharePalette.Muted
+        )
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun SnowfallIntensitySelector(
+    value: String,
+    language: String,
+    enabled: Boolean,
+    onChange: (String) -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(
+            "low" to if (language == "en") "Low" else "کم",
+            "normal" to if (language == "en") "Normal" else "معمولی",
+            "high" to if (language == "en") "High" else "زیاد"
+        ).forEach { (key, label) ->
+            Surface(
+                modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(11.dp))
+                    .softClickable(enabled = enabled, onClick = { onChange(key) }),
+                color = if (value == key) SharePalette.PrimaryDeep else SharePalette.SurfaceRaised,
+                shape = RoundedCornerShape(11.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        label,
+                        color = if (enabled) SharePalette.Text else SharePalette.Muted,
+                        fontWeight = if (value == key) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
     }
 }
 

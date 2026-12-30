@@ -12,13 +12,6 @@
 - Center the Android direct-connection Wi-Fi/title group and keep the waiting-for-connection indicator centered.
 - Turn the three waiting Wi-Fi arcs red progressively as the real snow surface reaches them, with the indicator drawn above the snow layer.
 
-- Split Android and Windows snowfall state/rendering into focused source files, without changing file transfer behavior.
-
-- State the current unencrypted Wi-Fi transport limitation clearly in the README and security documentation.
-- Add Android 10 emulator instrumentation for verified MediaStore receives, acknowledgements, and cleanup after digest failure.
-- Record that physical-device validation remains outstanding until results are entered in the hardware matrix.
-- Audit and automatically prune three stale pre-release branches only when their audited tip SHAs still match.
-
 ## [4.3.17]
 
 - Let snow fall across the whole screen, with more flakes and size, speed and opacity layers.

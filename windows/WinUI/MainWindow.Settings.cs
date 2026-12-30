@@ -290,7 +290,8 @@ public sealed partial class MainWindow
 
         var savedPeerCount = WifiPairingStore.GetPeers().Count;
         var pairedDeviceSummary = MakeSettingsLabel(
-            AppLocalization.T($"دستگاه‌های جفت‌شده: {savedPeerCount}", $"Paired devices: {savedPeerCount}"));
+            $"دستگاه‌های جفت‌شده: {savedPeerCount}",
+            $"Paired devices: {savedPeerCount}");
         var clearPairedDevices = MakeActionButton(AppLocalization.T("حذف همه دستگاه‌های جفت‌شده", "Forget all paired devices"));
         clearPairedDevices.IsEnabled = savedPeerCount > 0 && _sendCancellation is null && _incomingTransferSemaphore.CurrentCount > 0;
         clearPairedDevices.Click += async (_, _) =>

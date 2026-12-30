@@ -304,6 +304,40 @@ internal fun MainScreen(
         }
     }
     val snowGroundYState = remember { mutableFloatStateOf(0f) }
+    val waitingWifiIconBoundsState = remember {
+        mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
+    }
+    val waitingWifiIconBounds = waitingWifiIconBoundsState.value
+    val snowCoveredWifiArcs = if (
+        !connected && snowEffectEnabled && waitingWifiIconBounds.width > 0f &&
+        snowGroundYState.floatValue > 0f &&
+        snowGroundRightState.floatValue > snowGroundLeftState.floatValue
+    ) {
+        val iconCenterX = waitingWifiIconBounds.center.x
+        val supportLeft = snowGroundLeftState.floatValue
+        val supportRight = snowGroundRightState.floatValue
+        if (SnowfallPhysics.isInsideSupport(iconCenterX, supportLeft, supportRight)) {
+            val localGroundY = SnowfallPhysics.roundedGroundY(
+                snowGroundYState.floatValue,
+                iconCenterX,
+                supportLeft,
+                supportRight,
+                22f * density.density
+            )
+            val localSnowDepth = SnowfallPhysics.depthAtX(
+                snowProfileState.value,
+                iconCenterX,
+                supportLeft,
+                supportRight
+            )
+            val localSnowSurfaceY = SnowfallPhysics.surfaceY(localGroundY, localSnowDepth)
+            SnowfallPhysics.coveredWifiArcCount(
+                localSnowSurfaceY,
+                waitingWifiIconBounds.top,
+                waitingWifiIconBounds.height
+            )
+        } else 0
+    } else 0
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var lifecycleStarted by remember(lifecycleOwner) {
@@ -764,7 +798,8 @@ internal fun MainScreen(
                     connected = connected,
                     deviceName = wifiDevices.firstOrNull { it.host == selectedWifiHost }?.name
                         ?: wifiDevices.firstOrNull()?.name,
-                    snowEffectEnabled = snowEffectEnabled
+                    snowEffectEnabled = snowEffectEnabled,
+                    onWifiIconPositioned = { bounds -> waitingWifiIconBoundsState.value = bounds }
                 )
             }
             if (sending) {
@@ -828,6 +863,22 @@ internal fun MainScreen(
                 buildingRadiusState = buildingSnowballRadiusState,
                 buildingCenterState = buildingSnowballCenterState,
                 onSizeChanged = { snowCanvasSizeState.value = it }
+            )
+        }
+
+        if (!connected && waitingWifiIconBounds.width > 0f && waitingWifiIconBounds.height > 0f) {
+            SnowAwareWifiIcon(
+                snowCoveredArcCount = snowCoveredWifiArcs,
+                tint = SharePalette.Primary,
+                modifier = Modifier
+                    .size(
+                        with(density) { waitingWifiIconBounds.width.toDp() },
+                        with(density) { waitingWifiIconBounds.height.toDp() }
+                    )
+                    .graphicsLayer {
+                        translationX = waitingWifiIconBounds.left
+                        translationY = waitingWifiIconBounds.top
+                    }
             )
         }
 
@@ -1048,7 +1099,8 @@ private fun HomeTopBar(
 private fun ConnectionStatusBanner(
     connected: Boolean,
     deviceName: String?,
-    snowEffectEnabled: Boolean
+    snowEffectEnabled: Boolean,
+    onWifiIconPositioned: (androidx.compose.ui.geometry.Rect) -> Unit
 ) {
     val iconScale by animateFloatAsState(
         targetValue = if (connected) 1f else 0.94f,
@@ -1104,13 +1156,17 @@ private fun ConnectionStatusBanner(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    Icons.Rounded.Wifi,
-                    contentDescription = null,
-                    tint = SharePalette.Primary,
-                    modifier = Modifier.size(21.dp).graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
+                Box(
+                    modifier = Modifier.size(21.dp).onGloballyPositioned { coordinates ->
+                        val position = coordinates.positionInRoot()
+                        onWifiIconPositioned(
+                            androidx.compose.ui.geometry.Rect(
+                                position.x,
+                                position.y,
+                                position.x + coordinates.size.width,
+                                position.y + coordinates.size.height
+                            )
+                        )
                     }
                 )
                 Spacer(Modifier.width(9.dp))
@@ -1254,6 +1310,49 @@ private fun TransferProgressBanner(
     }
 }
 
+
+@androidx.compose.runtime.Composable
+private fun SnowAwareWifiIcon(
+    snowCoveredArcCount: Int,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val centerX = size.width * 0.5f
+        val strokeWidth = (size.minDimension * 0.095f).coerceAtLeast(1.35.dp.toPx())
+        val red = Color(0xFFFF5964)
+        val covered = snowCoveredArcCount.coerceIn(0, 3)
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = strokeWidth,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+
+        val innerArc = Path().apply {
+            moveTo(size.width * 0.37f, size.height * 0.74f)
+            quadraticTo(centerX, size.height * 0.59f, size.width * 0.63f, size.height * 0.74f)
+        }
+        drawPath(innerArc, if (covered >= 1) red else tint, style = stroke)
+
+        val middleArc = Path().apply {
+            moveTo(size.width * 0.21f, size.height * 0.54f)
+            quadraticTo(centerX, size.height * 0.31f, size.width * 0.79f, size.height * 0.54f)
+        }
+        drawPath(middleArc, if (covered >= 2) red else tint, style = stroke)
+
+        val outerArc = Path().apply {
+            moveTo(size.width * 0.06f, size.height * 0.34f)
+            quadraticTo(centerX, size.height * 0.055f, size.width * 0.94f, size.height * 0.34f)
+        }
+        drawPath(outerArc, if (covered >= 3) red else tint, style = stroke)
+
+        drawCircle(
+            color = tint,
+            radius = (size.minDimension * 0.075f).coerceAtLeast(1.1.dp.toPx()),
+            center = Offset(centerX, size.height * 0.89f)
+        )
+    }
+}
+
 @androidx.compose.runtime.Composable
 private fun ConnectionHeroCard(
     onCreateGroup: () -> Unit,
@@ -1269,12 +1368,13 @@ private fun ConnectionHeroCard(
             .animateContentSize(animationSpec = tween(280, easing = FastOutSlowInEasing))
         .background(Brush.linearGradient(listOf(Color(0xFF1B3B50), Color(0xFF14283D), SharePalette.Surface)), RoundedCornerShape(22.dp))
         .padding(19.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(
+        Row(
             modifier = Modifier.fillMaxWidth().height(48.dp),
-            contentAlignment = Alignment.Center
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
             Surface(
-                modifier = Modifier.align(Alignment.CenterStart).size(48.dp),
+                modifier = Modifier.size(48.dp),
                 shape = RoundedCornerShape(16.dp),
                 color = SharePalette.Primary.copy(alpha = 0.14f)
             ) {
@@ -1287,9 +1387,9 @@ private fun ConnectionHeroCard(
                     )
                 }
             }
+            Spacer(Modifier.width(10.dp))
             Text(
                 "اتصال مستقیم",
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 58.dp),
                 color = SharePalette.Text,
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,

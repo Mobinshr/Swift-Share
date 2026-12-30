@@ -272,7 +272,7 @@ internal fun MainScreen(
     val groundInsetPx = with(density) { 44.dp.toPx() }
     val maxSnowDepthPx = with(density) { 42.dp.toPx() }
     val maxSnowballRadiusPx = with(density) { 28.dp.toPx() }
-    val snowFrameState = remember { mutableIntStateOf(0) }
+    val snowTimeState = remember { mutableFloatStateOf(0f) }
     val snowProfileState = remember {
         mutableStateOf(FloatArray(SnowfallPhysics.PROFILE_SEGMENTS))
     }
@@ -285,13 +285,15 @@ internal fun MainScreen(
     val snowflakesInitializedState = remember { mutableStateOf(false) }
     val snowballs = remember { mutableStateListOf<InteractiveSnowball>() }
     val snowflakes = remember(density) {
-        MutableList(44) { index ->
+        MutableList(120) { index ->
+            val depth = ((index * 37) % 100) / 100f
             SnowfallFlake(
+                depth = depth,
                 normalizedX = ((index * 29.7f + 13f) % 100f) / 100f,
                 xPx = 0f,
                 yPx = 0f,
-                speedPxPerSecond = density.density * (18f + (index % 7) * 7f),
-                radiusPx = density.density * (0.65f + (index % 4) * 0.48f),
+                speedPxPerSecond = density.density * (18f + depth * 50f),
+                radiusPx = density.density * (0.7f + depth * depth * 2.4f),
                 windPxPerSecond = density.density * (((index % 7) - 3) * 4.5f),
                 swayPhase = index * 0.91f,
                 gustAmplitudePx = density.density * (4f + (index % 6) * 1.7f),
@@ -331,7 +333,7 @@ internal fun MainScreen(
                 }
                 previousFrameNanos = nowNanos
 
-                snowFrameState.intValue = (snowFrameState.intValue + 1) % 100_000
+                snowTimeState.floatValue = (snowTimeState.floatValue + dt) % 3_600f
                 val width = snowCanvasSizeState.value.width.toFloat()
                 val height = snowCanvasSizeState.value.height.toFloat()
                 if (width > 1f && height > groundInsetPx) {
@@ -347,7 +349,7 @@ internal fun MainScreen(
                             flake.yPx = SnowfallPhysics.staggeredSnowflakeSpawnY(
                                 index, snowflakes.size, height
                             )
-                            flake.xPx = snowLeft + supportWidth * (0.14f + flake.normalizedX * 0.72f)
+                            flake.xPx = width * flake.normalizedX
                         }
                         snowflakesInitializedState.value = true
                     }
@@ -356,20 +358,18 @@ internal fun MainScreen(
                     snowflakes.forEachIndexed { index, flake ->
                         val previousX = flake.xPx
                         val previousY = flake.yPx
-                        val phase = snowFrameState.intValue * 0.032f + flake.swayPhase
+                        val phase = snowTimeState.floatValue * 1.92f + flake.swayPhase
                         val gust = sin(
-                            snowFrameState.intValue * 0.008f + flake.swayPhase * 1.73f
+                            snowTimeState.floatValue * 0.48f + flake.swayPhase * 1.73f
                         ) * flake.gustAmplitudePx
                         val crosswind = sin(phase) * 4.5f * density.density
                         val verticalFlutter = sin(phase * 0.7f) * flake.verticalFlutterPxPerSecond
                         flake.xPx += (flake.windPxPerSecond + gust + crosswind) * dt
                         flake.rotationRadians += flake.rotationSpeedRadiansPerSecond * dt
-                        val centeredFlakeLeft = snowLeft + supportWidth * 0.14f
-                        val centeredFlakeRight = snowRight - supportWidth * 0.14f
-                        if (flake.xPx < centeredFlakeLeft - flake.radiusPx) {
-                            flake.xPx = centeredFlakeRight + flake.radiusPx
-                        } else if (flake.xPx > centeredFlakeRight + flake.radiusPx) {
-                            flake.xPx = centeredFlakeLeft - flake.radiusPx
+                        if (flake.xPx < -flake.radiusPx) {
+                            flake.xPx = width + flake.radiusPx
+                        } else if (flake.xPx > width + flake.radiusPx) {
+                            flake.xPx = -flake.radiusPx
                         }
                         flake.yPx += (flake.speedPxPerSecond + verticalFlutter) * dt
 
@@ -394,25 +394,25 @@ internal fun MainScreen(
                                     snowProfileState.value = SnowfallPhysics.accumulateAt(
                                         snowProfileState.value,
                                         impactSegment,
-                                        flake.radiusPx * (0.26f + (index % 3) * 0.035f),
+                                        flake.radiusPx * (0.13f + (index % 3) * 0.018f),
                                         maxSnowDepthPx
                                     )
                                 }
                                 flake.yPx = -(12f + (index % 5) * 11f) * density.density
-                                flake.normalizedX = ((index * 37.1f + snowFrameState.intValue * 0.13f) % 100f) / 100f
-                                flake.xPx = snowLeft + supportWidth * (0.14f + flake.normalizedX * 0.72f)
+                                flake.normalizedX = kotlin.random.Random.nextFloat()
+                                flake.xPx = width * flake.normalizedX
                                 flake.alpha = 1f
                             }
                         } else {
                             flake.alpha = SnowfallPhysics.edgeFadeAlpha(
-                                flake.yPx + flake.radiusPx, groundY, sideFadeDistance
+                                flake.yPx + flake.radiusPx, height, sideFadeDistance
                             )
-                            if (flake.yPx + flake.radiusPx >= groundY) {
-                                flake.normalizedX = ((index * 43.7f + snowFrameState.intValue * 0.19f) % 100f) / 100f
-                                flake.xPx = snowLeft + supportWidth * (0.14f + flake.normalizedX * 0.72f)
-                                flake.yPx = -(14f + (index % 6) * 12f) * density.density
-                                flake.alpha = 1f
-                            }
+                        }
+                        if (flake.yPx >= height) {
+                            flake.normalizedX = kotlin.random.Random.nextFloat()
+                            flake.xPx = width * flake.normalizedX
+                            flake.yPx = -(14f + (index % 6) * 12f) * density.density
+                            flake.alpha = 1f
                         }
                     }
 
@@ -470,6 +470,8 @@ internal fun MainScreen(
                                 ball.radiusPx
                             )
                             snowballs.remove(ball)
+                            snowParticlesState.value = (snowParticlesState.value +
+                                snowBurst(Offset(impactX, contactSurfaceY))).takeLast(240)
                             return@forEach
                         }
 
@@ -489,19 +491,8 @@ internal fun MainScreen(
                                 height - ball.radiusPx - 2f
                             )
                             snowballs.remove(ball)
-                            val burst = List(18) { index ->
-                                val angle = index * (2f * Math.PI.toFloat() / 18f)
-                                val speed = 170f + (index % 5) * 42f
-                                SnowBurstParticle(
-                                    position = impact,
-                                    velocity = Offset(
-                                        kotlin.math.cos(angle) * speed,
-                                        kotlin.math.sin(angle) * speed - 105f
-                                    ),
-                                    life = 0.68f
-                                )
-                            }
-                            snowParticlesState.value = (snowParticlesState.value + burst).takeLast(240)
+                            snowParticlesState.value =
+                                (snowParticlesState.value + snowBurst(impact)).takeLast(240)
                         } else {
                             ball.center = Offset(nextX, nextY)
                             ball.velocity = Offset(velocityX, velocityY)
@@ -518,6 +509,7 @@ internal fun MainScreen(
                 }
             }
         } else if (connected || !snowEffectEnabled) {
+            delay(600) // Let the canvas fade out before dropping the snow.
             snowProfileState.value = FloatArray(SnowfallPhysics.PROFILE_SEGMENTS)
             snowballs.clear()
             snowParticlesState.value = emptyList()
@@ -662,9 +654,14 @@ internal fun MainScreen(
                         if (gestureMode == 0) {
                             if (abs(total.x) > 8.dp.toPx() && abs(total.x) > abs(total.y) * 1.15f) {
                                 gestureMode = 1
-                            } else if (total.y < -6.dp.toPx() && abs(total.y) > abs(total.x) * 1.15f) {
+                            } else if (total.y < -70.dp.toPx() && abs(total.y) > abs(total.x) * 1.15f) {
                                 gestureMode = 2
                             }
+                        }
+
+                        // Keep the list from scrolling while a long upward clear swipe builds.
+                        if (gestureMode == 0 && total.y < -6.dp.toPx() && abs(total.y) > abs(total.x)) {
+                            change.consume()
                         }
 
                         when (gestureMode) {
@@ -704,7 +701,6 @@ internal fun MainScreen(
                             2 -> {
                                 snowProfileState.value = FloatArray(SnowfallPhysics.PROFILE_SEGMENTS)
                                 buildingSnowballRadiusState.floatValue = 0f
-                                snowballs.removeAll { !it.isFlying }
                             }
                             3 -> {
                                 val ball = heldBall
@@ -813,10 +809,15 @@ internal fun MainScreen(
             }
         }
 
-        if (snowEffectEnabled && !connected) {
+        val snowAlpha by animateFloatAsState(
+            targetValue = if (snowEffectEnabled && !connected) 1f else 0f,
+            animationSpec = tween(550),
+            label = "snowAlpha"
+        )
+        if (snowAlpha > 0.01f) {
             SnowfallCanvas(
-                modifier = Modifier.fillMaxSize(),
-                frameState = snowFrameState,
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = snowAlpha },
+                timeState = snowTimeState,
                 snowProfileState = snowProfileState,
                 groundYState = snowGroundYState,
                 groundLeftState = snowGroundLeftState,
@@ -1044,6 +1045,7 @@ private fun HomeTopBar(
 
 
 private data class SnowfallFlake(
+    val depth: Float,
     var normalizedX: Float,
     var xPx: Float,
     var yPx: Float,
@@ -1071,6 +1073,16 @@ private data class InteractiveSnowball(
     var topReturnDelaySeconds: Float = 0f,
     var snowMass: Float = 0f
 )
+
+private fun snowBurst(impact: Offset): List<SnowBurstParticle> = List(18) { index ->
+    val angle = index * (2f * Math.PI.toFloat() / 18f)
+    val speed = 170f + (index % 5) * 42f
+    SnowBurstParticle(
+        position = impact,
+        velocity = Offset(cos(angle) * speed, sin(angle) * speed - 105f),
+        life = 0.68f
+    )
+}
 
 private data class SnowBurstParticle(
     val position: Offset,
@@ -1164,7 +1176,7 @@ private fun ConnectionStatusBanner(
 @androidx.compose.runtime.Composable
 private fun SnowfallCanvas(
     modifier: Modifier,
-    frameState: androidx.compose.runtime.MutableIntState,
+    timeState: androidx.compose.runtime.MutableFloatState,
     snowProfileState: androidx.compose.runtime.MutableState<FloatArray>,
     groundYState: androidx.compose.runtime.MutableFloatState,
     groundLeftState: androidx.compose.runtime.MutableFloatState,
@@ -1176,7 +1188,7 @@ private fun SnowfallCanvas(
     buildingCenterState: androidx.compose.runtime.MutableState<Offset>,
     onSizeChanged: (androidx.compose.ui.unit.IntSize) -> Unit
 ) {
-    val frame = frameState.intValue
+    val time = timeState.floatValue
     val profile = snowProfileState.value
     val groundY = groundYState.floatValue
     val groundLeft = groundLeftState.floatValue
@@ -1192,29 +1204,39 @@ private fun SnowfallCanvas(
         val right = groundRight.takeIf { it > left + 1f }?.coerceIn(left + 1f, widthPx) ?: widthPx
         val supportWidth = (right - left).coerceAtLeast(1f)
         val maxDepth = SnowfallPhysics.maximumDepth(profile)
+        val smoothing = 3
+        val steps = (profile.size - 1) * smoothing
+        fun sample(index: Int) = profile[index.coerceIn(0, profile.lastIndex)]
+        val surface = List(steps + 1) { step ->
+            val index = step / smoothing
+            val t = (step % smoothing) / smoothing.toFloat()
+            val p0 = sample(index - 1)
+            val p1 = sample(index)
+            val p2 = sample(index + 1)
+            val p3 = sample(index + 2)
+            // Catmull-Rom keeps the drift surface rounded between profile samples.
+            val depth = (0.5f * (2 * p1 + (p2 - p0) * t +
+                (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
+                (3 * p1 - p0 - 3 * p2 + p3) * t * t * t)).coerceAtLeast(0f)
+            val x = left + supportWidth * step / steps
+            val localGroundY = SnowfallPhysics.roundedGroundY(safeGroundY, x, left, right, 22.dp.toPx())
+            val wave = sin(step * 0.39f + time * 1.08f) * (0.28f + depth * 0.025f)
+            Offset(x, (localGroundY - depth + wave).coerceIn(0f, localGroundY + 2.dp.toPx()))
+        }
         val snowPath = Path().apply {
-            for (index in profile.indices) {
-                val x = left + supportWidth * index / (profile.size - 1).coerceAtLeast(1)
-                val localGroundY = SnowfallPhysics.roundedGroundY(
-                    safeGroundY, x, left, right, 22.dp.toPx()
-                )
-                val wave = sin(index * 1.18f + frame * 0.018f) * (0.28f + profile[index] * 0.025f)
-                val y = (localGroundY - profile[index] + wave).coerceIn(0f, localGroundY + 2.dp.toPx())
-                if (index == 0) moveTo(x, y) else lineTo(x, y)
+            surface.forEachIndexed { step, point ->
+                if (step == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y)
             }
-            for (index in profile.indices.reversed()) {
-                val x = left + supportWidth * index / (profile.size - 1).coerceAtLeast(1)
-                val localGroundY = SnowfallPhysics.roundedGroundY(
-                    safeGroundY, x, left, right, 22.dp.toPx()
-                )
-                lineTo(x, localGroundY + 2.dp.toPx())
+            for (step in steps downTo 0) {
+                val x = surface[step].x
+                lineTo(x, SnowfallPhysics.roundedGroundY(safeGroundY, x, left, right, 22.dp.toPx()) + 2.dp.toPx())
             }
             close()
         }
 
         flakes.forEachIndexed { index, flake ->
             val x = flake.xPx.coerceIn(0f, widthPx)
-            val alpha = (flake.alpha * (0.68f + (index % 4) * 0.075f)).coerceIn(0f, 1f)
+            val alpha = (flake.alpha * (0.4f + flake.depth * 0.6f)).coerceIn(0f, 1f)
             if (alpha > 0.01f) {
                 val center = Offset(x, flake.yPx)
                 if (flake.radiusPx >= 1.25f.dp.toPx()) {
@@ -1249,22 +1271,16 @@ private fun SnowfallCanvas(
             }
         }
 
-        drawPath(snowPath, Color(0xFFEAF6FF).copy(alpha = 0.98f))
-        for (index in 0 until profile.lastIndex) {
-            val x1 = left + supportWidth * index / (profile.size - 1).coerceAtLeast(1)
-            val x2 = left + supportWidth * (index + 1) / (profile.size - 1).coerceAtLeast(1)
-            val y1 = SnowfallPhysics.roundedGroundY(
-                safeGroundY, x1, left, right, 22.dp.toPx()
-            ) - profile[index]
-            val y2 = SnowfallPhysics.roundedGroundY(
-                safeGroundY, x2, left, right, 22.dp.toPx()
-            ) - profile[index + 1]
-            drawLine(
-                Color.White.copy(alpha = 0.90f),
-                Offset(x1, y1),
-                Offset(x2, y2),
-                strokeWidth = 1.2.dp.toPx()
+        drawPath(
+            snowPath,
+            Brush.verticalGradient(
+                colors = listOf(Color.White, Color(0xFFE6F1FF), Color(0xFFB4C9EC)),
+                startY = safeGroundY - maxDepth.coerceAtLeast(1f),
+                endY = safeGroundY + 10.dp.toPx()
             )
+        )
+        surface.zipWithNext().forEach { (from, to) ->
+            drawLine(Color.White.copy(alpha = 0.90f), from, to, strokeWidth = 1.2.dp.toPx())
         }
 
         particles.forEach { particle ->
@@ -1280,7 +1296,7 @@ private fun SnowfallCanvas(
         }
 
         if (buildingRadius > 0f) {
-            drawRealisticSnowball(buildingCenter, buildingRadius, frame * 0.025f, true)
+            drawRealisticSnowball(buildingCenter, buildingRadius, time * 1.5f, true)
         }
     }
 }

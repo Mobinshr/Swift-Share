@@ -1343,7 +1343,11 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRealisticSnowba
     val spotCount = 20
     repeat(spotCount) { index ->
         val spot = SnowfallPhysics.snowballTextureSpot(index, spotCount)
-        val spotCenter = center + Offset(spot.x * radius, spot.y * radius)
+        val rotationCos = kotlin.math.cos(rotationRadians)
+        val rotationSin = kotlin.math.sin(rotationRadians)
+        val rotatedX = spot.x * rotationCos - spot.y * rotationSin
+        val rotatedY = spot.x * rotationSin + spot.y * rotationCos
+        val spotCenter = center + Offset(rotatedX * radius, rotatedY * radius)
         val grainRadius = (radius * spot.size).coerceAtLeast(0.38f)
         drawOval(
             color = Color(0xFF8DA8B8).copy(alpha = spot.opacity),

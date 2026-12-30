@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+- Split Android and Windows snowfall state/rendering into focused source files, without changing file transfer behavior.
+
 - State the current unencrypted Wi-Fi transport limitation clearly in the README and security documentation.
 - Add Android 10 emulator instrumentation for verified MediaStore receives, acknowledgements, and cleanup after digest failure.
 - Record that physical-device validation remains outstanding until results are entered in the hardware matrix.

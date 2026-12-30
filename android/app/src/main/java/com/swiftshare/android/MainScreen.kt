@@ -1290,18 +1290,20 @@ private fun TransferProgressBanner(
                 }
             }
         }
-        if (showDetails) Row(
+        Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                statusText,
-                color = if (progress >= 0.999f) SharePalette.Mint else SharePalette.Muted,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (showDetails) {
+                Text(
+                    statusText,
+                    color = if (progress >= 0.999f) SharePalette.Mint else SharePalette.Muted,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
                 "${(animatedProgress * 100).toInt()}٪",
                 color = SharePalette.Text,

@@ -799,7 +799,6 @@ internal fun MainScreen(
                     deviceName = wifiDevices.firstOrNull { it.host == selectedWifiHost }?.name
                         ?: wifiDevices.firstOrNull()?.name,
                     snowEffectEnabled = snowEffectEnabled,
-                    snowCoveredWifiArcs = snowCoveredWifiArcs,
                     onWifiIconPositioned = { bounds -> waitingWifiIconBoundsState.value = bounds }
                 )
             }
@@ -1147,7 +1146,6 @@ private fun ConnectionStatusBanner(
     connected: Boolean,
     deviceName: String?,
     snowEffectEnabled: Boolean,
-    snowCoveredWifiArcs: Int,
     onWifiIconPositioned: (androidx.compose.ui.geometry.Rect) -> Unit
 ) {
     val iconScale by animateFloatAsState(

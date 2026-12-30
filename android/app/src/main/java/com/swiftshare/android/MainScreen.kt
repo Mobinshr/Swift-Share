@@ -240,6 +240,8 @@ internal fun MainScreen(
     onOpenChat: () -> Unit,
     hasUnreadChatMessages: Boolean,
     snowEffectEnabled: Boolean,
+    snowfallIntensity: String,
+    showTransferDetails: Boolean,
     onCreateGroup: () -> Unit,
     onJoinGroup: () -> Unit,
     groupInvitation: String,
@@ -284,8 +286,13 @@ internal fun MainScreen(
     val snowParticlesState = remember { mutableStateOf(emptyList<SnowBurstParticle>()) }
     val snowflakesInitializedState = remember { mutableStateOf(false) }
     val snowballs = remember { mutableStateListOf<InteractiveSnowball>() }
-    val snowflakes = remember(density) {
-        MutableList(120) { index ->
+    val snowflakeCount = when (snowfallIntensity) {
+        "low" -> 60
+        "high" -> 180
+        else -> 120
+    }
+    val snowflakes = remember(density, snowfallIntensity) {
+        MutableList(snowflakeCount) { index ->
             val depth = ((index * 37) % 100) / 100f
             SnowfallFlake(
                 depth = depth,
@@ -354,6 +361,10 @@ internal fun MainScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(snowfallIntensity) {
+        snowflakesInitializedState.value = false
     }
 
     LaunchedEffect(snowEffectEnabled, lifecycleStarted, connected) {
@@ -817,6 +828,7 @@ internal fun MainScreen(
                         fileName = transferFileName,
                         queueIndex = transferQueueIndex,
                         queueSize = transferQueueSize,
+                        showDetails = showTransferDetails,
                         onCancel = onCancelSend
                     )
                 }
@@ -1202,6 +1214,7 @@ private fun TransferProgressBanner(
     fileName: String,
     queueIndex: Int,
     queueSize: Int,
+    showDetails: Boolean,
     onCancel: () -> Unit
 ) {
     var nowElapsedMs by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
@@ -1277,7 +1290,7 @@ private fun TransferProgressBanner(
                 }
             }
         }
-        Row(
+        if (showDetails) Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically

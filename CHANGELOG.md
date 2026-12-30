@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Isolate Android snowfall data models, Canvas rendering, and snowball drawing helpers from the main Compose screen without changing behavior.
+
 ## [4.3.16]
 
 - Fix Windows snowballs disappearing immediately after release: hover snow brushing now removes snowdrift only and never deletes interactive snowballs under the pointer.

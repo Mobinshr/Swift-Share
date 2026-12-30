@@ -1193,13 +1193,16 @@ public sealed partial class MainWindow : Window
         {
             if (_buildingSnowball is not null)
             {
-                if (_buildingSnowball.Radius < 6)
+                var retainedRadius = SnowfallPhysics.RetainedSnowballRadius(
+                    _buildingSnowball.Radius, _buildingSnowball.SnowMass, 6d);
+                if (!retainedRadius.HasValue)
                 {
                     _snowballs.Remove(_buildingSnowball);
                     SnowOverlayCanvas.Children.Remove(_buildingSnowball.Shape);
                 }
                 else
                 {
+                    _buildingSnowball.Radius = retainedRadius.Value;
                     var elapsed = Math.Max(0.04, (DateTime.UtcNow - _snowGestureStartedUtc).TotalSeconds);
                     var averageVelocityX = (_snowGestureLatestPoint.X - _snowGestureStart.X) / elapsed;
                     var averageVelocityY = (_snowGestureLatestPoint.Y - _snowGestureStart.Y) / elapsed;
@@ -1242,7 +1245,11 @@ public sealed partial class MainWindow : Window
             }
             else
             {
-                ScatterSnowballAt(_heldSnowball, new Point(_heldSnowball.X, _heldSnowball.Y));
+                _heldSnowball.VelocityX = 0;
+                _heldSnowball.VelocityY = 0;
+                _heldSnowball.AngularVelocity = 0;
+                _heldSnowball.IsFlying = false;
+                _heldSnowball.IsOnSnowPile = true;
             }
         }
 
@@ -1261,11 +1268,28 @@ public sealed partial class MainWindow : Window
             return;
 
         if (_heldSnowball is not null)
-            _heldSnowball.IsFlying = false;
-        if (_buildingSnowball is not null && _buildingSnowball.Radius < 6)
         {
-            _snowballs.Remove(_buildingSnowball);
-            SnowOverlayCanvas.Children.Remove(_buildingSnowball.Shape);
+            _heldSnowball.VelocityX = 0;
+            _heldSnowball.VelocityY = 0;
+            _heldSnowball.AngularVelocity = 0;
+            _heldSnowball.IsFlying = false;
+            _heldSnowball.IsOnSnowPile = true;
+        }
+        if (_buildingSnowball is not null)
+        {
+            var retainedRadius = SnowfallPhysics.RetainedSnowballRadius(
+                _buildingSnowball.Radius, _buildingSnowball.SnowMass, 6d);
+            if (retainedRadius.HasValue)
+            {
+                _buildingSnowball.Radius = retainedRadius.Value;
+                _buildingSnowball.IsFlying = false;
+                _buildingSnowball.IsOnSnowPile = true;
+            }
+            else
+            {
+                _snowballs.Remove(_buildingSnowball);
+                SnowOverlayCanvas.Children.Remove(_buildingSnowball.Shape);
+            }
         }
         _heldSnowball = null;
         _buildingSnowball = null;

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [4.3.14]
+
+- Prevent newly formed snowballs from disappearing when the collected snow produces a radius just below the old six-pixel cutoff; any real collected snow is retained as a visible resting ball.
+- Preserve partially formed snowballs if a pointer gesture is interrupted or capture is lost.
+- Make a gently released or dropped held snowball settle back onto the snow pile instead of being removed in a short-lived particle burst.
+- Add Android and Windows regression tests for minimum-visible snowball retention when collected snow is non-zero.
+
+
 ## [4.3.13]
 
 - Replace Windows round snow particles with rotating six-armed branched snowflakes, and center snowfall over the direct-connection card on both platforms.

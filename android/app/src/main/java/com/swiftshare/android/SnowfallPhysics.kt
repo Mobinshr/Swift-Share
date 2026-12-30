@@ -233,6 +233,13 @@ internal object SnowfallPhysics {
         return next
     }
 
+    fun retainedSnowballRadius(currentRadius: Float, collectedSnowMass: Float, minimumVisibleRadius: Float): Float? {
+        val safeRadius = currentRadius.coerceAtLeast(0f)
+        val minimumRadius = minimumVisibleRadius.coerceAtLeast(0f)
+        if (safeRadius < minimumRadius && collectedSnowMass <= 0.0001f) return null
+        return safeRadius.coerceAtLeast(minimumRadius)
+    }
+
     fun maximumDepth(profile: FloatArray): Float =
         profile.maxOrNull()?.coerceAtLeast(0f) ?: 0f
 

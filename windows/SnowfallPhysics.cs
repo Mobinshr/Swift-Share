@@ -262,6 +262,16 @@ internal static class SnowfallPhysics
         return travel > 0d ? Math.Clamp((surfaceY - previousBottom) / travel, 0d, 1d) : null;
     }
 
+    internal static double? RetainedSnowballRadius(
+        double currentRadius, double collectedSnowMass, double minimumVisibleRadius)
+    {
+        var safeRadius = Math.Max(0d, currentRadius);
+        var minimumRadius = Math.Max(0d, minimumVisibleRadius);
+        if (safeRadius < minimumRadius && collectedSnowMass <= 0.0001d)
+            return null;
+        return Math.Max(safeRadius, minimumRadius);
+    }
+
     internal static double MaximumDepth(double[] profile) =>
         profile.Length == 0 ? 0d : Math.Max(0d, profile.Max());
 

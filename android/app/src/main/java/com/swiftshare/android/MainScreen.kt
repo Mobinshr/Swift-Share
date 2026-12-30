@@ -581,7 +581,10 @@ internal fun MainScreen(
                         if (change.changedToUp()) {
                             when (gestureMode) {
                                 1 -> {
-                                    if (buildingRadius >= 6.dp.toPx()) {
+                                    val retainedRadius = SnowfallPhysics.retainedSnowballRadius(
+                                        buildingRadius, buildingSnowMass, 6.dp.toPx()
+                                    )
+                                    if (retainedRadius != null) {
                                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                                         val velocity = velocityTracker.calculateVelocity()
                                         val launch = Offset(
@@ -590,22 +593,26 @@ internal fun MainScreen(
                                         )
                                         val speed = kotlin.math.sqrt(launch.x * launch.x + launch.y * launch.y)
                                         val shouldLaunch = speed > 320f
+                                        val retainedCenter = Offset(
+                                            buildingCenter.x,
+                                            buildingCenter.y - (retainedRadius - buildingRadius)
+                                        )
                                         val launchVelocity = Offset(
                                             launch.x,
                                             SnowfallPhysics.upwardExitVelocity(
-                                                buildingCenter.y, buildingRadius, launch.y, 1_600f
+                                                retainedCenter.y, retainedRadius, launch.y, 1_600f
                                             )
                                         )
                                         snowballs.add(
                                             InteractiveSnowball(
-                                                center = buildingCenter,
-                                                radiusPx = buildingRadius,
+                                                center = retainedCenter,
+                                                radiusPx = retainedRadius,
                                                 snowMass = buildingSnowMass,
                                                 velocity = if (shouldLaunch) launchVelocity else Offset.Zero,
                                                 isFlying = shouldLaunch,
                                                 isOnSnowPile = !shouldLaunch,
                                                 angularVelocity = if (shouldLaunch) {
-                                                    launchVelocity.x / buildingRadius.coerceAtLeast(5f) * 0.82f
+                                                    launchVelocity.x / retainedRadius.coerceAtLeast(5f) * 0.82f
                                                 } else 0f
                                             )
                                         )
@@ -634,20 +641,10 @@ internal fun MainScreen(
                                             ball.isOnSnowPile = false
                                             ball.isFlying = true
                                         } else {
-                                            val dropBurst = List(16) { index ->
-                                                val angle = index * (2f * Math.PI.toFloat() / 16f)
-                                                val speed = 130f + (index % 4) * 35f
-                                                SnowBurstParticle(
-                                                    position = ball.center,
-                                                    velocity = Offset(
-                                                        kotlin.math.cos(angle) * speed,
-                                                        kotlin.math.sin(angle) * speed - 75f
-                                                    ),
-                                                    life = 0.58f
-                                                )
-                                            }
-                                            snowballs.remove(ball)
-                                            snowParticlesState.value = (snowParticlesState.value + dropBurst).takeLast(240)
+                                            ball.velocity = Offset.Zero
+                                            ball.angularVelocity = 0f
+                                            ball.isFlying = false
+                                            ball.isOnSnowPile = true
                                         }
                                     }
                                 }
@@ -728,7 +725,30 @@ internal fun MainScreen(
                     }
 
                     if (!gestureFinished) {
-                        heldBall?.let { it.isFlying = false; it.velocity = Offset.Zero }
+                        heldBall?.let {
+                            it.isFlying = false
+                            it.isOnSnowPile = true
+                            it.velocity = Offset.Zero
+                            it.angularVelocity = 0f
+                        }
+                        if (gestureMode == 1) {
+                            val retainedRadius = SnowfallPhysics.retainedSnowballRadius(
+                                buildingRadius, buildingSnowMass, 6.dp.toPx()
+                            )
+                            if (retainedRadius != null) {
+                                snowballs.add(
+                                    InteractiveSnowball(
+                                        center = Offset(
+                                            buildingCenter.x,
+                                            buildingCenter.y - (retainedRadius - buildingRadius)
+                                        ),
+                                        radiusPx = retainedRadius,
+                                        snowMass = buildingSnowMass,
+                                        isOnSnowPile = true
+                                    )
+                                )
+                            }
+                        }
                         buildingSnowballRadiusState.floatValue = 0f
                     }
                 }

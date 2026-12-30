@@ -106,6 +106,23 @@ class SnowfallPhysicsTest {
     }
 
     @Test
+    fun risingSnowTurnsTheThreeWifiArcsRedFromBottomToTop() {
+        val iconTop = 100f
+        val iconHeight = 20f
+
+        assertEquals(0, SnowfallPhysics.coveredWifiArcCount(120f, iconTop, iconHeight))
+        assertEquals(1, SnowfallPhysics.coveredWifiArcCount(113f, iconTop, iconHeight))
+        assertEquals(2, SnowfallPhysics.coveredWifiArcCount(109f, iconTop, iconHeight))
+        assertEquals(3, SnowfallPhysics.coveredWifiArcCount(105f, iconTop, iconHeight))
+    }
+
+    @Test
+    fun wifiSnowCoverageIgnoresInvalidIconBounds() {
+        assertEquals(0, SnowfallPhysics.coveredWifiArcCount(10f, 0f, 0f))
+        assertEquals(0, SnowfallPhysics.coveredWifiArcCount(Float.NaN, 0f, 20f))
+    }
+
+    @Test
     fun landingFractionPlacesAFlakeExactlyOnTheSurface() {
         assertEquals(0.25f, SnowfallPhysics.landingFraction(70f, 90f, 10f, 85f)!!, 0.0001f)
         assertEquals(null, SnowfallPhysics.landingFraction(90f, 100f, 10f, 85f))

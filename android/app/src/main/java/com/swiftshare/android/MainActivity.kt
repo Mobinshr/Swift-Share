@@ -1939,7 +1939,7 @@ class MainActivity : ComponentActivity() {
                     receivedAt = receivedAt
                 )
                 receivedShareItems.add(0, receivedItem)
-                if (autoOpenReceivedFiles) openReceivedItem(receivedItem)
+                if (autoOpenReceivedFiles) openReceivedItem(receivedItem, preferDefaultHandler = true)
                 appendChatMessage(
                     ChatMessage(
                         fileName = receivedFile.fileName,
@@ -2103,13 +2103,19 @@ class MainActivity : ComponentActivity() {
         incomingApproval?.complete(accept)
     }
 
-    private fun openReceivedItem(item: ReceivedShareItem) {
+    private fun openReceivedItem(
+        item: ReceivedShareItem,
+        preferDefaultHandler: Boolean = false
+    ) {
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(item.uri, item.mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
-            startActivity(Intent.createChooser(viewIntent, "باز کردن فایل"))
+            startActivity(
+                if (preferDefaultHandler) viewIntent
+                else Intent.createChooser(viewIntent, "باز کردن فایل")
+            )
         } catch (error: Exception) {
             wifiStatus = "برنامه‌ای برای بازکردن این نوع فایل پیدا نشد: ${error.message ?: "خطا"}"
         }

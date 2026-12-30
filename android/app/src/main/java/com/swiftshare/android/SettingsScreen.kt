@@ -192,6 +192,7 @@ internal fun SettingsScreen(
     onShowTransferDetailsChange: (Boolean) -> Unit,
     onAutoOpenReceivedFilesChange: (Boolean) -> Unit,
     onSnowfallIntensityChange: (String) -> Unit,
+    onDiscoverDevices: () -> Unit,
     onClearPairedDevices: () -> Unit
 ) {
     val context = LocalContext.current
@@ -286,6 +287,13 @@ internal fun SettingsScreen(
                     checked = autoDeviceDiscoveryEnabled,
                     onCheckedChange = onAutoDeviceDiscoveryChange
                 )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    SoftTextButton(onClick = onDiscoverDevices) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(5.dp))
+                        Text(if (language == "en") "Search now" else "جست‌وجوی دستی")
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(if (language == "en") "Paired devices" else "دستگاه‌های جفت‌شده", color = SharePalette.Text, fontWeight = FontWeight.SemiBold)

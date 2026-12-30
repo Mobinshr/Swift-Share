@@ -339,7 +339,19 @@ public sealed partial class MainWindow
             SnowOverlayCanvas.Children.Add(_snowBase);
         }
 
-        while (_snowflakes.Count < 110)
+        var targetSnowflakeCount = _preferences.SnowfallIntensity switch
+        {
+            "low" => 55,
+            "high" => 165,
+            _ => 110
+        };
+        while (_snowflakes.Count > targetSnowflakeCount)
+        {
+            var last = _snowflakes[^1];
+            SnowOverlayCanvas.Children.Remove(last.Shape);
+            _snowflakes.RemoveAt(_snowflakes.Count - 1);
+        }
+        while (_snowflakes.Count < targetSnowflakeCount)
         {
             var depth = _snowRandom.NextDouble();
             var size = 4.0d + depth * depth * 8.0d;

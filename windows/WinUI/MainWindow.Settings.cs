@@ -294,30 +294,48 @@ public sealed partial class MainWindow
             $"Paired devices: {savedPeerCount}");
         var clearPairedDevices = MakeActionButton(AppLocalization.T("حذف همه دستگاه‌های جفت‌شده", "Forget all paired devices"));
         clearPairedDevices.IsEnabled = savedPeerCount > 0 && _sendCancellation is null && _incomingTransferSemaphore.CurrentCount > 0;
-        clearPairedDevices.Click += async (_, _) =>
+        var pairingConfirmation = new StackPanel
         {
-            var confirmation = new ContentDialog
+            Spacing = 8,
+            FlowDirection = flowDirection,
+            Visibility = Visibility.Collapsed
+        };
+        pairingConfirmation.Children.Add(MakeSettingsLabel(
+            "با حذف اطلاعات جفت‌سازی، برای انتقال بعدی باید دستگاه‌ها را دوباره جفت کنی.",
+            "Forgetting paired devices means you will need to pair them again before the next transfer."));
+        var confirmClearPairedDevices = MakeActionButton(AppLocalization.T("تأیید حذف دستگاه‌ها", "Confirm forget devices"));
+        var cancelClearPairedDevices = MakeActionButton(AppLocalization.T("لغو", "Cancel"));
+        clearPairedDevices.Click += (_, _) =>
+        {
+            pairingConfirmation.Visibility = Visibility.Visible;
+        };
+        cancelClearPairedDevices.Click += (_, _) =>
+        {
+            pairingConfirmation.Visibility = Visibility.Collapsed;
+        };
+        confirmClearPairedDevices.Click += (_, _) =>
+        {
+            if (_sendCancellation is not null || _incomingTransferSemaphore.CurrentCount == 0)
             {
-                Title = AppLocalization.T("حذف دستگاه‌های جفت‌شده", "Forget paired devices"),
-                Content = AppLocalization.T(
-                    "همه اطلاعات جفت‌سازی ذخیره‌شده حذف می‌شود و برای انتقال دوباره باید دستگاه‌ها را مجدداً جفت‌سازی کنی.",
-                    "All saved pairing records will be removed. Devices must be paired again before transferring files."),
-                PrimaryButtonText = AppLocalization.T("حذف", "Forget"),
-                CloseButtonText = AppLocalization.T("لغو", "Cancel"),
-                DefaultButton = ContentDialogButton.Close,
-                XamlRoot = RootGrid.XamlRoot
-            };
-            if (await confirmation.ShowAsync() != ContentDialogResult.Primary) return;
+                WifiStatusText.Text = AppLocalization.T(
+                    "هنگام انتقال فایل نمی‌توان دستگاه‌های جفت‌شده را حذف کرد.",
+                    "Paired devices cannot be forgotten during a transfer.");
+                pairingConfirmation.Visibility = Visibility.Collapsed;
+                return;
+            }
             var removed = WifiPairingStore.ClearAll();
             _wifiDevices.Clear();
             GroupDevicesList.SelectedItem = null;
             UpdateDeviceUi();
             pairedDeviceSummary.Text = AppLocalization.T("دستگاه‌های جفت‌شده: 0", "Paired devices: 0");
             clearPairedDevices.IsEnabled = false;
+            pairingConfirmation.Visibility = Visibility.Collapsed;
             WifiStatusText.Text = AppLocalization.T(
                 $"اطلاعات {removed} دستگاه حذف شد؛ برای انتقال دوباره جفت‌سازی را انجام بده.",
                 $"Forgot {removed} paired device(s). Pair again before transferring.");
         };
+        pairingConfirmation.Children.Add(confirmClearPairedDevices);
+        pairingConfirmation.Children.Add(cancelClearPairedDevices);
 
         var panel = new StackPanel
         {
@@ -337,6 +355,7 @@ public sealed partial class MainWindow
         panel.Children.Add(autoDiscovery);
         panel.Children.Add(pairedDeviceSummary);
         panel.Children.Add(clearPairedDevices);
+        panel.Children.Add(pairingConfirmation);
         panel.Children.Add(MakeSettingsLabel("پوشهٔ ذخیرهٔ فایل‌ها", "File save folder"));
         panel.Children.Add(saveFolder);
         panel.Children.Add(new Border
@@ -401,6 +420,8 @@ public sealed partial class MainWindow
         AttachSoftButtonInteraction(export);
         AttachSoftButtonInteraction(deleteLogs);
         AttachSoftButtonInteraction(clearPairedDevices);
+        AttachSoftButtonInteraction(confirmClearPairedDevices);
+        AttachSoftButtonInteraction(cancelClearPairedDevices);
 
         var settingsScrollViewer = new ScrollViewer
         {

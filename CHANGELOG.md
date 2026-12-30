@@ -10,6 +10,8 @@
 ## [4.3.20]
 
 - Restore the Android waiting-for-connection indicator to the original rounded Wi-Fi icon while preserving progressive snow-triggered red coloring.
+- Expand Android and Windows settings with automatic device discovery, transfer-detail visibility, optional auto-open for received files, and low/normal/high snowfall intensity.
+- Add Android automatic stable-update checks and paired-device management on both platforms; saved preferences persist across restarts.
 
 ## [4.3.19]
 

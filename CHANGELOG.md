@@ -1,6 +1,6 @@
-# Changelog
-
 ## [Unreleased]
+
+## [4.3.17]
 
 - Let snow fall across the whole screen, with more flakes and size, speed and opacity layers.
 - Smooth, shaded snow drift and a short fade-out when a device connects (Android and Windows).

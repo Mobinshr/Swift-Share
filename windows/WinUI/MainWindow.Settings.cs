@@ -23,8 +23,12 @@ public sealed partial class MainWindow
     {
         var english = AppLocalization.CurrentLanguage == "en";
         var flowDirection = english ? FlowDirection.LeftToRight : FlowDirection.RightToLeft;
-        var textAlignment = english ? TextAlignment.Left : TextAlignment.Right;
-        var contentAlignment = english ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        // WinUI mirrors Left/Right under RightToLeft, so "Left" means the reading start in both languages.
+        var textAlignment = TextAlignment.Left;
+        var contentAlignment = HorizontalAlignment.Left;
+        // Fields that stay LeftToRight (paths, logs, version) are not mirrored and need the physical side.
+        var ltrTextAlignment = english ? TextAlignment.Left : TextAlignment.Right;
+        var ltrContentAlignment = english ? HorizontalAlignment.Left : HorizontalAlignment.Right;
 
         void AlignSettingsControl(Control control)
         {
@@ -86,9 +90,9 @@ public sealed partial class MainWindow
             Padding = new Thickness(12, 7, 12, 7),
             // Keep file paths logically left-to-right, but align the field with the selected UI language.
             FlowDirection = FlowDirection.LeftToRight,
-            TextAlignment = textAlignment,
+            TextAlignment = ltrTextAlignment,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = contentAlignment
+            HorizontalContentAlignment = ltrContentAlignment
         };
         var autoUpdates = new CheckBox
         {
@@ -213,9 +217,9 @@ public sealed partial class MainWindow
             IsSpellCheckEnabled = false,
             // Logs retain left-to-right token order while following the Persian right alignment.
             FlowDirection = FlowDirection.LeftToRight,
-            TextAlignment = textAlignment,
+            TextAlignment = ltrTextAlignment,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = contentAlignment
+            HorizontalContentAlignment = ltrContentAlignment
         };
         var reportFeedback = new TextBlock
         {
@@ -393,7 +397,7 @@ public sealed partial class MainWindow
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             FlowDirection = FlowDirection.LeftToRight,
-            TextAlignment = textAlignment,
+            TextAlignment = ltrTextAlignment,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         Grid.SetColumn(installedVersion, 1);

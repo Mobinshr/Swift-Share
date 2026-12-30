@@ -7,6 +7,10 @@
 - Record that physical-device validation remains outstanding until results are entered in the hardware matrix.
 - Audit and automatically prune three stale pre-release branches only when their audited tip SHAs still match.
 
+## [4.3.21]
+
+- Fix Windows settings text, options and buttons appearing on the left in Persian (right-to-left) layout.
+
 ## [4.3.20]
 
 - Restore the Android waiting-for-connection indicator to the original rounded Wi-Fi icon while preserving progressive snow-triggered red coloring.

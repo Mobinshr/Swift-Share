@@ -295,6 +295,17 @@ public sealed partial class MainWindow
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         AddIncomingShare(path, identity.Name);
+                        if (_preferences.AutoOpenReceivedFiles)
+                        {
+                            try
+                            {
+                                Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
+                            }
+                            catch (Exception openError)
+                            {
+                                AppDiagnostics.Warning("Wi-Fi", "Received file could not be opened automatically.", openError);
+                            }
+                        }
                         WifiStatusText.Text = AppLocalization.T("فایل دریافت و تأیید شد: ", "File received and verified: ") +
                             Path.GetFileName(path);
                         StatusText.Text = AppLocalization.T("دریافت کامل شد.", "Receive completed.");

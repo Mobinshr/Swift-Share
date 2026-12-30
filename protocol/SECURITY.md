@@ -1,8 +1,10 @@
 # Swift Share security status
 
+> **Classification: unencrypted local-network transport.** The stable application must not be presented as providing confidential or authenticated Wi-Fi transfers.
+
 ## Current transport mode (v4.1.0+)
 
-**Wi-Fi traffic is not encrypted.** The current compatibility release intentionally removes the encrypted session from both Android and Windows so that the raw TCP connection can be tested independently of the former cryptographic handshake.
+**Wi-Fi traffic is not encrypted.** The encrypted session was removed from Android and Windows during compatibility diagnosis and has not been restored. The current clients send the protocol directly over raw TCP.
 
 The following network protections are not active:
 
@@ -14,7 +16,7 @@ The following network protections are not active:
 
 Peer identity, command bytes, filenames, file sizes, file contents, and acknowledgements are sent directly over the TCP connection. A device with access to the hotspot may capture the traffic, read transferred files, impersonate a remembered device ID, or modify the stream.
 
-**Do not use this release to send sensitive files or keep pairing tokens on a shared device.** Use only a private hotspot that you control, with no untrusted devices connected. Public/shared Wi-Fi is not suitable.
+**Do not use Swift Share's current Wi-Fi transport for sensitive files or private messages.** Use only a private hotspot that you control, with no untrusted devices connected. Public/shared Wi-Fi is not suitable. A private hotspot reduces exposure to unrelated networks; it does not add encryption or cryptographic authentication.
 
 ## What remains enabled
 
@@ -30,6 +32,8 @@ Neither the network stream nor the locally stored pairing records are encrypted 
 
 The plaintext transport in v4.1.0 is not wire-compatible with v4.0.9 and earlier. Both devices must run v4.1.0 or newer. Previous encrypted pairing records are discarded; scan a fresh QR invitation on both devices.
 
-## Validation still required
+## Release and validation policy
 
-CI unit tests and Windows installer smoke tests do not replace testing with a real Android 10+ device, the target Windows adapter, and the actual phone hotspot. Validate first-time QR pairing, reconnect, both transfer directions, large files, interrupted transfers, approval/decline, and device/network changes before normal use.
+Do not describe the current transport as secure, encrypted, or authenticated. UI approval prompts, QR pairing, subnet restrictions, and SHA-256 integrity checks do not change that classification.
+
+CI unit tests, Android emulator integration tests, and Windows installer smoke tests do not replace testing with a real Android 10+ device, the target Windows adapter, and the actual phone hotspot. Validate first-time QR pairing, reconnect, both transfer directions, large files, interrupted transfers, approval/decline, and device/network changes before normal use.

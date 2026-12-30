@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+- State the current unencrypted Wi-Fi transport limitation clearly in the README and security documentation.
+- Add Android 10 emulator instrumentation for verified MediaStore receives, acknowledgements, and cleanup after digest failure.
+- Record that physical-device validation remains outstanding until results are entered in the hardware matrix.
+- Audit and automatically prune three stale pre-release branches only when their audited tip SHAs still match.
+
 ## [4.3.17]
 
 - Let snow fall across the whole screen, with more flakes and size, speed and opacity layers.

@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+- Center the Android direct-connection Wi-Fi/title group and keep the waiting-for-connection indicator centered.
+- Turn the three waiting Wi-Fi arcs red progressively as the real snow surface reaches them, with the indicator drawn above the snow layer.
+
 - Split Android and Windows snowfall state/rendering into focused source files, without changing file transfer behavior.
 
 - State the current unencrypted Wi-Fi transport limitation clearly in the README and security documentation.

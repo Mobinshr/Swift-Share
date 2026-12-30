@@ -194,6 +194,14 @@ public sealed class SnowfallPhysicsTests
     }
 
     [Fact]
+    public void APartiallyBuiltSnowballIsKeptAtTheMinimumVisibleSizeWhenSnowWasCollected()
+    {
+        Assert.Equal(6d, SnowfallPhysics.RetainedSnowballRadius(2d, 0.4d, 6d));
+        Assert.Equal(12d, SnowfallPhysics.RetainedSnowballRadius(12d, 0d, 6d));
+        Assert.Null(SnowfallPhysics.RetainedSnowballRadius(2d, 0d, 6d));
+    }
+
+    [Fact]
     public void SnowballImpactRedistributesMassWhenTheCenterIsAlreadyPacked()
     {
         var profile = new double[SnowfallPhysics.ProfileSegments];

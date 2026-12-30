@@ -121,6 +121,13 @@ class SnowfallPhysicsTest {
     }
 
     @Test
+    fun aPartiallyBuiltSnowballIsKeptAtTheMinimumVisibleSizeWhenSnowWasCollected() {
+        assertEquals(6f, SnowfallPhysics.retainedSnowballRadius(2f, 0.4f, 6f)!!, 0.0001f)
+        assertEquals(12f, SnowfallPhysics.retainedSnowballRadius(12f, 0f, 6f)!!, 0.0001f)
+        assertEquals(null, SnowfallPhysics.retainedSnowballRadius(2f, 0f, 6f))
+    }
+
+    @Test
     fun snowballImpactRedistributesMassWhenTheCenterIsAlreadyPacked() {
         val profile = FloatArray(SnowfallPhysics.PROFILE_SEGMENTS)
         for (index in 27..36) profile[index] = 42f

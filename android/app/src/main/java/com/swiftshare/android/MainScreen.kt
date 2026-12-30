@@ -1329,39 +1329,73 @@ private fun SnowAwareWifiIcon(
     tint: Color,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
-        val centerX = size.width * 0.5f
-        val strokeWidth = (size.minDimension * 0.095f).coerceAtLeast(1.35.dp.toPx())
-        val red = Color(0xFFFF5964)
-        val covered = snowCoveredArcCount.coerceIn(0, 3)
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
-            width = strokeWidth,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round
+    val iconScale by animateFloatAsState(
+        targetValue = 0.94f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "connection-status-scale"
+    )
+    val covered = snowCoveredArcCount.coerceIn(0, 3)
+
+    Box(
+        modifier = modifier.graphicsLayer {
+            scaleX = iconScale
+            scaleY = iconScale
+        }
+    ) {
+        // Use the original Material rounded Wi-Fi glyph from the earlier Android UI.
+        Icon(
+            imageVector = Icons.Rounded.Wifi,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.fillMaxSize()
         )
 
-        val innerArc = Path().apply {
-            moveTo(size.width * 0.37f, size.height * 0.74f)
-            quadraticTo(centerX, size.height * 0.59f, size.width * 0.63f, size.height * 0.74f)
-        }
-        drawPath(innerArc, if (covered >= 1) red else tint, style = stroke)
+        // Recolor the original glyph's own vector components as snow reaches them:
+        // dot first, then the inner band, and finally the outer band.
+        if (covered > 0) {
+            Canvas(Modifier.fillMaxSize()) {
+                val scaleX = size.width / 24f
+                val scaleY = size.height / 24f
+                fun x(value: Float) = value * scaleX
+                fun y(value: Float) = value * scaleY
+                val red = Color(0xFFFF5964)
 
-        val middleArc = Path().apply {
-            moveTo(size.width * 0.21f, size.height * 0.54f)
-            quadraticTo(centerX, size.height * 0.31f, size.width * 0.79f, size.height * 0.54f)
-        }
-        drawPath(middleArc, if (covered >= 2) red else tint, style = stroke)
+                if (covered >= 1) {
+                    val dot = Path().apply {
+                        moveTo(x(9f), y(17f))
+                        lineTo(x(10f), y(18f))
+                        lineTo(x(11f), y(17f))
+                        cubicTo(x(10.45f), y(16.45f), x(9.55f), y(16.45f), x(9f), y(17f))
+                        close()
+                    }
+                    drawPath(dot, red)
+                }
 
-        val outerArc = Path().apply {
-            moveTo(size.width * 0.06f, size.height * 0.34f)
-            quadraticTo(centerX, size.height * 0.055f, size.width * 0.94f, size.height * 0.34f)
-        }
-        drawPath(outerArc, if (covered >= 3) red else tint, style = stroke)
+                if (covered >= 2) {
+                    val innerBand = Path().apply {
+                        moveTo(x(5f), y(13f))
+                        lineTo(x(6.41f), y(14.41f))
+                        cubicTo(x(8.36f), y(12.46f), x(11.64f), y(12.46f), x(13.59f), y(14.41f))
+                        lineTo(x(15f), y(13f))
+                        cubicTo(x(12.27f), y(10.27f), x(7.73f), y(10.27f), x(5f), y(13f))
+                        close()
+                    }
+                    drawPath(innerBand, red)
+                }
 
-        drawCircle(
-            color = tint,
-            radius = (size.minDimension * 0.075f).coerceAtLeast(1.1.dp.toPx()),
-            center = Offset(centerX, size.height * 0.89f)
-        )
+                if (covered >= 3) {
+                    val outerBand = Path().apply {
+                        moveTo(x(1f), y(9f))
+                        lineTo(x(2.41f), y(10.41f))
+                        cubicTo(x(7.19f), y(5.63f), x(14.81f), y(5.63f), x(19.59f), y(10.41f))
+                        lineTo(x(21f), y(9f))
+                        cubicTo(x(15.44f), y(3.44f), x(6.57f), y(3.44f), x(1f), y(9f))
+                        close()
+                    }
+                    drawPath(outerBand, red)
+                }
+            }
+        }
     }
 }
 

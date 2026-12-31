@@ -7,6 +7,15 @@
 - Record that physical-device validation remains outstanding until results are entered in the hardware matrix.
 - Audit and automatically prune three stale pre-release branches only when their audited tip SHAs still match.
 
+## [4.3.22]
+
+- Draw the Android waiting Wi-Fi icon once, under the snow layer, removing the doubled red overlay.
+- Make the Android Wi-Fi icon blink red like interference as soon as snow gets near it.
+- Let snow cling to the Android waiting indicator and the Windows greeting, linger briefly after clearing, then melt.
+- Match Windows snowfall density and maximum snowball size to Android.
+- Stagger newly added Windows snowflakes when snowfall intensity increases, avoiding a sudden line of flakes at the top.
+- Remove a duplicate per-frame Windows snow visual refresh and defer pointer capture until a snow gesture is recognized.
+
 ## [4.3.21]
 
 - Fix Windows settings text, options and buttons appearing on the left in Persian (right-to-left) layout.

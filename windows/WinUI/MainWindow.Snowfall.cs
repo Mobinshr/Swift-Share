@@ -170,6 +170,7 @@ public sealed partial class MainWindow
     private void ClearSnowEffectState()
     {
         _snowTimer.Stop();
+        ResetGreetingFrost();
         SnowOverlayCanvas.Visibility = Visibility.Collapsed;
         SnowOverlayCanvas.Children.Clear();
         _snowflakes.Clear();
@@ -209,6 +210,7 @@ public sealed partial class MainWindow
         SnowOverlayCanvas.Opacity = 1;
         SnowOverlayCanvas.Visibility = Visibility.Visible;
         EnsureSnowVisuals();
+        UpdateSnowVisuals();
         if (_isWindowActive && SnowOverlayCanvas.ActualWidth > 1)
         {
             _snowLastFrameUtc = DateTime.UtcNow;
@@ -341,9 +343,9 @@ public sealed partial class MainWindow
 
         var targetSnowflakeCount = _preferences.SnowfallIntensity switch
         {
-            "low" => 55,
-            "high" => 165,
-            _ => 110
+            "low" => 60,
+            "high" => 180,
+            _ => 120
         };
         while (_snowflakes.Count > targetSnowflakeCount)
         {
@@ -362,7 +364,10 @@ public sealed partial class MainWindow
                 Rotation = rotation,
                 X = _snowRandom.NextDouble() * SnowOverlayCanvas.ActualWidth,
                 Depth = 0.4d + depth * 0.6d,
-                Y = 0,
+                Y = _snowflakesInitialized
+                    ? SnowfallPhysics.StaggeredSnowflakeSpawnY(
+                        _snowflakes.Count, targetSnowflakeCount, SnowOverlayCanvas.ActualHeight)
+                    : 0,
                 Speed = 20.0 + depth * 56.0,
                 Wind = (_snowRandom.NextDouble() - 0.5) * 28.0,
                 DriftPhase = _snowRandom.NextDouble() * Math.PI * 2,
@@ -375,7 +380,6 @@ public sealed partial class MainWindow
             SnowOverlayCanvas.Children.Add(flake.Shape);
         }
 
-        UpdateSnowVisuals();
     }
 
     private void UpdateSnowEffectFrame()
@@ -396,6 +400,7 @@ public sealed partial class MainWindow
             : Math.Clamp((now - _snowLastFrameUtc).TotalSeconds, 0.001, 0.05);
         _snowLastFrameUtc = now;
         var groundY = SnowGroundY;
+        UpdateGreetingFrost(deltaSeconds, snowBounds, groundY);
         if (!_snowflakesInitialized)
         {
             for (var index = 0; index < _snowflakes.Count; index++)
@@ -587,6 +592,101 @@ public sealed partial class MainWindow
         }
 
         UpdateSnowVisuals();
+    }
+
+    private double _greetingFrost;
+    private double _greetingFrostHold;
+    private Brush? _greetingBrush;
+    private readonly List<Ellipse> _greetingClumps = new();
+
+    // The greeting collects snow when the drift gets near, keeps it briefly after brushing, then melts.
+    private void UpdateGreetingFrost(double deltaSeconds, Rect snowBounds, double groundY)
+    {
+        var text = HourlyGreetingText;
+        if (text.ActualWidth <= 1 || text.ActualHeight <= 1)
+            return;
+
+        var bounds = text.TransformToVisual(SnowOverlayCanvas)
+            .TransformBounds(new Rect(0, 0, text.ActualWidth, text.ActualHeight));
+        var near = false;
+        for (var sample = 0; sample <= 6 && !near; sample++)
+        {
+            var x = bounds.X + bounds.Width * sample / 6d;
+            var depth = SnowfallPhysics.DepthAtX(_snowProfile, x, snowBounds.X, snowBounds.Width);
+            near = depth > 1 && groundY - depth <= bounds.Bottom + 8;
+        }
+
+        if (near)
+        {
+            _greetingFrost = Math.Min(1, _greetingFrost + deltaSeconds / 1.2);
+            _greetingFrostHold = 2.5;
+        }
+        else if (_greetingFrostHold > 0)
+        {
+            _greetingFrostHold -= deltaSeconds;
+        }
+        else
+        {
+            _greetingFrost = Math.Max(0, _greetingFrost - deltaSeconds / 1.5);
+        }
+
+        if (_greetingFrost <= 0)
+        {
+            ResetGreetingFrost();
+            return;
+        }
+
+        if (_greetingBrush is null)
+        {
+            _greetingBrush = text.Foreground;
+        }
+        var baseColor = (_greetingBrush as SolidColorBrush)?.Color
+            ?? Windows.UI.Color.FromArgb(255, 169, 198, 222);
+        byte Blend(byte channel) => (byte)(channel + (255 - channel) * _greetingFrost);
+        var white = Windows.UI.Color.FromArgb(255, Blend(baseColor.R), Blend(baseColor.G), Blend(baseColor.B));
+        var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        brush.GradientStops.Add(new GradientStop { Color = white, Offset = 0 });
+        brush.GradientStops.Add(new GradientStop { Color = white, Offset = 0.45 });
+        brush.GradientStops.Add(new GradientStop { Color = baseColor, Offset = 0.75 });
+        text.Foreground = brush;
+
+        var count = Math.Max(1, (int)(bounds.Width / 9));
+        while (_greetingClumps.Count <= count)
+        {
+            var clump = new Ellipse
+            {
+                Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(235, 255, 255, 255)),
+                IsHitTestVisible = false
+            };
+            _greetingClumps.Add(clump);
+            SnowOverlayCanvas.Children.Add(clump);
+        }
+
+        for (var index = 0; index < _greetingClumps.Count; index++)
+        {
+            var clump = _greetingClumps[index];
+            clump.Visibility = index <= count ? Visibility.Visible : Visibility.Collapsed;
+            var size = (3 + index * 7 % 5) * _greetingFrost;
+            clump.Width = size * 1.5;
+            clump.Height = size;
+            clump.Opacity = _greetingFrost;
+            Canvas.SetLeft(clump, bounds.X + bounds.Width * index / count - size * 0.75);
+            Canvas.SetTop(clump, bounds.Y + bounds.Height * 0.2 + index * 3 % 4 - size * 0.5);
+        }
+    }
+
+    private void ResetGreetingFrost()
+    {
+        _greetingFrost = 0;
+        _greetingFrostHold = 0;
+        if (_greetingBrush is not null)
+        {
+            HourlyGreetingText.Foreground = _greetingBrush;
+            _greetingBrush = null;
+        }
+        foreach (var clump in _greetingClumps)
+            SnowOverlayCanvas.Children.Remove(clump);
+        _greetingClumps.Clear();
     }
 
     private void ScatterSnowballAt(SnowballVisual ball, Point impact)
@@ -819,6 +919,8 @@ public sealed partial class MainWindow
         if (!ShouldShowSnowfall || _snowPointerCaptured)
             return;
 
+        _snowGestureMode = SnowGestureMode.None;
+        _snowPointerId = 0;
         _hasLastSnowHoverPoint = false;
         var position = e.GetCurrentPoint(RootGrid).Position;
         var pickedBall = _snowballs.LastOrDefault(ball =>
@@ -840,7 +942,8 @@ public sealed partial class MainWindow
                 _snowProfile, position.X, snowBounds.X, snowBounds.Width);
             var snowSurfaceY = SnowfallPhysics.SurfaceY(groundY, localDepth);
             var snowTouchZone = snowSurfaceY - Math.Max(localDepth, 8) - 25;
-            if (position.X < snowBounds.X || position.X > snowBounds.X + snowBounds.Width ||
+            if (localDepth <= 1 ||
+                position.X < snowBounds.X || position.X > snowBounds.X + snowBounds.Width ||
                 position.Y < snowTouchZone || position.Y > groundY + 12)
                 return;
             _snowGestureMode = SnowGestureMode.Pending;
@@ -853,16 +956,20 @@ public sealed partial class MainWindow
         _snowPointerVelocity = new Point(0, 0);
         _snowGestureStartedUtc = DateTime.UtcNow;
         _snowLastMoveUtc = _snowGestureStartedUtc;
-        _snowPointerCaptured = RootGrid.CapturePointer(e.Pointer);
-        if (!_snowPointerCaptured)
+        _snowPointerCaptured = pickedBall is not null && RootGrid.CapturePointer(e.Pointer);
+        if (pickedBall is not null && !_snowPointerCaptured)
         {
             _snowGestureMode = SnowGestureMode.None;
+            _snowPointerId = 0;
             _heldSnowball = null;
             return;
         }
 
-        e.Handled = true;
-        UpdateSnowVisuals();
+        if (_snowPointerCaptured)
+        {
+            e.Handled = true;
+            UpdateSnowVisuals();
+        }
     }
 
     private void RootGrid_PointerMoved(object sender, PointerRoutedEventArgs e)
@@ -871,6 +978,27 @@ public sealed partial class MainWindow
             return;
 
         var pointerPoint = e.GetCurrentPoint(RootGrid);
+        if (!_snowPointerCaptured && _snowGestureMode == SnowGestureMode.Pending &&
+            e.Pointer.PointerId == _snowPointerId)
+        {
+            var pendingX = pointerPoint.Position.X - _snowGestureStart.X;
+            var pendingY = pointerPoint.Position.Y - _snowGestureStart.Y;
+            if (Math.Abs(pendingX) > 7 && Math.Abs(pendingX) > Math.Abs(pendingY) * 1.15)
+                _snowGestureMode = SnowGestureMode.Rolling;
+            else if (pendingY < -70 && Math.Abs(pendingY) > Math.Abs(pendingX) * 1.15)
+                _snowGestureMode = SnowGestureMode.Clearing;
+            else
+                return;
+
+            _snowPointerCaptured = RootGrid.CapturePointer(e.Pointer);
+            if (!_snowPointerCaptured)
+            {
+                _snowGestureMode = SnowGestureMode.None;
+                _snowPointerId = 0;
+                return;
+            }
+        }
+
         if (!_snowPointerCaptured)
         {
             var properties = pointerPoint.Properties;
@@ -932,7 +1060,7 @@ public sealed partial class MainWindow
                     Math.Abs(deltaX));
                 _buildingSnowball.SnowMass += scoop.RemovedMass;
                 _buildingSnowball.Radius = Math.Min(
-                    32, _buildingSnowball.Radius + scoop.RemovedDepth * 0.55);
+                    28, _buildingSnowball.Radius + scoop.RemovedDepth * 0.55);
                 _buildingSnowball.X = Math.Clamp(
                     rollingX,
                     snowBounds.X + _buildingSnowball.Radius,
@@ -1018,8 +1146,16 @@ public sealed partial class MainWindow
 
     private void RootGrid_PointerReleased(object sender, PointerRoutedEventArgs e)
     {
-        if (!_snowPointerCaptured || e.Pointer.PointerId != _snowPointerId)
+        if (e.Pointer.PointerId != _snowPointerId)
             return;
+        if (!_snowPointerCaptured)
+        {
+            _snowGestureMode = SnowGestureMode.None;
+            _snowPointerId = 0;
+            _heldSnowball = null;
+            _hasLastSnowHoverPoint = false;
+            return;
+        }
 
         if (_snowGestureMode == SnowGestureMode.Rolling)
         {

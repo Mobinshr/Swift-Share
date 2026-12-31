@@ -51,6 +51,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Update
@@ -315,37 +316,18 @@ internal fun MainScreen(
         mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
     }
     val waitingWifiIconBounds = waitingWifiIconBoundsState.value
-    val screenOriginState = remember { mutableStateOf(Offset.Zero) }
-    val snowCoveredWifiArcs = if (
-        !connected && snowEffectEnabled && waitingWifiIconBounds.width > 0f &&
+    // True once the drift gets close to the waiting indicator, before it actually covers it.
+    val snowNearWaiting = !connected && snowEffectEnabled && waitingWifiIconBounds.width > 0f &&
         snowGroundYState.floatValue > 0f &&
-        snowGroundRightState.floatValue > snowGroundLeftState.floatValue
-    ) {
-        val iconCenterX = waitingWifiIconBounds.center.x
-        val supportLeft = snowGroundLeftState.floatValue
-        val supportRight = snowGroundRightState.floatValue
-        if (SnowfallPhysics.isInsideSupport(iconCenterX, supportLeft, supportRight)) {
-            val localGroundY = SnowfallPhysics.roundedGroundY(
-                snowGroundYState.floatValue,
-                iconCenterX,
-                supportLeft,
-                supportRight,
-                22f * density.density
-            )
-            val localSnowDepth = SnowfallPhysics.depthAtX(
-                snowProfileState.value,
-                iconCenterX,
-                supportLeft,
-                supportRight
-            )
-            val localSnowSurfaceY = SnowfallPhysics.surfaceY(localGroundY, localSnowDepth)
-            SnowfallPhysics.coveredWifiArcCount(
-                localSnowSurfaceY,
-                waitingWifiIconBounds.top,
-                waitingWifiIconBounds.height
-            )
-        } else 0
-    } else 0
+        snowGroundRightState.floatValue > snowGroundLeftState.floatValue &&
+        (0..4).any { sample ->
+            val x = waitingWifiIconBounds.left + waitingWifiIconBounds.width * sample / 4f
+            val left = snowGroundLeftState.floatValue
+            val right = snowGroundRightState.floatValue
+            val depth = SnowfallPhysics.depthAtX(snowProfileState.value, x, left, right)
+            depth > 1f && SnowfallPhysics.surfaceY(snowGroundYState.floatValue, depth) <=
+                waitingWifiIconBounds.bottom + 8f * density.density
+        }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var lifecycleStarted by remember(lifecycleOwner) {
@@ -566,7 +548,6 @@ internal fun MainScreen(
 
     Box(
         modifier = Modifier.fillMaxSize()
-            .onGloballyPositioned { screenOriginState.value = it.positionInRoot() }
             .pointerInput(snowEffectEnabled, connected) {
             if (snowEffectEnabled && !connected) {
                 awaitEachGesture {
@@ -817,7 +798,8 @@ internal fun MainScreen(
                     deviceName = wifiDevices.firstOrNull { it.host == selectedWifiHost }?.name
                         ?: wifiDevices.firstOrNull()?.name,
                     snowEffectEnabled = snowEffectEnabled,
-                    onWifiIconPositioned = { bounds -> waitingWifiIconBoundsState.value = bounds }
+                    snowNear = snowNearWaiting,
+                    onWaitingRowPositioned = { bounds -> waitingWifiIconBoundsState.value = bounds }
                 )
             }
             if (sending) {
@@ -882,24 +864,6 @@ internal fun MainScreen(
                 buildingRadiusState = buildingSnowballRadiusState,
                 buildingCenterState = buildingSnowballCenterState,
                 onSizeChanged = { snowCanvasSizeState.value = it }
-            )
-        }
-
-        if (!connected && waitingWifiIconBounds.width > 0f && waitingWifiIconBounds.height > 0f) {
-            SnowAwareWifiIcon(
-                snowCoveredArcCount = snowCoveredWifiArcs,
-                tint = SharePalette.Primary,
-                modifier = Modifier
-                    // Absolute: in RTL the default TopStart is the right edge, which pushed the icon off screen.
-                    .align(androidx.compose.ui.AbsoluteAlignment.TopLeft)
-                    .size(
-                        with(density) { waitingWifiIconBounds.width.toDp() },
-                        with(density) { waitingWifiIconBounds.height.toDp() }
-                    )
-                    .graphicsLayer {
-                        translationX = waitingWifiIconBounds.left - screenOriginState.value.x
-                        translationY = waitingWifiIconBounds.top - screenOriginState.value.y
-                    }
             )
         }
 
@@ -1121,7 +1085,8 @@ private fun ConnectionStatusBanner(
     connected: Boolean,
     deviceName: String?,
     snowEffectEnabled: Boolean,
-    onWifiIconPositioned: (androidx.compose.ui.geometry.Rect) -> Unit
+    snowNear: Boolean,
+    onWaitingRowPositioned: (androidx.compose.ui.geometry.Rect) -> Unit
 ) {
     val iconScale by animateFloatAsState(
         targetValue = if (connected) 1f else 0.94f,
@@ -1173,37 +1138,110 @@ private fun ConnectionStatusBanner(
             }
         } else {
             DisposableEffect(Unit) {
-                onDispose { onWifiIconPositioned(androidx.compose.ui.geometry.Rect.Zero) }
+                onDispose { onWaitingRowPositioned(androidx.compose.ui.geometry.Rect.Zero) }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    modifier = Modifier.size(21.dp).onGloballyPositioned { coordinates ->
-                        val position = coordinates.positionInRoot()
-                        onWifiIconPositioned(
-                            androidx.compose.ui.geometry.Rect(
-                                position.x,
-                                position.y,
-                                position.x + coordinates.size.width,
-                                position.y + coordinates.size.height
-                            )
-                        )
-                    }
-                )
-                Spacer(Modifier.width(9.dp))
-                Text(
-                    "در انتظار اتصال",
-                    color = SharePalette.Muted,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            WaitingIndicator(snowNear = snowNear, onPositioned = onWaitingRowPositioned)
+        }
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun WaitingIndicator(
+    snowNear: Boolean,
+    onPositioned: (androidx.compose.ui.geometry.Rect) -> Unit
+) {
+    var frost by remember { mutableStateOf(0f) }
+    var glitchSeconds by remember { mutableStateOf(0f) }
+
+    // Snow sticks while the drift is near, stays a little after it is cleared, then melts.
+    LaunchedEffect(snowNear) {
+        var previous = withFrameNanos { it }
+        var sinceStart = 0f
+        while (snowNear || frost > 0f) {
+            val now = withFrameNanos { it }
+            val dt = ((now - previous) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            previous = now
+            sinceStart += dt
+            frost = when {
+                snowNear -> (frost + dt / 1.2f).coerceAtMost(1f)
+                sinceStart < 2.5f -> frost
+                else -> (frost - dt / 1.5f).coerceAtLeast(0f)
+            }
+            glitchSeconds = if (snowNear) sinceStart else 0f
+        }
+    }
+
+    // Irregular on/off pattern so the red blink looks like interference.
+    val step = (glitchSeconds * 14f).toInt()
+    val red = snowNear && (step * 7 + step / 3) % 5 < 3
+    val jitter = if (snowNear && step % 6 == 0) 2.5f else 0f
+    val frostModifier = Modifier
+        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            if (frost > 0f) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White,
+                        0.45f to Color.White,
+                        0.75f to Color.Transparent
+                    ),
+                    alpha = frost,
+                    blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop
                 )
             }
         }
+
+    Row(
+        modifier = Modifier
+            .onGloballyPositioned { coordinates ->
+                val position = coordinates.positionInRoot()
+                onPositioned(
+                    androidx.compose.ui.geometry.Rect(
+                        position.x,
+                        position.y,
+                        position.x + coordinates.size.width,
+                        position.y + coordinates.size.height
+                    )
+                )
+            }
+            .drawWithContent {
+                drawContent()
+                if (frost > 0f) {
+                    // Small clumps resting along the top of the indicator.
+                    val count = (size.width / 9.dp.toPx()).toInt()
+                    for (index in 0..count) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = frost * 0.92f),
+                            radius = (1.2f + (index * 7 % 5) * 0.45f).dp.toPx() * frost,
+                            center = Offset(
+                                size.width * index / count.coerceAtLeast(1),
+                                (2 + index * 3 % 4).dp.toPx()
+                            )
+                        )
+                    }
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Rounded.Wifi,
+            contentDescription = null,
+            tint = if (red) Color(0xFFFF5964) else SharePalette.Primary,
+            modifier = Modifier.size(21.dp)
+                .graphicsLayer { translationX = jitter * density }
+                .then(frostModifier)
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(
+            "در انتظار اتصال",
+            modifier = frostModifier,
+            color = SharePalette.Muted,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1337,82 +1375,6 @@ private fun TransferProgressBanner(
     }
 }
 
-
-@androidx.compose.runtime.Composable
-private fun SnowAwareWifiIcon(
-    snowCoveredArcCount: Int,
-    tint: Color,
-    modifier: Modifier = Modifier
-) {
-    val iconScale by animateFloatAsState(
-        targetValue = 0.94f,
-        animationSpec = tween(260, easing = FastOutSlowInEasing),
-        label = "connection-status-scale"
-    )
-    val covered = snowCoveredArcCount.coerceIn(0, 3)
-
-    Box(
-        modifier = modifier.graphicsLayer {
-            scaleX = iconScale
-            scaleY = iconScale
-        }
-    ) {
-        // Use the original Material rounded Wi-Fi glyph from the earlier Android UI.
-        Icon(
-            imageVector = Icons.Rounded.Wifi,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.fillMaxSize()
-        )
-
-        // Recolor the original glyph's own vector components as snow reaches them:
-        // dot first, then the inner band, and finally the outer band.
-        if (covered > 0) {
-            Canvas(Modifier.fillMaxSize()) {
-                val scaleX = size.width / 24f
-                val scaleY = size.height / 24f
-                fun x(value: Float) = value * scaleX
-                fun y(value: Float) = value * scaleY
-                val red = Color(0xFFFF5964)
-
-                if (covered >= 1) {
-                    val dot = Path().apply {
-                        moveTo(x(9f), y(17f))
-                        lineTo(x(10f), y(18f))
-                        lineTo(x(11f), y(17f))
-                        cubicTo(x(10.45f), y(16.45f), x(9.55f), y(16.45f), x(9f), y(17f))
-                        close()
-                    }
-                    drawPath(dot, red)
-                }
-
-                if (covered >= 2) {
-                    val innerBand = Path().apply {
-                        moveTo(x(5f), y(13f))
-                        lineTo(x(6.41f), y(14.41f))
-                        cubicTo(x(8.36f), y(12.46f), x(11.64f), y(12.46f), x(13.59f), y(14.41f))
-                        lineTo(x(15f), y(13f))
-                        cubicTo(x(12.27f), y(10.27f), x(7.73f), y(10.27f), x(5f), y(13f))
-                        close()
-                    }
-                    drawPath(innerBand, red)
-                }
-
-                if (covered >= 3) {
-                    val outerBand = Path().apply {
-                        moveTo(x(1f), y(9f))
-                        lineTo(x(2.41f), y(10.41f))
-                        cubicTo(x(7.19f), y(5.63f), x(14.81f), y(5.63f), x(19.59f), y(10.41f))
-                        lineTo(x(21f), y(9f))
-                        cubicTo(x(15.44f), y(3.44f), x(6.57f), y(3.44f), x(1f), y(9f))
-                        close()
-                    }
-                    drawPath(outerBand, red)
-                }
-            }
-        }
-    }
-}
 
 @androidx.compose.runtime.Composable
 private fun ConnectionHeroCard(

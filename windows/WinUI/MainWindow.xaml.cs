@@ -157,6 +157,7 @@ public sealed partial class MainWindow : Window
         SnowOverlayCanvas.SizeChanged += SnowOverlayCanvas_SizeChanged;
         ConnectionCardBorder.SizeChanged += (_, _) => UpdateSnowVisuals();
         MainContentScrollViewer.SizeChanged += MainContentScrollViewer_SizeChanged;
+        AttachAutoHideScrollBar(MainContentScrollViewer, MainContentOverlayScrollBar);
         _preferences.PreferredTransport = "wifi";
         _preferences.Save();
 
@@ -247,6 +248,7 @@ public sealed partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
+            DisposeAutoHideScrollBars();
             NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
             _wifiDiscoveryTimer.Stop();
             _updateTimer.Stop();

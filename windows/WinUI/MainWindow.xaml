@@ -72,9 +72,10 @@
             </Grid>
         </Border>
 
-        <ScrollViewer x:Name="MainContentScrollViewer" Grid.Row="1"
-                      VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled">
+        <Grid x:Name="MainContentScrollHost" Grid.Row="1">
+            <ScrollViewer x:Name="MainContentScrollViewer"
+                          VerticalScrollBarVisibility="Hidden"
+                          HorizontalScrollBarVisibility="Disabled">
             <Grid x:Name="MainContentGrid" MaxWidth="860" HorizontalAlignment="Center"
                   Margin="24,18" RowSpacing="14" ColumnSpacing="0">
                 <Grid.RowDefinitions>
@@ -343,7 +344,19 @@
                     </ListView>
                 </StackPanel>
             </Grid>
-        </ScrollViewer>
+            </ScrollViewer>
+            <ScrollBar x:Name="MainContentOverlayScrollBar"
+                       Orientation="Vertical"
+                       HorizontalAlignment="Right"
+                       VerticalAlignment="Stretch"
+                       Margin="0,12,8,12"
+                       Width="10"
+                       Background="#14283C"
+                       Foreground="#88D8FF"
+                       Opacity="0"
+                       IsTabStop="False"
+                       IsDirectionReversed="True" />
+        </Grid>
 
         <Grid x:Name="ChatPage" Grid.RowSpan="2" Background="#080F1D" Visibility="Collapsed">
             <Grid.RowDefinitions>

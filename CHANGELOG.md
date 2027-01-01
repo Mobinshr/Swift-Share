@@ -1,5 +1,13 @@
 ## [Unreleased]
 
+- Add a slim auto-hiding scrollbar to the Windows home page and settings dialog; reveal it on scroll or pointer activity and fade it after 10 seconds of inactivity.
+
+## [4.3.23]
+
+- Add a slim, cyan-accented auto-hiding vertical scrollbar to the Windows home page and settings dialog.
+- Keep mouse-wheel scrolling and scrollbar dragging synchronized, and fade the scrollbar after 10 seconds without pointer or scroll activity.
+
+
 - Split Android and Windows snowfall state/rendering into focused source files, without changing file transfer behavior.
 
 - State the current unencrypted Wi-Fi transport limitation clearly in the README and security documentation.

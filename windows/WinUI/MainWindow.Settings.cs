@@ -449,7 +449,6 @@ public sealed partial class MainWindow
             BorderThickness = new Thickness(0),
             Opacity = 0,
             IsTabStop = false,
-            IsDirectionReversed = true,
             FlowDirection = FlowDirection.LeftToRight
         };
         var settingsScrollHost = new Grid

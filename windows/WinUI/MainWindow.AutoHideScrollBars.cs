@@ -49,9 +49,7 @@ public sealed partial class MainWindow
         scrollBar.Background = new SolidColorBrush(ColorHelper.FromArgb(150, 16, 34, 52));
         scrollBar.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 136, 216, 255));
         scrollBar.BorderThickness = new Thickness(0);
-        scrollBar.IsTabStop = false;
-        scrollBar.IsDirectionReversed = true;
-        scrollBar.Visibility = Visibility.Visible;
+        scrollBar.IsTabStop = false;        scrollBar.Visibility = Visibility.Visible;
         scrollBar.Opacity = 0;
 
         var timer = DispatcherQueue.CreateTimer();

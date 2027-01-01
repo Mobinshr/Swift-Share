@@ -354,8 +354,7 @@
                        Background="#14283C"
                        Foreground="#88D8FF"
                        Opacity="0"
-                       IsTabStop="False"
-                       IsDirectionReversed="True" />
+                       IsTabStop="False" />
         </Grid>
 
         <Grid x:Name="ChatPage" Grid.RowSpan="2" Background="#080F1D" Visibility="Collapsed">

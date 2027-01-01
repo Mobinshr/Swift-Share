@@ -1,6 +1,7 @@
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using SwiftShare;
 using System.Collections.ObjectModel;
@@ -430,7 +431,6 @@ public sealed partial class MainWindow
         var settingsScrollViewer = new ScrollViewer
         {
             Content = panel,
-            MaxHeight = 560,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollMode = ScrollMode.Enabled,
@@ -438,6 +438,30 @@ public sealed partial class MainWindow
             FlowDirection = flowDirection,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
+        var settingsScrollBar = new ScrollBar
+        {
+            Orientation = Orientation.Vertical,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Margin = new Thickness(0, 10, 4, 10),
+            Width = 10,
+            Background = new SolidColorBrush(ColorHelper.FromArgb(150, 16, 34, 52)),
+            Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 136, 216, 255)),
+            BorderThickness = new Thickness(0),
+            Opacity = 0,
+            IsTabStop = false,
+            FlowDirection = FlowDirection.LeftToRight
+        };
+        var settingsScrollHost = new Grid
+        {
+            MaxHeight = 560,
+            MinHeight = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            FlowDirection = flowDirection
+        };
+        settingsScrollHost.Children.Add(settingsScrollViewer);
+        settingsScrollHost.Children.Add(settingsScrollBar);
+        AttachAutoHideScrollBar(settingsScrollViewer, settingsScrollBar);
         settingsScrollViewer.SizeChanged += (_, args) =>
         {
             var viewportWidth = args.NewSize.Width;
@@ -445,7 +469,7 @@ public sealed partial class MainWindow
             {
                 panel.Width = Math.Max(
                     0,
-                    viewportWidth - panel.Margin.Left - panel.Margin.Right);
+                    viewportWidth - panel.Margin.Left - panel.Margin.Right - 14);
             }
         };
 
@@ -461,12 +485,13 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Stretch
             },
             FlowDirection = flowDirection,
-            Content = settingsScrollViewer,
+            Content = settingsScrollHost,
             PrimaryButtonText = AppLocalization.T("ذخیره", "Save"),
             CloseButtonText = AppLocalization.T("بستن", "Close"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = RootGrid.XamlRoot
         };
+        dialog.Closed += (_, _) => DetachAutoHideScrollBar(settingsScrollBar);
         if (await dialog.ShowAsync() != ContentDialogResult.Primary)
             return;
 
